@@ -1,26 +1,242 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * The Project Network design tokens.
+ * Language: lab notebook on paper. Cool ink, one cobalt accent ("signal"), hairline rules.
+ * Shape lock: controls + surfaces use --radius (4px); avatars are square stamps (--radius); pills are never used.
+ * Do not introduce new hues. Semantic danger is the only other color.
+ */
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-newsreader);
+  --font-heading: var(--font-newsreader);
+
+  /* Project-native semantic names (prefer these in app code) */
+  --color-paper: var(--background);
+  --color-paper-2: var(--paper-2);
+  --color-paper-3: var(--paper-3);
+  --color-ink: var(--foreground);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-rule: var(--border);
+  --color-rule-strong: var(--rule-strong);
+  --color-signal: var(--signal);
+  --color-signal-ink: var(--signal-ink);
+  --color-signal-wash: var(--signal-wash);
+  --color-danger: var(--destructive);
+  --color-danger-wash: var(--danger-wash);
+
+  /* shadcn mappings */
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 6px;
+
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  --radius: 4px;
+
+  --background: oklch(0.965 0.005 100);
+  --paper-2: oklch(0.94 0.006 100);
+  --paper-3: oklch(0.915 0.007 100);
+  --foreground: oklch(0.21 0.02 264);
+  --ink-2: oklch(0.42 0.018 264);
+  --ink-3: oklch(0.54 0.014 264);
+  --border: oklch(0.87 0.008 100);
+  --rule-strong: oklch(0.78 0.01 100);
+
+  --signal: oklch(0.47 0.19 264);
+  --signal-ink: oklch(0.985 0.004 100);
+  --signal-wash: oklch(0.93 0.035 264);
+  --danger-wash: oklch(0.94 0.03 27);
+
+  --card: oklch(0.98 0.004 100);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.985 0.004 100);
+  --popover-foreground: var(--foreground);
+  --primary: var(--foreground);
+  --primary-foreground: var(--background);
+  --secondary: var(--paper-2);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--paper-2);
+  --muted-foreground: var(--ink-2);
+  --accent: var(--paper-2);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.52 0.17 27);
+  --input: var(--rule-strong);
+  --ring: var(--signal);
+
+  --shadow-color: 264 20% 20%;
+  color-scheme: light;
+}
+
+.dark {
+  --background: oklch(0.175 0.012 264);
+  --paper-2: oklch(0.205 0.014 264);
+  --paper-3: oklch(0.24 0.016 264);
+  --foreground: oklch(0.93 0.008 100);
+  --ink-2: oklch(0.76 0.01 100);
+  --ink-3: oklch(0.64 0.01 100);
+  --border: oklch(0.29 0.014 264);
+  --rule-strong: oklch(0.38 0.016 264);
+
+  --signal: oklch(0.74 0.13 264);
+  --signal-ink: oklch(0.18 0.03 264);
+  --signal-wash: oklch(0.27 0.06 264);
+  --danger-wash: oklch(0.28 0.06 27);
+
+  --card: oklch(0.2 0.013 264);
+  --popover: oklch(0.22 0.015 264);
+  --destructive: oklch(0.7 0.15 27);
+  --input: var(--rule-strong);
+  --ring: var(--signal);
+
+  --shadow-color: 264 40% 4%;
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "ss01", "cv11";
+  }
+  ::selection {
+    background: var(--signal-wash);
+    color: var(--foreground);
+  }
+  :focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  /* Serif display text. Newsreader is used only for titles and editorial headings. */
+  .type-display {
+    font-family: var(--font-newsreader);
+    font-optical-sizing: auto;
+    letter-spacing: -0.015em;
+    font-weight: 450;
+  }
+  /* Small mono metadata (member numbers, timestamps, codes). */
+  .type-meta {
+    font-family: var(--font-geist-mono);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    letter-spacing: 0.01em;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .shadow-paper {
+    box-shadow:
+      0 1px 0 hsl(var(--shadow-color) / 0.04),
+      0 8px 24px -12px hsl(var(--shadow-color) / 0.18);
+  }
+
+  /* Rendered markdown (entries, comments). */
+  .prose-pn {
+    font-size: 1rem;
+    line-height: 1.7;
+    color: var(--foreground);
+    overflow-wrap: anywhere;
+  }
+  .prose-pn > * + * { margin-top: 1em; }
+  .prose-pn h1, .prose-pn h2, .prose-pn h3 {
+    font-family: var(--font-newsreader);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+    margin-top: 1.8em;
+  }
+  .prose-pn h1 { font-size: 1.6rem; }
+  .prose-pn h2 { font-size: 1.35rem; }
+  .prose-pn h3 { font-size: 1.15rem; }
+  .prose-pn a { color: var(--signal); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  .prose-pn a:hover { text-decoration-thickness: 2px; }
+  .prose-pn ul { list-style: disc; padding-left: 1.4em; }
+  .prose-pn ol { list-style: decimal; padding-left: 1.4em; }
+  .prose-pn li + li { margin-top: 0.3em; }
+  .prose-pn blockquote { border-left: 2px solid var(--rule-strong); padding-left: 1em; color: var(--ink-2); }
+  .prose-pn hr { border: 0; border-top: 1px solid var(--border); margin: 2em 0; }
+  .prose-pn :not(pre) > code {
+    font-family: var(--font-geist-mono);
+    font-size: 0.86em;
+    background: var(--paper-2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 0.08em 0.35em;
+  }
+  .prose-pn pre {
+    font-family: var(--font-geist-mono);
+    font-size: 0.84rem;
+    line-height: 1.6;
+    padding: 1rem 1.1rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    overflow-x: auto;
+    background: var(--paper-2) !important;
+  }
+  .prose-pn pre code { background: none; }
+  .prose-pn table { width: 100%; border-collapse: collapse; font-size: 0.92rem; display: block; overflow-x: auto; }
+  .prose-pn th, .prose-pn td { border-bottom: 1px solid var(--border); padding: 0.45em 0.7em; text-align: left; }
+  .prose-pn th { font-weight: 600; }
+  .prose-pn img { max-width: 100%; height: auto; border-radius: var(--radius); }
+  .prose-pn .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.25em 0; }
+  .prose-pn .mention { color: var(--signal); text-decoration: none; font-weight: 500; }
+
+  /* Shiki dual themes */
+  .dark .prose-pn pre.shiki,
+  .dark .prose-pn pre.shiki span {
+    color: var(--shiki-dark) !important;
+    background-color: transparent !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -1,0 +1,86 @@
+"use client";
+
+import Link from "next/link";
+import { useTheme } from "next-themes";
+import { useClerk } from "@clerk/nextjs";
+import { DesktopIcon, MoonIcon, SignOutIcon, SunIcon, DotsThreeIcon } from "@phosphor-icons/react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Avatar } from "@/components/member/avatar";
+import { memberNo } from "@/lib/format";
+import { devSignOutAction } from "@/app/actions/session";
+import type { NavViewer } from "./nav";
+
+function ClerkSignOutItem() {
+  const { signOut } = useClerk();
+  return (
+    <DropdownMenuItem onSelect={() => signOut({ redirectUrl: "/" })}>
+      <SignOutIcon /> Sign out
+    </DropdownMenuItem>
+  );
+}
+
+function DevSignOutItem() {
+  return (
+    <DropdownMenuItem onSelect={() => devSignOutAction()}>
+      <SignOutIcon /> Sign out
+    </DropdownMenuItem>
+  );
+}
+
+export function AccountMenu({ viewer, clerk, compact = false }: { viewer: NavViewer; clerk: boolean; compact?: boolean }) {
+  const { theme, setTheme } = useTheme();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        className="flex w-full min-w-0 items-center gap-2.5 rounded-md p-1.5 text-left transition-colors hover:bg-paper-2 aria-expanded:bg-paper-2 md:justify-center lg:justify-start"
+        aria-label="Account menu"
+      >
+        <Avatar name={viewer.legalName} src={viewer.avatarUrl} size={compact ? 30 : 34} />
+        {compact ? null : (
+          <span className="min-w-0 flex-1 md:hidden lg:block">
+            <span className="block truncate text-sm font-medium text-ink">{viewer.legalName}</span>
+            <span className="block font-mono text-[11px] text-ink-3">{memberNo(viewer.memberNo)}</span>
+          </span>
+        )}
+        {compact ? null : <DotsThreeIcon className="size-4 text-ink-3 md:hidden lg:block" />}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="top" className="w-60">
+        <DropdownMenuLabel className="grid gap-0.5 font-normal">
+          <span className="truncate text-sm font-medium text-ink">{viewer.legalName}</span>
+          <span className="truncate text-xs text-ink-3">@{viewer.handle}</span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href={`/u/${viewer.handle}`}>Profile</Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/settings">Settings</Link>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs font-normal text-ink-3">Appearance</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
+          <DropdownMenuRadioItem value="system">
+            <DesktopIcon /> System
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="light">
+            <SunIcon /> Light
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="dark">
+            <MoonIcon /> Dark
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        {clerk ? <ClerkSignOutItem /> : <DevSignOutItem />}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

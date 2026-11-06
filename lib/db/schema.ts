@@ -1,0 +1,415 @@
+import { sql } from "drizzle-orm";
+import {
+  customType,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  real,
+  serial,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+/**
+ * Single source of truth for the database. Feature code must not define tables elsewhere.
+ * Timestamps are timestamptz. Ids are uuid. Soft deletes use deleted_at; moderation hides use hidden_at.
+ */
+
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const createdAt = () => ts("created_at").notNull().defaultNow();
+
+export type Link = { label: string; url: string };
+
+// ---------------------------------------------------------------- enums
+export const roleEnum = pgEnum("role", ["member", "moderator", "founder"]);
+export const userStatusEnum = pgEnum("user_status", [
+  "pending_verification",
+  "active",
+  "suspended",
+  "banned",
+]);
+export const nameStatusEnum = pgEnum("name_status", ["unchecked", "auto_ok", "pending", "approved", "rejected"]);
+export const inviteStatusEnum = pgEnum("invite_status", ["open", "redeemed", "expired", "revoked"]);
+export const providerEnum = pgEnum("verification_provider", ["github", "orcid", "domain"]);
+export const entryKindEnum = pgEnum("entry_kind", ["project", "update", "research", "ask", "note"]);
+export const projectStatusEnum = pgEnum("project_status", ["idea", "building", "shipped", "paused", "archived"]);
+export const spaceRoleEnum = pgEnum("space_role", ["member", "steward"]);
+export const uploadPurposeEnum = pgEnum("upload_purpose", ["avatar", "cover", "inline"]);
+export const uploadStatusEnum = pgEnum("upload_status", ["pending", "held", "approved", "rejected"]);
+export const flagTargetEnum = pgEnum("flag_target", ["entry", "comment"]);
+export const flagReasonEnum = pgEnum("flag_reason", ["spam", "abuse", "off_topic", "unsafe", "impersonation", "other"]);
+export const flagOutcomeEnum = pgEnum("flag_outcome", ["upheld", "dismissed"]);
+export const reviewStatusEnum = pgEnum("review_status", ["pending", "approved", "rejected"]);
+export const notificationTypeEnum = pgEnum("notification_type", [
+  "comment", // someone commented on your entry
+  "reply", // someone replied to your comment
+  "mention",
+  "signal",
+  "follow",
+  "invitee_joined",
+  "project_update", // a project you watch posted an update
+  "answer_accepted",
+  "collaborator_added",
+  "moderation", // content hidden/restored, name review outcome, etc.
+]);
+
+// ---------------------------------------------------------------- members
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memberNo: serial("member_no").notNull().unique(),
+    /** Clerk user id, or "dev:<email>" in development auth. Null for pre-provisioned founders until first sign-in. */
+    identityId: text("identity_id").unique(),
+    email: text("email").notNull().unique(), // stored lowercase
+    handle: text("handle").notNull().unique(), // [a-z0-9_]{3,24}, lowercase
+    legalName: text("legal_name").notNull(), // official name, always displayed
+    nameStatus: nameStatusEnum("name_status").notNull().default("unchecked"),
+    nameChangedAt: ts("name_changed_at"),
+    bio: text("bio"),
+    location: text("location"),
+    pronouns: text("pronouns"),
+    links: jsonb("links").$type<Link[]>().notNull().default([]),
+    avatarUploadId: uuid("avatar_upload_id"),
+    currentProjectId: uuid("current_project_id"),
+    role: roleEnum("role").notNull().default("member"),
+    status: userStatusEnum("status").notNull().default("pending_verification"),
+    invitedById: uuid("invited_by_id"),
+    inviteId: uuid("invite_id"),
+    /** Adjustment to the 10-slot cap (founder grants or abuse penalties). Mirrors sum(slot_grants.delta). */
+    extraSlots: integer("extra_slots").notNull().default(0),
+    cocAcceptedAt: ts("coc_accepted_at"),
+    activatedAt: ts("activated_at"),
+    onboardedAt: ts("onboarded_at"),
+    lastSeenAt: ts("last_seen_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("users_invited_by_idx").on(t.invitedById)],
+);
+
+export const invites = pgTable(
+  "invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    code: text("code").notNull().unique(), // PN-XXXX-XXXX (Crockford base32)
+    issuerId: uuid("issuer_id").notNull(),
+    boundEmail: text("bound_email"), // lowercase; if set only this email may redeem
+    note: text("note"), // private note for the issuer ("Ada from the robotics lab")
+    status: inviteStatusEnum("status").notNull().default("open"),
+    /** Email that started redemption (set at /join before auth handoff). */
+    reservedEmail: text("reserved_email"),
+    reservedAt: ts("reserved_at"),
+    redeemedById: uuid("redeemed_by_id"),
+    redeemedAt: ts("redeemed_at"),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("invites_issuer_status_idx").on(t.issuerId, t.status)],
+);
+
+export const slotGrants = pgTable("slot_grants", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull(),
+  delta: integer("delta").notNull(),
+  reason: text("reason").notNull(),
+  grantedById: uuid("granted_by_id"),
+  createdAt: createdAt(),
+});
+
+export const verifications = pgTable(
+  "verifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    provider: providerEnum("provider").notNull(),
+    externalId: text("external_id").notNull(), // github numeric id, ORCID iD, or domain name
+    handle: text("handle"), // github login, ORCID iD, domain
+    profileUrl: text("profile_url"),
+    providerName: text("provider_name"), // name reported by the provider, if any
+    verifiedAt: ts("verified_at").notNull().defaultNow(),
+  },
+  (t) => [
+    // One external identity can verify only one member.
+    uniqueIndex("verifications_provider_external_uq").on(t.provider, t.externalId),
+    index("verifications_user_idx").on(t.userId),
+  ],
+);
+
+export const domainClaims = pgTable(
+  "domain_claims",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    domain: text("domain").notNull(),
+    token: text("token").notNull(),
+    lastCheckedAt: ts("last_checked_at"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("domain_claims_user_domain_uq").on(t.userId, t.domain)],
+);
+
+export const nameReviews = pgTable("name_reviews", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull(),
+  submittedName: text("submitted_name").notNull(),
+  providerNames: jsonb("provider_names").$type<string[]>().notNull().default([]),
+  reason: text("reason").notNull(), // "provider_mismatch" | "no_provider_name" | "screening" | "name_change"
+  status: reviewStatusEnum("status").notNull().default("pending"),
+  reviewedById: uuid("reviewed_by_id"),
+  reviewedAt: ts("reviewed_at"),
+  createdAt: createdAt(),
+});
+
+// ---------------------------------------------------------------- spaces
+export const spaces = pgTable("spaces", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  position: integer("position").notNull().default(0),
+  createdById: uuid("created_by_id"),
+  archivedAt: ts("archived_at"),
+  createdAt: createdAt(),
+});
+
+export const spaceMembers = pgTable(
+  "space_members",
+  {
+    spaceId: uuid("space_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    role: spaceRoleEnum("role").notNull().default("member"),
+    joinedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.spaceId, t.userId] }), index("space_members_user_idx").on(t.userId)],
+);
+
+// ---------------------------------------------------------------- content
+export const entries = pgTable(
+  "entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: entryKindEnum("kind").notNull(),
+    authorId: uuid("author_id").notNull(),
+    spaceId: uuid("space_id").notNull(),
+    /** For kind=update: the project this update belongs to. */
+    parentId: uuid("parent_id"),
+    title: text("title"), // required for project/research/ask; optional for update; null for note
+    summary: text("summary"), // project one-liner / research abstract
+    bodyMd: text("body_md").notNull().default(""),
+    bodyHtml: text("body_html").notNull().default(""),
+    projectStatus: projectStatusEnum("project_status"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    links: jsonb("links").$type<Link[]>().notNull().default([]),
+    coverUploadId: uuid("cover_upload_id"),
+    /** For kind=ask: the accepted answer comment. */
+    acceptedCommentId: uuid("accepted_comment_id"),
+    signalCount: integer("signal_count").notNull().default(0),
+    commentCount: integer("comment_count").notNull().default(0),
+    publishedAt: ts("published_at").notNull().defaultNow(),
+    editedAt: ts("edited_at"),
+    deletedAt: ts("deleted_at"),
+    hiddenAt: ts("hidden_at"), // auto-hidden by flags or by a moderator
+    createdAt: createdAt(),
+    search: tsvector("search").generatedAlwaysAs(
+      sql`setweight(to_tsvector('english', coalesce(title, '')), 'A') || setweight(to_tsvector('english', coalesce(summary, '')), 'B') || setweight(to_tsvector('english', coalesce(body_md, '')), 'C')`,
+    ),
+  },
+  (t) => [
+    index("entries_published_idx").on(t.publishedAt.desc(), t.id),
+    index("entries_author_idx").on(t.authorId, t.publishedAt.desc()),
+    index("entries_space_idx").on(t.spaceId, t.publishedAt.desc()),
+    index("entries_parent_idx").on(t.parentId, t.publishedAt.desc()),
+    index("entries_search_idx").using("gin", t.search),
+    index("entries_tags_idx").using("gin", t.tags),
+  ],
+);
+
+export const entryCollaborators = pgTable(
+  "entry_collaborators",
+  {
+    entryId: uuid("entry_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    addedById: uuid("added_by_id"),
+    addedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.entryId, t.userId] })],
+);
+
+export const comments = pgTable(
+  "comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    entryId: uuid("entry_id").notNull(),
+    authorId: uuid("author_id").notNull(),
+    parentId: uuid("parent_id"),
+    depth: integer("depth").notNull().default(0), // 0..2 (max depth 3 levels)
+    bodyMd: text("body_md").notNull(),
+    bodyHtml: text("body_html").notNull(),
+    editedAt: ts("edited_at"),
+    deletedAt: ts("deleted_at"),
+    hiddenAt: ts("hidden_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("comments_entry_idx").on(t.entryId, t.createdAt)],
+);
+
+export const signals = pgTable(
+  "signals",
+  {
+    entryId: uuid("entry_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.entryId, t.userId] }), index("signals_user_idx").on(t.userId)],
+);
+
+export const bookmarks = pgTable(
+  "bookmarks",
+  {
+    userId: uuid("user_id").notNull(),
+    entryId: uuid("entry_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.entryId] })],
+);
+
+/** Member follows member. */
+export const follows = pgTable(
+  "follows",
+  {
+    followerId: uuid("follower_id").notNull(),
+    followeeId: uuid("followee_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.followerId, t.followeeId] }), index("follows_followee_idx").on(t.followeeId)],
+);
+
+/** Member watches a project (gets its updates in Following + notifications). */
+export const projectWatches = pgTable(
+  "project_watches",
+  {
+    userId: uuid("user_id").notNull(),
+    entryId: uuid("entry_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.entryId] }), index("project_watches_entry_idx").on(t.entryId)],
+);
+
+export const blocks = pgTable(
+  "blocks",
+  {
+    userId: uuid("user_id").notNull(),
+    blockedId: uuid("blocked_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.blockedId] })],
+);
+
+// ---------------------------------------------------------------- uploads
+export const uploads = pgTable(
+  "uploads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id").notNull(),
+    purpose: uploadPurposeEnum("purpose").notNull(),
+    storageKey: text("storage_key").notNull(),
+    mime: text("mime").notNull(),
+    bytes: integer("bytes").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    status: uploadStatusEnum("status").notNull().default("pending"),
+    scores: jsonb("scores").$type<Record<string, unknown>>(),
+    attempts: integer("attempts").notNull().default(0),
+    reviewedById: uuid("reviewed_by_id"),
+    reviewedAt: ts("reviewed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("uploads_status_idx").on(t.status), index("uploads_owner_idx").on(t.ownerId)],
+);
+
+// ---------------------------------------------------------------- moderation
+export const flags = pgTable(
+  "flags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    targetType: flagTargetEnum("target_type").notNull(),
+    targetId: uuid("target_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    reason: flagReasonEnum("reason").notNull(),
+    detail: text("detail"),
+    weight: real("weight").notNull().default(1),
+    outcome: flagOutcomeEnum("outcome"),
+    resolvedById: uuid("resolved_by_id"),
+    resolvedAt: ts("resolved_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("flags_target_user_uq").on(t.targetType, t.targetId, t.userId),
+    index("flags_open_idx").on(t.resolvedAt, t.targetType, t.targetId),
+  ],
+);
+
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    actorId: uuid("actor_id"), // null = system
+    action: text("action").notNull(), // e.g. "invite.issue", "entry.hide", "user.suspend"
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [index("audit_log_created_idx").on(t.createdAt.desc())],
+);
+
+// ---------------------------------------------------------------- notifications & limits
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    type: notificationTypeEnum("type").notNull(),
+    actorId: uuid("actor_id"),
+    entryId: uuid("entry_id"),
+    commentId: uuid("comment_id"),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    readAt: ts("read_at"),
+    emailedAt: ts("emailed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt.desc())],
+);
+
+export const notificationPrefs = pgTable("notification_prefs", {
+  userId: uuid("user_id").primaryKey(),
+  emailDigest: text("email_digest").notNull().default("daily"), // off | daily | weekly
+  muted: jsonb("muted").$type<string[]>().notNull().default([]), // notification types muted in-app
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").notNull(),
+    windowStart: ts("window_start").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
+);
+
+export type User = typeof users.$inferSelect;
+export type Invite = typeof invites.$inferSelect;
+export type Entry = typeof entries.$inferSelect;
+export type Comment = typeof comments.$inferSelect;
+export type Space = typeof spaces.$inferSelect;
+export type Upload = typeof uploads.$inferSelect;
+export type Verification = typeof verifications.$inferSelect;
+export type Notification = typeof notifications.$inferSelect;

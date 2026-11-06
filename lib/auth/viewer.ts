@@ -1,0 +1,64 @@
+import "server-only";
+import { cache } from "react";
+import { redirect } from "next/navigation";
+import { and, eq, isNull } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { users, type User } from "@/lib/db/schema";
+import { getIdentity, getIdentityEmail } from "./identity";
+
+/**
+ * Resolve the current member (our users row) for this request. Cached per request.
+ * Pre-provisioned rows (founders created by CLI with identity_id = null) are linked on first sign-in by verified email.
+ */
+export const getViewer = cache(async (): Promise<User | null> => {
+  const identity = await getIdentity();
+  if (!identity) return null;
+  const db = await getDb();
+  const [row] = await db.select().from(users).where(eq(users.identityId, identity.id)).limit(1);
+  if (row) return row;
+  const email = await getIdentityEmail(identity);
+  if (!email) return null;
+  const [linked] = await db
+    .update(users)
+    .set({ identityId: identity.id })
+    .where(and(eq(users.email, email), isNull(users.identityId)))
+    .returning();
+  return linked ?? null;
+});
+
+export function isStaff(user: Pick<User, "role">) {
+  return user.role === "moderator" || user.role === "founder";
+}
+export function isFounder(user: Pick<User, "role">) {
+  return user.role === "founder";
+}
+
+/** Any signed-in member row, including pending verification. Redirects otherwise. */
+export async function requireMember(): Promise<User> {
+  const viewer = await getViewer();
+  if (!viewer) {
+    const identity = await getIdentity();
+    redirect(identity ? "/onboarding" : "/sign-in");
+  }
+  if (viewer.status === "suspended" || viewer.status === "banned") redirect("/suspended");
+  return viewer;
+}
+
+/** A fully active (verified) member. Use for every (app) page and every mutation. */
+export async function requireActiveMember(): Promise<User> {
+  const viewer = await requireMember();
+  if (viewer.status !== "active" || !viewer.onboardedAt) redirect("/onboarding");
+  return viewer;
+}
+
+export async function requireStaff(): Promise<User> {
+  const viewer = await requireActiveMember();
+  if (!isStaff(viewer)) redirect("/home");
+  return viewer;
+}
+
+export async function requireFounder(): Promise<User> {
+  const viewer = await requireActiveMember();
+  if (!isFounder(viewer)) redirect("/home");
+  return viewer;
+}

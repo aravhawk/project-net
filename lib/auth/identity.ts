@@ -1,0 +1,71 @@
+import "server-only";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { cookies } from "next/headers";
+import { clerkEnabled, devAuthEnabled, sessionSecret } from "@/lib/env";
+
+/**
+ * Identity = "who is authenticated" (Clerk user, or a dev cookie identity).
+ * Membership (our users row, status, role) is resolved separately in ./viewer.ts.
+ */
+export type Identity = { id: string; email: string | null };
+
+const DEV_COOKIE = "pn_dev_identity";
+
+function sign(value: string) {
+  return createHmac("sha256", sessionSecret).update(value).digest("base64url");
+}
+
+export async function getIdentity(): Promise<Identity | null> {
+  if (clerkEnabled) {
+    const { auth } = await import("@clerk/nextjs/server");
+    const { userId } = await auth();
+    return userId ? { id: userId, email: null } : null;
+  }
+  if (!devAuthEnabled) return null;
+  const raw = (await cookies()).get(DEV_COOKIE)?.value;
+  if (!raw) return null;
+  const [payload, mac] = raw.split(".");
+  if (!payload || !mac) return null;
+  const expected = sign(payload);
+  if (expected.length !== mac.length || !timingSafeEqual(Buffer.from(expected), Buffer.from(mac))) return null;
+  const email = Buffer.from(payload, "base64url").toString("utf8");
+  return { id: `dev:${email}`, email };
+}
+
+/** Verified primary email of the current identity (fetched from Clerk when needed). */
+export async function getIdentityEmail(identity: Identity): Promise<string | null> {
+  if (identity.email) return identity.email.toLowerCase();
+  if (!clerkEnabled) return null;
+  const { clerkClient } = await import("@clerk/nextjs/server");
+  const client = await clerkClient();
+  const user = await client.users.getUser(identity.id);
+  const primary = user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId);
+  if (!primary || primary.verification?.status !== "verified") return null;
+  return primary.emailAddress.toLowerCase();
+}
+
+/** Clerk public metadata for the identity (invite code is copied here from Clerk invitations). */
+export async function getIdentityMetadata(identity: Identity): Promise<Record<string, unknown>> {
+  if (!clerkEnabled) return {};
+  const { clerkClient } = await import("@clerk/nextjs/server");
+  const client = await clerkClient();
+  const user = await client.users.getUser(identity.id);
+  return (user.publicMetadata ?? {}) as Record<string, unknown>;
+}
+
+/** Development only: start a cookie identity for an email. */
+export async function setDevIdentity(email: string) {
+  if (!devAuthEnabled) throw new Error("Development auth is disabled");
+  const payload = Buffer.from(email.toLowerCase()).toString("base64url");
+  (await cookies()).set(DEV_COOKIE, `${payload}.${sign(payload)}`, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+}
+
+export async function clearDevIdentity() {
+  (await cookies()).delete(DEV_COOKIE);
+}
