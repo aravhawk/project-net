@@ -1,0 +1,74 @@
+import type { Notification } from "@/lib/db/schema";
+
+type Type = Notification["type"];
+
+export type NotificationParts = {
+  actor: string | null;
+  verb: string;
+  object: string | null;
+};
+
+/**
+ * One sentence per notification, split so the UI can emphasize the actor and the entry title:
+ * "Amara Okafor" + "commented on" + "Low-cost spectrometer".
+ */
+export function describeNotification(n: {
+  type: Type;
+  actorName: string | null;
+  entryTitle: string | null;
+  entryKind?: string | null;
+  data?: Record<string, unknown>;
+}): NotificationParts {
+  const actor = n.actorName;
+  const title = n.entryTitle;
+  const message = typeof n.data?.message === "string" ? n.data.message : null;
+  switch (n.type) {
+    case "comment":
+      return { actor, verb: "commented on", object: title ?? "your entry" };
+    case "reply":
+      return { actor, verb: "replied to your comment on", object: title ?? "an entry" };
+    case "mention":
+      return { actor, verb: "mentioned you in", object: title ?? "an entry" };
+    case "signal":
+      return { actor, verb: "signaled", object: title ?? "your entry" };
+    case "follow":
+      return { actor, verb: "started following you", object: null };
+    case "invitee_joined":
+      return { actor, verb: "joined the network from your invitation", object: null };
+    case "project_update":
+      return { actor, verb: "posted an update to", object: title ?? "a project you watch" };
+    case "answer_accepted":
+      return { actor, verb: "accepted your answer on", object: title ?? "an ask" };
+    case "collaborator_added":
+      return { actor, verb: "added you as a collaborator on", object: title ?? "a project" };
+    case "moderation":
+      if (message) return { actor: null, verb: message, object: null };
+      return title
+        ? { actor: null, verb: "A moderator reviewed", object: title }
+        : { actor: null, verb: "There is a moderation update on your account", object: null };
+  }
+}
+
+export function plainSentence(parts: NotificationParts) {
+  return [parts.actor, parts.verb, parts.object].filter(Boolean).join(" ");
+}
+
+/** In-app path a notification leads to. */
+export function notificationHref(n: {
+  type: Type;
+  entryId: string | null;
+  actorHandle: string | null;
+  commentId?: string | null;
+}): string {
+  switch (n.type) {
+    case "follow":
+    case "invitee_joined":
+      return n.actorHandle ? `/u/${n.actorHandle}` : "/invites";
+    case "comment":
+    case "reply":
+    case "mention":
+      return n.entryId ? `/e/${n.entryId}#discussion` : "/home";
+    default:
+      return n.entryId ? `/e/${n.entryId}` : n.type === "moderation" ? "/settings" : "/home";
+  }
+}

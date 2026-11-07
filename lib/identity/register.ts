@@ -1,0 +1,86 @@
+import "server-only";
+import { and, eq } from "drizzle-orm";
+import type { Db } from "@/lib/db";
+import { follows, invites, nameReviews, users, type User } from "@/lib/db/schema";
+import { isUniqueViolation } from "@/lib/db/errors";
+import { UserError } from "@/lib/errors";
+import { audit } from "@/lib/audit";
+import { INVALID_INVITE_MESSAGE, redeemInvite } from "@/lib/invites/service";
+import { checkHandleAvailable, HANDLE_MESSAGES } from "./handles";
+import { normalizeHandle, screenName } from "./screening";
+import { cleanLegalName, cleanProfileText } from "./validate";
+
+export type RegisterInput = {
+  identityId: string;
+  email: string;
+  inviteId: string;
+  legalName: string;
+  handle: string;
+  bio?: string | null;
+  acceptCoc: boolean;
+};
+
+/**
+ * Onboarding step 1 (SPEC §9): in one transaction lock the invite, create the member as pending_verification,
+ * mark the invite redeemed, follow the inviter, queue anything ambiguous for human review, and audit.
+ * The users row is the gate to the app; nothing else grants access.
+ */
+export async function registerMember(db: Db, input: RegisterInput): Promise<User> {
+  if (!input.acceptCoc) throw new UserError("Please read and accept the code of conduct to continue.", "coc_required");
+  const legalName = cleanLegalName(input.legalName);
+  const bio = cleanProfileText("Bio", input.bio, 280);
+  const handle = normalizeHandle(input.handle);
+  const email = input.email.trim().toLowerCase();
+
+  try {
+    return await db.transaction(async (tx) => {
+      const [invite] = await tx.select().from(invites).where(eq(invites.id, input.inviteId)).for("update");
+      if (!invite || invite.status !== "open") throw new UserError(INVALID_INVITE_MESSAGE, "invite_invalid");
+
+      const [existing] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.email, email)))
+        .limit(1);
+      if (existing) throw new UserError("An account already exists for this email. Sign in instead.", "already_registered");
+
+      const availability = await checkHandleAvailable(tx, handle);
+      if (!availability.ok) throw new UserError(HANDLE_MESSAGES[availability.reason], "handle_unavailable");
+
+      const nameFlag = screenName(legalName).review;
+      const [user] = await tx
+        .insert(users)
+        .values({
+          identityId: input.identityId,
+          email,
+          handle,
+          legalName,
+          bio,
+          status: "pending_verification",
+          nameStatus: nameFlag ? "pending" : "unchecked",
+          invitedById: invite.issuerId,
+          inviteId: invite.id,
+          cocAcceptedAt: new Date(),
+        })
+        .returning();
+
+      await redeemInvite(tx, { inviteId: invite.id, email, redeemedById: user.id });
+      await tx.insert(follows).values({ followerId: user.id, followeeId: invite.issuerId }).onConflictDoNothing();
+
+      if (nameFlag) {
+        await tx.insert(nameReviews).values({ userId: user.id, submittedName: legalName, reason: "screening" });
+      }
+      if (availability.review) {
+        await tx.insert(nameReviews).values({ userId: user.id, submittedName: `@${handle}`, reason: "screening" });
+      }
+      await audit(tx, user.id, "user.register", { type: "user", id: user.id }, { inviteId: invite.id, invitedBy: invite.issuerId });
+      return user;
+    });
+  } catch (err) {
+    if (isUniqueViolation(err, "users_handle_unique")) throw new UserError(HANDLE_MESSAGES.unavailable, "handle_unavailable");
+    if (isUniqueViolation(err, "users_email_unique") || isUniqueViolation(err, "users_identity_id_unique")) {
+      throw new UserError("An account already exists for this email. Sign in instead.", "already_registered");
+    }
+    throw err;
+  }
+}

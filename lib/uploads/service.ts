@@ -1,0 +1,212 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
+import type { Db, DbOrTx } from "@/lib/db";
+import { uploads, users, type Upload } from "@/lib/db/schema";
+import { UserError } from "@/lib/errors";
+import { audit } from "@/lib/audit";
+import { rateLimit } from "@/lib/rate-limit";
+import { mediaUrl } from "@/lib/media";
+import { getStorage, fullKey, thumbKey, type Storage } from "@/lib/storage";
+import { getModerationProvider, type ModerationProvider } from "@/lib/moderation/provider";
+import { classify } from "@/lib/moderation/thresholds";
+import { MAX_UPLOAD_BYTES, moderationImage, processImage, type UploadPurpose } from "./image";
+
+export type UploadStatus = Upload["status"];
+export type UploadResult = { id: string; status: UploadStatus; url: string | null };
+export type UploadDeps = { storage?: Storage; provider?: ModerationProvider };
+
+/** After this many failed moderation attempts the upload is escalated to human review (still hidden from everyone else). */
+export const MAX_MODERATION_ATTEMPTS = 5;
+/** Repeated rejections within a day lock further uploads for that member (SPEC 5.2.5). */
+const REJECTION_STRIKE_LIMIT = 5;
+
+/** Owner-visible URL. Rejected uploads have none. Served by app/media/[id]/route.ts, which enforces visibility. */
+export function uploadUrl(id: string, status: UploadStatus) {
+  return status === "rejected" ? null : mediaUrl(id);
+}
+
+/** Who may fetch the bytes: anyone active for approved; only the owner and staff for pending/held; nobody for rejected. */
+export function canViewUpload(
+  viewer: { id: string; role: "member" | "moderator" | "founder"; status: string },
+  upload: { status: UploadStatus; ownerId: string },
+) {
+  if (viewer.status !== "active") return false;
+  if (upload.status === "approved") return true;
+  if (upload.status === "pending" || upload.status === "held") {
+    return upload.ownerId === viewer.id || viewer.role === "moderator" || viewer.role === "founder";
+  }
+  return false;
+}
+
+async function bodyToBuffer(body: ReadableStream<Uint8Array> | Buffer): Promise<Buffer> {
+  if (Buffer.isBuffer(body)) return body;
+  return Buffer.from(await new Response(body).arrayBuffer());
+}
+
+/**
+ * Full upload pipeline: authorize, rate limit, validate + re-encode, store both variants, insert a pending row,
+ * then moderate synchronously. Fails closed: a provider failure leaves the row pending for the cron retry.
+ */
+export async function createUpload(
+  db: Db,
+  ownerId: string,
+  input: { purpose: UploadPurpose; bytes: Buffer },
+  deps: UploadDeps = {},
+): Promise<UploadResult> {
+  const storage = deps.storage ?? getStorage();
+  const { purpose, bytes } = input;
+  if (bytes.length === 0) throw new UserError("That file is empty.", "invalid_image");
+  if (bytes.length > MAX_UPLOAD_BYTES) throw new UserError("That image is larger than 4.5 MB. Choose a smaller one.", "too_large");
+
+  const [owner] = await db.select({ status: users.status }).from(users).where(eq(users.id, ownerId)).limit(1);
+  if (!owner || owner.status !== "active") throw new UserError("Your account can't upload images right now.", "forbidden");
+
+  const [{ rejected }] = await db
+    .select({ rejected: sql<number>`count(*)`.mapWith(Number) })
+    .from(uploads)
+    .where(
+      and(eq(uploads.ownerId, ownerId), eq(uploads.status, "rejected"), gt(uploads.createdAt, sql`now() - interval '1 day'`)),
+    );
+  if (rejected >= REJECTION_STRIKE_LIMIT) {
+    throw new UserError("Several of your images were rejected today. Try again tomorrow.", "rate_limited");
+  }
+  await rateLimit(db, "upload", ownerId);
+
+  const processed = await processImage(bytes, purpose);
+
+  const id = randomUUID(); // 122 bits of CSPRNG output: the storage keys are unguessable
+  const keyFull = fullKey(id);
+  const keyThumb = thumbKey(id);
+  try {
+    await Promise.all([
+      storage.put(keyFull, processed.full, "image/webp"),
+      storage.put(keyThumb, processed.thumb, "image/webp"),
+    ]);
+  } catch (err) {
+    console.error("upload storage failed", err);
+    await Promise.allSettled([storage.del(keyFull), storage.del(keyThumb)]);
+    throw new UserError("We couldn't save that image. Try again.", "storage_failed");
+  }
+
+  try {
+    await db.insert(uploads).values({
+      id,
+      ownerId,
+      purpose,
+      storageKey: keyFull,
+      mime: "image/webp",
+      bytes: processed.full.length,
+      width: processed.width,
+      height: processed.height,
+      status: "pending",
+    });
+  } catch (err) {
+    await Promise.allSettled([storage.del(keyFull), storage.del(keyThumb)]);
+    throw err;
+  }
+
+  const status = await moderateUpload(db, { id, ownerId, purpose, attempts: 0 }, processed.full, deps);
+  return { id, status, url: uploadUrl(id, status) };
+}
+
+type Moderatable = Pick<Upload, "id" | "ownerId" | "purpose" | "attempts">;
+
+/**
+ * Run moderation for a pending upload and persist the outcome. Safe to call concurrently: only a row that is still
+ * pending is updated. Provider errors keep the row pending (attempts++), escalating to "held" after the last attempt.
+ */
+export async function moderateUpload(
+  db: DbOrTx,
+  upload: Moderatable,
+  full: Buffer,
+  deps: UploadDeps = {},
+): Promise<UploadStatus> {
+  const provider = deps.provider ?? getModerationProvider();
+  const storage = deps.storage ?? getStorage();
+  const pendingOnly = and(eq(uploads.id, upload.id), eq(uploads.status, "pending"));
+
+  let result;
+  try {
+    result = await provider.moderateImage(await moderationImage(full));
+  } catch (err) {
+    const attempts = upload.attempts + 1;
+    const escalate = attempts >= MAX_MODERATION_ATTEMPTS;
+    const message = err instanceof Error ? err.message.slice(0, 200) : "moderation failed";
+    const [row] = await db
+      .update(uploads)
+      .set({
+        attempts,
+        status: escalate ? "held" : "pending",
+        scores: { provider: provider.name, error: message, at: new Date().toISOString() },
+      })
+      .where(pendingOnly)
+      .returning({ status: uploads.status });
+    if (escalate && row) await audit(db, null, "upload.hold", { type: "upload", id: upload.id }, { reason: "provider_unavailable", attempts });
+    return row?.status ?? (await currentStatus(db, upload.id));
+  }
+
+  const verdict = classify(result, upload.purpose);
+  const scores: Record<string, unknown> =
+    result.provider === "none"
+      ? { provider: "none", ...(result.override === "hold" ? { held: "no_provider_configured" } : {}) }
+      : { provider: result.provider, flagged: result.flagged, categories: result.categories, reasons: verdict.reasons, severity: verdict.severity };
+
+  const [row] = await db
+    .update(uploads)
+    .set({ status: verdict.status, scores, attempts: upload.attempts + 1 })
+    .where(pendingOnly)
+    .returning({ status: uploads.status });
+  if (!row) return currentStatus(db, upload.id);
+
+  const target = { type: "upload", id: upload.id };
+  if (verdict.status === "rejected") {
+    await audit(db, null, "upload.reject", target, { ownerId: upload.ownerId, purpose: upload.purpose, severity: verdict.severity, reasons: verdict.reasons });
+    if (verdict.severity === "critical") {
+      // Evidence is preserved on purpose: blobs are kept (never served) until the CSAM reporting flow exists.
+      await audit(db, null, "upload.reject.critical", target, { ownerId: upload.ownerId, reasons: verdict.reasons });
+    } else {
+      await Promise.allSettled([storage.del(fullKey(upload.id)), storage.del(thumbKey(upload.id))]);
+    }
+  } else if (verdict.status === "held") {
+    await audit(db, null, "upload.hold", target, { ownerId: upload.ownerId, purpose: upload.purpose, reasons: verdict.reasons });
+  }
+  return verdict.status;
+}
+
+async function currentStatus(db: DbOrTx, id: string): Promise<UploadStatus> {
+  const [row] = await db.select({ status: uploads.status }).from(uploads).where(eq(uploads.id, id));
+  return row?.status ?? "rejected";
+}
+
+/** Cron: retry uploads whose moderation call failed. Returns counts for the maintenance report. */
+export async function retryPendingUploads(db: Db, deps: UploadDeps = {}, limit = 25) {
+  const storage = deps.storage ?? getStorage();
+  const rows = await db
+    .select({ id: uploads.id, ownerId: uploads.ownerId, purpose: uploads.purpose, attempts: uploads.attempts })
+    .from(uploads)
+    .where(and(eq(uploads.status, "pending"), lt(uploads.attempts, MAX_MODERATION_ATTEMPTS)))
+    .orderBy(asc(uploads.createdAt))
+    .limit(limit);
+
+  let resolved = 0;
+  let stillPending = 0;
+  for (const row of rows) {
+    const obj = await storage.get(fullKey(row.id)).catch(() => null);
+    if (!obj) {
+      // The bytes are gone: nothing can ever be approved, so close it out.
+      const [r] = await db
+        .update(uploads)
+        .set({ status: "rejected", scores: { provider: "none", error: "missing_blob" } })
+        .where(and(eq(uploads.id, row.id), eq(uploads.status, "pending")))
+        .returning({ id: uploads.id });
+      if (r) await audit(db, null, "upload.reject", { type: "upload", id: row.id }, { reason: "missing_blob" });
+      resolved++;
+      continue;
+    }
+    const status = await moderateUpload(db, row, await bodyToBuffer(obj.body), deps);
+    if (status === "pending") stillPending++;
+    else resolved++;
+  }
+  return { checked: rows.length, resolved, stillPending };
+}

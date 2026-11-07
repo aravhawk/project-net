@@ -1,0 +1,96 @@
+import { describe, expect, it, beforeEach } from "vitest";
+import { eq } from "drizzle-orm";
+import { createTestDb } from "@/test/db";
+import { makeUser } from "@/test/mod-fixtures";
+import { auditLog, slotGrants, spaces, users } from "@/lib/db/schema";
+import type { Db } from "@/lib/db/core";
+import type { User } from "@/lib/db/schema";
+import { grantSlots, listMembers, setMemberRole } from "./members";
+import { createSpace, setSpaceArchived, slugify, updateSpace } from "./spaces";
+import { getInviteTree } from "./tree";
+import { listAuditLog } from "./audit";
+import { getSlotSummary } from "@/lib/invites/slots";
+
+describe("admin services", () => {
+  let db: Db;
+  let founder: User;
+  let mod: User;
+  let member: User;
+
+  beforeEach(async () => {
+    db = await createTestDb();
+    founder = await makeUser(db, { role: "founder" });
+    mod = await makeUser(db, { role: "moderator" });
+    member = await makeUser(db, { invitedById: founder.id });
+  });
+
+  it("only founders manage roles, and only member/moderator", async () => {
+    await expect(setMemberRole(db, mod.id, member.id, "moderator")).rejects.toMatchObject({ code: "forbidden" });
+    await setMemberRole(db, founder.id, member.id, "moderator");
+    expect((await db.select().from(users).where(eq(users.id, member.id)))[0].role).toBe("moderator");
+    await expect(setMemberRole(db, founder.id, founder.id, "member")).rejects.toMatchObject({ code: "forbidden" });
+    const other = await makeUser(db, { role: "founder" });
+    await expect(setMemberRole(db, founder.id, other.id, "member")).rejects.toMatchObject({ code: "forbidden" });
+    // @ts-expect-error founder is not assignable
+    await expect(setMemberRole(db, founder.id, member.id, "founder")).rejects.toMatchObject({ code: "invalid" });
+    expect((await db.select().from(auditLog).where(eq(auditLog.action, "user.role"))).length).toBe(1);
+  });
+
+  it("grants slots with a reason, keeps extra_slots in step, and audits", async () => {
+    await expect(grantSlots(db, mod.id, member.id, 2, "good builder")).rejects.toMatchObject({ code: "forbidden" });
+    await expect(grantSlots(db, founder.id, member.id, 2, "")).rejects.toMatchObject({ code: "invalid" });
+    await expect(grantSlots(db, founder.id, member.id, 0, "nothing")).rejects.toMatchObject({ code: "invalid" });
+    await expect(grantSlots(db, founder.id, member.id, 99, "too many")).rejects.toMatchObject({ code: "invalid" });
+    await grantSlots(db, founder.id, member.id, 3, "Runs the robotics lab");
+    expect((await getSlotSummary(db, member.id)).cap).toBe(13);
+    await grantSlots(db, founder.id, member.id, -2, "Correction");
+    expect((await getSlotSummary(db, member.id)).cap).toBe(11);
+    const grants = await db.select().from(slotGrants).where(eq(slotGrants.userId, member.id));
+    expect(grants.reduce((s, g) => s + g.delta, 0)).toBe(1);
+    expect((await db.select().from(users).where(eq(users.id, member.id)))[0].extraSlots).toBe(1);
+  });
+
+  it("lists, searches and filters members", async () => {
+    const all = await listMembers(db, {});
+    expect(all.total).toBe(3);
+    const found = await listMembers(db, { q: member.handle.toUpperCase() });
+    expect(found.rows.map((r) => r.id)).toEqual([member.id]);
+    expect(found.rows[0].inviter?.handle).toBe(founder.handle);
+    expect((await listMembers(db, { role: "moderator" })).rows).toHaveLength(1);
+    expect((await listMembers(db, { q: "100%_" })).rows).toHaveLength(0);
+  });
+
+  it("builds the invite tree from the founders down", async () => {
+    const grandchild = await makeUser(db, { invitedById: member.id });
+    const { roots, total } = await getInviteTree(db);
+    expect(total).toBe(4);
+    const f = roots.find((r) => r.id === founder.id)!;
+    expect(roots[0].role).toBe("founder");
+    expect(f.descendants).toBe(2);
+    expect(f.children[0].children[0].id).toBe(grandchild.id);
+  });
+
+  it("creates, edits and archives spaces; slug never changes", async () => {
+    expect(slugify("Art & Code")).toBe("art-and-code");
+    await expect(createSpace(db, mod.id, { name: "Climate" })).rejects.toMatchObject({ code: "forbidden" });
+    const a = await createSpace(db, founder.id, { name: "Climate" });
+    const b = await createSpace(db, founder.id, { name: "Climate" });
+    expect([a.slug, b.slug]).toEqual(["climate", "climate-2"]);
+    await updateSpace(db, founder.id, a.id, { name: "Climate and Energy", description: "Grids.", position: 5 });
+    const [after] = await db.select().from(spaces).where(eq(spaces.id, a.id));
+    expect(after).toMatchObject({ slug: "climate", name: "Climate and Energy", position: 5 });
+    await setSpaceArchived(db, founder.id, a.id, true);
+    expect((await db.select().from(spaces).where(eq(spaces.id, a.id)))[0].archivedAt).not.toBeNull();
+    await expect(createSpace(db, founder.id, { name: "x" })).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("pages and filters the audit log", async () => {
+    await createSpace(db, founder.id, { name: "Systems" });
+    await grantSlots(db, founder.id, member.id, 1, "welcome");
+    const all = await listAuditLog(db, {});
+    expect(all.total).toBe(2);
+    expect((await listAuditLog(db, { action: "space.*" })).rows.map((r) => r.action)).toEqual(["space.create"]);
+    expect((await listAuditLog(db, { action: "slots.grant" })).rows[0].actor?.handle).toBe(founder.handle);
+    expect((await listAuditLog(db, { page: 99 })).page).toBe(1);
+  });
+});
