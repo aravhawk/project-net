@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { NeonDatabase } from "drizzle-orm/neon-serverless";
 import * as schema from "./schema";
@@ -26,6 +27,7 @@ async function create(): Promise<Db> {
   const { drizzle } = await import("drizzle-orm/pglite");
   const { migrate } = await import("drizzle-orm/pglite/migrator");
   const dataDir = process.env.PGLITE_DIR ?? path.join(process.cwd(), ".data", "pglite");
+  if (dataDir !== "memory") mkdirSync(path.dirname(dataDir), { recursive: true });
   const client = dataDir === "memory" ? new PGlite() : new PGlite(dataDir);
   const db = drizzle({ client, schema });
   await migrate(db, { migrationsFolder: path.join(process.cwd(), "drizzle") });

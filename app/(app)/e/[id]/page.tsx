@@ -354,7 +354,7 @@ export default async function EntryPage({ params }: Props) {
           ) : null}
         </header>
 
-        <div className="flex flex-wrap items-center gap-2 border-y border-rule px-4 py-3 sm:px-6">
+        <div className="flex items-center gap-1.5 sm:gap-2 border-y border-rule px-4 py-3 sm:px-6">
           <SignalButton entryId={entry.id} count={entry.signalCount} active={flags.signaled} size="md" />
           <BookmarkButton entryId={entry.id} active={flags.bookmarked} showLabel />
           {kind === "project" ? <WatchButton projectId={entry.id} active={flags.watching} /> : null}

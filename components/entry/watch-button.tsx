@@ -29,7 +29,7 @@ export function WatchButton({ projectId, active }: { projectId: string; active: 
       )}
     >
       {on ? <BellRingingIcon weight="fill" className="size-4" /> : <BellIcon className="size-4" />}
-      <span>{on ? "Watching" : "Watch"}</span>
+      <span className="max-[420px]:sr-only">{on ? "Watching" : "Watch"}</span>
     </button>
   );
 }

@@ -84,7 +84,7 @@ export function BookmarkButton({ entryId, active, showLabel = false }: { entryId
       )}
     >
       <BookmarkSimpleIcon weight={on ? "fill" : "regular"} className={showLabel ? "size-4" : "size-3.5"} />
-      {showLabel ? <span>{on ? "Saved" : "Save"}</span> : null}
+      {showLabel ? <span className="max-[420px]:sr-only">{on ? "Saved" : "Save"}</span> : null}
     </button>
   );
 }
