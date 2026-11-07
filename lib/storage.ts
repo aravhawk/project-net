@@ -30,7 +30,7 @@ const TYPES: Record<string, string> = { ".webp": "image/webp", ".png": "image/pn
 export function createLocalStorage(dir = path.join(process.cwd(), ".data", "uploads")): Storage {
   const resolve = (key: string) => {
     assertValidKey(key);
-    const full = path.join(dir, key);
+    const full = path.join(/*turbopackIgnore: true*/ dir, key);
     if (!full.startsWith(dir + path.sep)) throw new Error("Invalid storage key");
     return full;
   };

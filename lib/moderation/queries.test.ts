@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createTestDb } from "@/test/db";
 import { makeComment, makeEntry, makeUser } from "@/test/mod-fixtures";
-import { auditLog, flags, invites, nameReviews, uploads, verifications } from "@/lib/db/schema";
+import { auditLog, invites, nameReviews, uploads, verifications } from "@/lib/db/schema";
 import type { Db } from "@/lib/db/core";
 import type { User } from "@/lib/db/schema";
 import { flagContent, resolveFlags } from "./flags";

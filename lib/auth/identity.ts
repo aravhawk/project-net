@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { clerkEnabled, devAuthEnabled, sessionSecret } from "@/lib/env";
 
 /**
@@ -16,6 +17,8 @@ function sign(value: string) {
 }
 
 export async function getIdentity(): Promise<Identity | null> {
+  // Identity is per-request: never let a page that depends on it be prerendered.
+  await connection();
   if (clerkEnabled) {
     const { auth } = await import("@clerk/nextjs/server");
     const { userId } = await auth();
