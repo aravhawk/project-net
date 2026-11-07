@@ -185,8 +185,8 @@ function CommentItem({ node, ctx }: { node: CommentNode; ctx: Ctx }) {
   }
 
   return (
-    <li id={`c-${node.id}`} className="scroll-mt-20">
-      <article className="grid gap-1.5 py-3.5">
+    <li id={`c-${node.id}`} className="scroll-mt-24">
+      <article className="-mx-2 grid gap-1.5 rounded-md px-2 py-3.5 [li:target>&]:bg-signal-wash/60">
         {node.author ? (
           <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
             <Avatar name={node.author.legalName} src={node.author.avatarUrl} size={24} />

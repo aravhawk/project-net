@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "New entry" };
 
 const kindParam = z.enum(["project", "update", "research", "ask", "note"]);
 
-export default async function NewEntryPage({ searchParams }: { searchParams: Promise<{ kind?: string; project?: string }> }) {
+export default async function NewEntryPage({ searchParams }: { searchParams: Promise<{ kind?: string; project?: string; space?: string }> }) {
   const viewer = await requireActiveMember();
   const sp = await searchParams;
   const db = await getDb();
@@ -24,6 +24,8 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
 
   const projectId = z.uuid().safeParse(sp.project);
   const requested = projectId.success && projects.some((p) => p.id === projectId.data) ? "update" : kindParam.safeParse(sp.kind).data;
+
+  const spaceQuery = typeof sp.space === "string" && /^[a-z0-9-]+$/.test(sp.space) ? `&space=${sp.space}` : "";
 
   if (!requested) {
     return (
@@ -54,7 +56,7 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
                   </div>
                 ) : (
                   <Link
-                    href={`/new?kind=${kind}`}
+                    href={`/new?kind=${kind}${spaceQuery}`}
                     className="group grid grid-cols-[1.5rem_minmax(0,1fr)_1rem] gap-4 px-4 py-5 transition-colors hover:bg-paper-2/60 focus-visible:bg-paper-2/60 sm:px-6"
                   >
                     {inner}
@@ -85,6 +87,7 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
     );
   }
 
+  const requestedSpace = typeof sp.space === "string" ? open.find((s) => s.slug === sp.space) : undefined;
   const parentId = requested === "update" && projectId.success && projects.some((p) => p.id === projectId.data) ? projectId.data : "";
   const parent = projects.find((p) => p.id === parentId);
   const inheritedSpaceName = parent ? (await db.query.spaces.findFirst({ where: (s, { eq }) => eq(s.id, parent.spaceId) }))?.name : null;
@@ -95,7 +98,8 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
       kind={requested as EntryKind}
       spaces={open}
       projects={projects.map((p) => ({ id: p.id, title: p.title }))}
-      initial={{ spaceId: await defaultSpaceId(db, viewer.id, open), parentId }}
+      initial={{ spaceId: requestedSpace?.id ?? (await defaultSpaceId(db, viewer.id, open)), parentId }}
+      spaceFromUrl={Boolean(requestedSpace)}
       inheritedSpaceName={inheritedSpaceName ?? null}
     />
   );

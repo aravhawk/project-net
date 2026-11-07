@@ -47,7 +47,7 @@ export async function processImage(bytes: Buffer, purpose: UploadPurpose): Promi
   if (!format) throw invalid();
 
   const open = () => sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" });
-  let meta: sharp.Metadata;
+  let meta: Awaited<ReturnType<ReturnType<typeof open>["metadata"]>>;
   try {
     meta = await open().metadata();
   } catch {

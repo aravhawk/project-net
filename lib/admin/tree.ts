@@ -60,7 +60,11 @@ export async function getInviteTree(db: DbOrTx): Promise<{ roots: TreeNode[]; to
     return n.descendants;
   };
   roots.forEach(walk);
-  for (const n of nodes.values()) if (!seen.has(n.id)) roots.push(n), walk(n);
+  for (const n of nodes.values()) {
+    if (seen.has(n.id)) continue;
+    roots.push(n);
+    walk(n);
+  }
   roots.sort((a, b) => Number(b.role === "founder") - Number(a.role === "founder") || a.memberNo - b.memberNo);
   return { roots, total: rows.length };
 }

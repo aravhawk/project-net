@@ -1,0 +1,89 @@
+import "server-only";
+import { NextResponse, type NextRequest } from "next/server";
+import { getViewer } from "@/lib/auth/viewer";
+import { getDb } from "@/lib/db";
+import { github, orcid } from "@/lib/env";
+import { UserError } from "@/lib/errors";
+import {
+  createOAuthState,
+  fetchGithubIdentity,
+  fetchOrcidIdentity,
+  githubAuthorizeUrl,
+  OAUTH_COOKIE_MAX_AGE,
+  oauthCookieName,
+  oauthCookiePath,
+  orcidAuthorizeUrl,
+  safeReturnPath,
+  verifyOAuthState,
+  type OAuthProvider,
+} from "./oauth";
+import { recordVerification } from "./verify";
+
+/** Shared implementation behind /api/verify/<provider>/start and /callback. */
+
+const enabled = (p: OAuthProvider) => (p === "github" ? github.enabled : orcid.enabled);
+const to = (req: NextRequest, path: string) => NextResponse.redirect(new URL(path, req.url));
+
+function clearCookie(res: NextResponse, provider: OAuthProvider) {
+  res.cookies.set(oauthCookieName(provider), "", { path: oauthCookiePath(provider), maxAge: 0 });
+  return res;
+}
+
+export async function oauthStart(provider: OAuthProvider, req: NextRequest) {
+  const next = safeReturnPath(req.nextUrl.searchParams.get("next"));
+  const viewer = await getViewer();
+  if (!viewer) return to(req, "/sign-in");
+  if (viewer.status === "suspended" || viewer.status === "banned") return to(req, "/suspended");
+  if (!enabled(provider)) return to(req, `${next}?verify_error=failed&provider=${provider}`);
+
+  const { state, cookie } = createOAuthState(viewer.id, next);
+  const url = provider === "github" ? githubAuthorizeUrl(state) : orcidAuthorizeUrl(state);
+  const res = NextResponse.redirect(url);
+  res.headers.set("Cache-Control", "no-store");
+  res.cookies.set(oauthCookieName(provider), cookie, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: oauthCookiePath(provider),
+    maxAge: OAUTH_COOKIE_MAX_AGE,
+  });
+  return res;
+}
+
+export async function oauthCallback(provider: OAuthProvider, req: NextRequest) {
+  const viewer = await getViewer();
+  if (!viewer) return clearCookie(to(req, "/sign-in"), provider);
+
+  const params = req.nextUrl.searchParams;
+  const next = verifyOAuthState({
+    cookie: req.cookies.get(oauthCookieName(provider))?.value,
+    state: params.get("state"),
+    userId: viewer.id,
+  });
+  const fail = (code: "state" | "denied" | "failed" | "used", path = next ?? "/onboarding") =>
+    clearCookie(to(req, `${path}?verify_error=${code}&provider=${provider}`), provider);
+
+  if (!next) return fail("state");
+  if (params.get("error")) return fail("denied");
+  const code = params.get("code");
+  if (!code || code.length > 512 || !enabled(provider)) return fail("failed");
+
+  try {
+    const identity = provider === "github" ? await fetchGithubIdentity(code) : await fetchOrcidIdentity(code);
+    await recordVerification(await getDb(), {
+      userId: viewer.id,
+      provider,
+      externalId: identity.externalId,
+      handle: identity.handle,
+      profileUrl: identity.profileUrl,
+      providerName: identity.name,
+    });
+  } catch (err) {
+    if (err instanceof UserError && err.code === "already_used") return fail("used");
+    console.error(`verify:${provider} callback failed`, err);
+    return fail("failed");
+  }
+  const res = clearCookie(to(req, `${next}?verified=${provider}`), provider);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}

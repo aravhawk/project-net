@@ -67,7 +67,9 @@ export function notificationHref(n: {
     case "comment":
     case "reply":
     case "mention":
-      return n.entryId ? `/e/${n.entryId}#discussion` : "/home";
+    case "answer_accepted":
+      if (!n.entryId) return "/home";
+      return n.commentId ? `/e/${n.entryId}#c-${n.commentId}` : `/e/${n.entryId}#discussion`;
     default:
       return n.entryId ? `/e/${n.entryId}` : n.type === "moderation" ? "/settings" : "/home";
   }

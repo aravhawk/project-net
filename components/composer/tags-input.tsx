@@ -83,7 +83,7 @@ export function TagsInput({
                 onChange(value.filter((t) => t !== tag));
                 inputRef.current?.focus();
               }}
-              className="grid size-5 place-items-center rounded-[3px] text-ink-3 hover:bg-paper-3 hover:text-ink"
+              className="grid size-5 place-items-center rounded-md text-ink-3 hover:bg-paper-3 hover:text-ink"
             >
               <XIcon className="size-3" />
             </button>

@@ -151,7 +151,7 @@ export async function runDigest(db: Db, send: Mailer, now = new Date()): Promise
         });
         return {
           sentence: plainSentence(parts),
-          url: notificationHref({ type: r.n.type, entryId: r.n.entryId, actorHandle: actor?.handle ?? null }),
+          url: notificationHref({ type: r.n.type, entryId: r.n.entryId, actorHandle: actor?.handle ?? null, commentId: r.n.commentId }),
         };
       });
     if (lines.length === 0) continue;

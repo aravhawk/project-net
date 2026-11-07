@@ -25,7 +25,7 @@ const notFound = () => new Response("Not found", { status: 404, headers: { ...ba
  * Every upload byte is served from here. Blob/storage URLs are never exposed. Visibility:
  * approved: any active member; pending/held: owner and staff only; rejected or missing: 404 (no existence leak).
  */
-export async function GET(req: NextRequest, ctx: RouteContext<"/media/[id]">) {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const viewer = await getActiveApiViewer();
   if (!viewer) return new Response("Sign in required", { status: 401, headers: { ...baseHeaders, "Cache-Control": "no-store" } });
 

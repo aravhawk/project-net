@@ -202,6 +202,8 @@ export type MemberDossier = {
   user: typeof users.$inferSelect;
   self: MemberRef;
   inviter: MemberRef | null;
+  /** Needed to know whether an abuse ban can take a slot from the inviter (never from a founder). */
+  inviterRole: "member" | "moderator" | "founder" | null;
   invitees: MemberRef[];
   verifications: { provider: string; handle: string | null; providerName: string | null }[];
   openInvites: number;
@@ -217,7 +219,7 @@ export async function getMemberDossier(db: DbOrTx, handle: string): Promise<Memb
   const [user] = await db.select().from(users).where(eq(users.handle, handle.toLowerCase())).limit(1);
   if (!user) return null;
 
-  const [inviteeRows, vers, [open], history, flagRes] = await Promise.all([
+  const [inviteeRows, vers, [open], history, flagRes, inviterRows] = await Promise.all([
     db.select({ id: users.id }).from(users).where(eq(users.invitedById, user.id)).orderBy(asc(users.memberNo)).limit(100),
     db
       .select({ provider: verifications.provider, handle: verifications.handle, providerName: verifications.providerName })
@@ -241,6 +243,9 @@ export async function getMemberDossier(db: DbOrTx, handle: string): Promise<Memb
       where (f.target_type = 'entry' and f.target_id in (select id from entries where author_id = ${user.id}))
          or (f.target_type = 'comment' and f.target_id in (select id from comments where author_id = ${user.id}))
     `),
+    user.invitedById
+      ? db.select({ role: users.role }).from(users).where(eq(users.id, user.invitedById)).limit(1)
+      : Promise.resolve([] as { role: "member" | "moderator" | "founder" }[]),
   ]);
   const flagStats = flagRes.rows[0] ?? { open: 0, upheld: 0 };
   const refs = await loadMemberRefs(db, [user.id, user.invitedById ?? "", ...inviteeRows.map((r) => r.id), ...history.map((h) => h.actorId ?? "")]);
@@ -248,6 +253,7 @@ export async function getMemberDossier(db: DbOrTx, handle: string): Promise<Memb
     user,
     self: refs.get(user.id)!,
     inviter: user.invitedById ? (refs.get(user.invitedById) ?? null) : null,
+    inviterRole: inviterRows[0]?.role ?? null,
     invitees: inviteeRows.map((r) => refs.get(r.id)).filter((r): r is MemberRef => Boolean(r)),
     verifications: vers,
     openInvites: open.n,

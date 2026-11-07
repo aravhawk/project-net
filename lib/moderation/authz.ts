@@ -25,12 +25,16 @@ export async function loadActor(db: DbOrTx, actorId: string, need: "staff" | "fo
  * Member actions (warn, suspend, ban, name review). Nobody acts on themselves. Founders are never touched through
  * the UI (changing a founder requires the CLI). Moderators act on plain members only; founders also on moderators.
  */
+export function memberActionBlock(actor: Pick<User, "id" | "role">, target: Pick<User, "id" | "role">): string | null {
+  if (actor.id === target.id) return "You can't do that to your own account.";
+  if (target.role === "founder") return "Founders can't be changed from the console.";
+  if (actor.role === "moderator" && target.role !== "member") return "Only a founder can act on a moderator.";
+  return null;
+}
+
 export function assertCanActOnMember(actor: Pick<User, "id" | "role">, target: Pick<User, "id" | "role">) {
-  if (actor.id === target.id) throw new UserError("You can't do that to your own account.", "forbidden");
-  if (target.role === "founder") throw new UserError("Founders can't be changed from the console.", "forbidden");
-  if (actor.role === "moderator" && target.role !== "member") {
-    throw new UserError("Only a founder can act on a moderator.", "forbidden");
-  }
+  const blocked = memberActionBlock(actor, target);
+  if (blocked) throw new UserError(blocked, "forbidden");
 }
 
 /** Content actions: moderators act on members' content, founders on anyone's (including their own). */

@@ -120,20 +120,22 @@ export function MarkdownEditor({
       </div>
 
       <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-${tab}`}>
-        {tab === "write" ? (
-          <textarea
-            ref={ref}
-            id={id}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            rows={minRows}
-            spellCheck
-            placeholder={placeholder}
-            aria-invalid={invalid || over || undefined}
-            aria-describedby={describedBy}
-            className="block min-h-[16rem] w-full resize-y rounded-md border border-input bg-card px-3 py-2.5 font-mono text-[14px] leading-relaxed text-ink transition-colors placeholder:text-ink-3 hover:border-ink-3 focus-visible:border-signal focus-visible:ring-2 focus-visible:ring-signal/25 focus-visible:outline-none aria-invalid:border-danger"
-          />
-        ) : (
+        <textarea
+          ref={ref}
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          rows={minRows}
+          spellCheck
+          placeholder={placeholder}
+          aria-invalid={invalid || over || undefined}
+          aria-describedby={describedBy}
+          className={cn(
+            "block min-h-[16rem] w-full resize-y rounded-md border border-input bg-card px-3 py-2.5 font-mono text-[14px] leading-relaxed text-ink transition-colors placeholder:text-ink-3 hover:border-ink-3 focus-visible:border-signal focus-visible:ring-2 focus-visible:ring-signal/25 focus-visible:outline-none aria-invalid:border-danger",
+            tab !== "write" && "hidden",
+          )}
+        />
+        {tab === "preview" ? (
           <div
             className="min-h-[16rem] rounded-md border border-rule px-4 py-3"
             aria-busy={loading}
@@ -153,7 +155,7 @@ export function MarkdownEditor({
               <p className="text-sm text-ink-3">Nothing to preview yet.</p>
             )}
           </div>
-        )}
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-[13px] text-ink-3">

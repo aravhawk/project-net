@@ -6,7 +6,7 @@ import { entries, entryCollaborators, spaceMembers, spaces } from "@/lib/db/sche
 /** Spaces a new entry can go in (not archived), in display order. */
 export async function listOpenSpaces(db: Db) {
   return db
-    .select({ id: spaces.id, name: spaces.name })
+    .select({ id: spaces.id, name: spaces.name, slug: spaces.slug })
     .from(spaces)
     .where(isNull(spaces.archivedAt))
     .orderBy(asc(spaces.position), asc(spaces.name));

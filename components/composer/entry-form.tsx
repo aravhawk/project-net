@@ -43,6 +43,8 @@ export type ComposerProps = {
   entryId?: string;
   /** Space the update will inherit, shown read-only. */
   inheritedSpaceName?: string | null;
+  /** The space was chosen by the link that opened the composer; it wins over a restored draft. */
+  spaceFromUrl?: boolean;
 };
 
 const EMPTY: Draft = {
@@ -139,7 +141,7 @@ function withCount(hint: React.ReactNode, n: number, max: number) {
   );
 }
 
-export function EntryForm({ mode, kind, spaces, projects, initial, entryId, inheritedSpaceName }: ComposerProps) {
+export function EntryForm({ mode, kind, spaces, projects, initial, entryId, inheritedSpaceName, spaceFromUrl }: ComposerProps) {
   const router = useRouter();
   const base = useMemo<Draft>(() => ({ ...EMPTY, ...initial }), [initial]);
   const [draft, setDraft] = useState<Draft>(base);
@@ -171,7 +173,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, inhe
           const parsed = JSON.parse(raw) as { draft?: Partial<Draft> };
           if (parsed.draft && !isBlank({ ...EMPTY, ...parsed.draft })) {
             // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
-            setDraft({ ...base, ...parsed.draft, parentId: base.parentId || parsed.draft.parentId || "" });
+            setDraft({ ...base, ...parsed.draft, parentId: base.parentId || parsed.draft.parentId || "", spaceId: spaceFromUrl ? base.spaceId : (parsed.draft.spaceId ?? base.spaceId) });
             setRestored(true);
           }
         }

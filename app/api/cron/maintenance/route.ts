@@ -1,0 +1,51 @@
+import { timingSafeEqual } from "node:crypto";
+import { lt } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import { rateLimits } from "@/lib/db/schema";
+import { cronSecret } from "@/lib/env";
+import { expireInvites } from "@/lib/invites/service";
+import { retryPendingUploads } from "@/lib/uploads/service";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+const RATE_LIMIT_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
+
+function authorized(req: Request) {
+  if (!cronSecret) return false;
+  const given = Buffer.from(req.headers.get("authorization") ?? "");
+  const want = Buffer.from(`Bearer ${cronSecret}`);
+  return given.length === want.length && timingSafeEqual(given, want);
+}
+
+/**
+ * Vercel Cron, every 10 minutes. Retries moderation for uploads stuck in `pending` (attempts < 5),
+ * flips expired invites, and prunes rate-limit windows older than two days. Each step is isolated so
+ * one failure doesn't block the rest.
+ */
+export async function GET(req: Request) {
+  if (!authorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const db = await getDb();
+  const out: Record<string, unknown> = {};
+
+  const step = async (name: string, fn: () => Promise<unknown>) => {
+    try {
+      out[name] = await fn();
+    } catch (err) {
+      console.error(`maintenance:${name} failed`, err);
+      out[name] = { error: true };
+    }
+  };
+
+  await step("uploads", () => retryPendingUploads(db));
+  await step("invitesExpired", () => expireInvites(db));
+  await step("rateLimitsPruned", async () => {
+    const rows = await db
+      .delete(rateLimits)
+      .where(lt(rateLimits.windowStart, new Date(Date.now() - RATE_LIMIT_RETENTION_MS)))
+      .returning({ key: rateLimits.key });
+    return rows.length;
+  });
+
+  return Response.json(out, { headers: { "Cache-Control": "no-store" } });
+}

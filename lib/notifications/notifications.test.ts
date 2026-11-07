@@ -33,6 +33,7 @@ describe("text", () => {
     }
     expect(notificationHref({ type: "follow", entryId: null, actorHandle: "ada" })).toBe("/u/ada");
     expect(notificationHref({ type: "comment", entryId: "e1", actorHandle: "ada" })).toBe("/e/e1#discussion");
+    expect(notificationHref({ type: "reply", entryId: "e1", actorHandle: "ada", commentId: "c9" })).toBe("/e/e1#c-c9");
     expect(notificationHref({ type: "signal", entryId: "e1", actorHandle: "ada" })).toBe("/e/e1");
   });
 });
