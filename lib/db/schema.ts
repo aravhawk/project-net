@@ -33,6 +33,7 @@ export const userStatusEnum = pgEnum("user_status", [
   "active",
   "suspended",
   "banned",
+  "deleted", // tombstone after the deletion grace period; PII purged, row kept for invite lineage
 ]);
 export const nameStatusEnum = pgEnum("name_status", ["unchecked", "auto_ok", "pending", "approved", "rejected"]);
 export const inviteStatusEnum = pgEnum("invite_status", ["open", "redeemed", "expired", "revoked"]);
@@ -42,7 +43,7 @@ export const projectStatusEnum = pgEnum("project_status", ["idea", "building", "
 export const spaceRoleEnum = pgEnum("space_role", ["member", "steward"]);
 export const uploadPurposeEnum = pgEnum("upload_purpose", ["avatar", "cover", "inline"]);
 export const uploadStatusEnum = pgEnum("upload_status", ["pending", "held", "approved", "rejected"]);
-export const flagTargetEnum = pgEnum("flag_target", ["entry", "comment"]);
+export const flagTargetEnum = pgEnum("flag_target", ["entry", "comment", "user"]);
 export const flagReasonEnum = pgEnum("flag_reason", ["spam", "abuse", "off_topic", "unsafe", "impersonation", "other"]);
 export const flagOutcomeEnum = pgEnum("flag_outcome", ["upheld", "dismissed"]);
 export const reviewStatusEnum = pgEnum("review_status", ["pending", "approved", "rejected"]);
@@ -85,6 +86,8 @@ export const users = pgTable(
     /** Adjustment to the 10-slot cap (founder grants or abuse penalties). Mirrors sum(slot_grants.delta). */
     extraSlots: integer("extra_slots").notNull().default(0),
     cocAcceptedAt: ts("coc_accepted_at"),
+    /** Set when the member asks to delete their account. Purged by cron after 30 days unless cancelled. */
+    deletionRequestedAt: ts("deletion_requested_at"),
     activatedAt: ts("activated_at"),
     onboardedAt: ts("onboarded_at"),
     lastSeenAt: ts("last_seen_at"),
@@ -405,6 +408,74 @@ export const rateLimits = pgTable(
   (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
 );
 
+// ---------------------------------------------------------------- collections, mutes, tag follows, appeals
+export const collectionVisibilityEnum = pgEnum("collection_visibility", ["private", "members"]);
+export const muteTargetEnum = pgEnum("mute_target", ["user", "tag"]);
+
+/** Named groups of saved entries. "members" collections are viewable by any active member. */
+export const collections = pgTable(
+  "collections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    visibility: collectionVisibilityEnum("visibility").notNull().default("private"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("collections_owner_idx").on(t.ownerId, t.updatedAt.desc())],
+);
+
+export const collectionItems = pgTable(
+  "collection_items",
+  {
+    collectionId: uuid("collection_id").notNull(),
+    entryId: uuid("entry_id").notNull(),
+    addedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.collectionId, t.entryId] }), index("collection_items_entry_idx").on(t.entryId)],
+);
+
+/** Mute a member or a tag: hidden from the muter's feeds and notifications, without the other side knowing. */
+export const mutes = pgTable(
+  "mutes",
+  {
+    userId: uuid("user_id").notNull(),
+    targetType: muteTargetEnum("target_type").notNull(),
+    target: text("target").notNull(), // member id or lowercase tag
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.targetType, t.target] })],
+);
+
+/** Member follows a tag (its entries appear in Following). */
+export const tagFollows = pgTable(
+  "tag_follows",
+  {
+    userId: uuid("user_id").notNull(),
+    tag: text("tag").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.tag] }), index("tag_follows_tag_idx").on(t.tag)],
+);
+
+/** A suspended or banned member's appeal, reviewed by staff. */
+export const appeals = pgTable(
+  "appeals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    body: text("body").notNull(),
+    status: reviewStatusEnum("status").notNull().default("pending"),
+    response: text("response"),
+    reviewedById: uuid("reviewed_by_id"),
+    reviewedAt: ts("reviewed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("appeals_status_idx").on(t.status, t.createdAt)],
+);
+
 export type User = typeof users.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 export type Entry = typeof entries.$inferSelect;
@@ -413,3 +484,5 @@ export type Space = typeof spaces.$inferSelect;
 export type Upload = typeof uploads.$inferSelect;
 export type Verification = typeof verifications.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
+export type Collection = typeof collections.$inferSelect;
+export type Appeal = typeof appeals.$inferSelect;
