@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId, useState, useTransition } from "react";
+import { useActionState, useEffect, useId, useState, useTransition } from "react";
 import { CircleNotchIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { addDomainClaimAction, checkDomainClaimAction, removeDomainClaimAction } from "@/app/actions/verify";
@@ -17,7 +17,7 @@ function CopyRow({ label, value, mono = true }: { label: string; value: string; 
     <div className="grid gap-1.5 sm:grid-cols-[4.5rem_minmax(0,1fr)_auto] sm:items-center sm:gap-3">
       <dt className="text-[13px] text-ink-3">{label}</dt>
       <dd className={`min-w-0 break-all rounded-md border border-rule bg-paper-2 px-2.5 py-1.5 text-[13px] leading-snug text-ink ${mono ? "font-mono" : ""}`}>{value}</dd>
-      <CopyButton value={value} ariaLabel={`Copy ${label.toLowerCase()}`} size="xs" className="h-10 px-3 sm:h-7 sm:px-2.5" />
+      <CopyButton value={value} ariaLabel={`Copy ${label.toLowerCase()}`} size="xs" className="h-10 px-3 sm:h-7 sm:min-w-[5.25rem] sm:px-2.5" />
     </div>
   );
 }
@@ -103,6 +103,11 @@ export function DomainVerifier({ claims }: { claims: DomainClaimView[] }) {
   const domainError = fieldError(state, "domain");
   const general = formError(state, ["domain"]);
 
+  // A transient confirmation, not a standing line under the form: the claim itself appears above.
+  useEffect(() => {
+    if (state?.ok && state.message) toast.success(state.message);
+  }, [state]);
+
   return (
     <div className="grid gap-6">
       {claims.length > 0 ? (
@@ -141,11 +146,6 @@ export function DomainVerifier({ claims }: { claims: DomainClaimView[] }) {
         {general ? (
           <p role="alert" className="text-[13px] leading-snug text-danger">
             {general}
-          </p>
-        ) : null}
-        {state?.ok && state.message ? (
-          <p role="status" className="text-[13px] leading-snug text-ink-2">
-            {state.message}
           </p>
         ) : null}
       </form>

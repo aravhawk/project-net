@@ -141,7 +141,7 @@ async function HomeRail({ viewerId, staff }: { viewerId: string; staff: boolean 
       >
         {spaces.length === 0 ? (
           <p className="text-[13px] leading-relaxed text-ink-2">
-            You haven&apos;t joined a space.{" "}
+            You haven’t joined a space.{" "}
             <Link href="/spaces" className="text-signal underline underline-offset-2">
               Find one
             </Link>
@@ -170,7 +170,7 @@ async function HomeRail({ viewerId, staff }: { viewerId: string; staff: boolean 
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium text-ink group-hover:underline">{m.legalName}</span>
                     <span className="block truncate font-mono text-xs text-ink-3">
-                      @{m.handle} / {memberNo(m.memberNo)}
+                      @{m.handle} · {memberNo(m.memberNo)}
                     </span>
                   </span>
                 </Link>
@@ -180,8 +180,16 @@ async function HomeRail({ viewerId, staff }: { viewerId: string; staff: boolean 
         </RailSection>
       ) : null}
 
-      <RailSection title="Your invitations">
-        <SlotMeter slots={slots} />
+      <RailSection
+        title="Your invitations"
+        action={
+          <Link href="/invites" className="text-[13px] text-ink-3 hover:text-ink hover:underline">
+            Manage
+          </Link>
+        }
+      >
+        {/* The labelled rail already carries the meter from lg up. */}
+        <SlotMeter slots={slots} className="lg:hidden" />
         <p className="text-[13px] leading-relaxed text-ink-2">
           {slots.redeemed} joined, {slots.pending} waiting to be used, {slots.available} left to send.
         </p>

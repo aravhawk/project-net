@@ -95,6 +95,7 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
   return (
     <EntryForm
       mode="create"
+      viewerId={viewer.id}
       kind={requested as EntryKind}
       spaces={open}
       projects={projects.map((p) => ({ id: p.id, title: p.title }))}

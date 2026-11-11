@@ -81,7 +81,7 @@ export function MarkdownEditor({
   const over = value.length > maxLength;
   const tabClass = (active: boolean) =>
     cn(
-      "h-9 border-b-2 px-3 text-sm font-medium transition-colors",
+      "h-11 border-b-2 px-3 text-sm font-medium transition-colors sm:h-9",
       active ? "border-signal text-ink" : "border-transparent text-ink-3 hover:text-ink",
     );
 

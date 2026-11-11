@@ -30,7 +30,7 @@ export function EntryRow({
     card.title ?? (card.kind === "update" && card.parent?.title ? `Update to ${card.parent.title}` : null);
 
   return (
-    <article className="group relative grid gap-3 px-4 py-5 transition-colors hover:bg-paper-2/60 sm:px-6">
+    <article className="group relative grid gap-3 px-4 py-5 transition-[background-color,opacity] hover:bg-paper-2/60 has-[[data-removed=true]]:[&>div]:opacity-50 has-[[data-removed=true]]:[&>header]:opacity-50 sm:px-6">
       <header className="flex min-w-0 items-center gap-x-3 gap-y-1 text-xs">
         <KindMark kind={card.kind} />
         {card.kind === "project" && card.projectStatus ? <ProjectStatusTrack status={card.projectStatus} /> : null}
@@ -61,7 +61,7 @@ export function EntryRow({
           {card.kind === "update" && card.parent && card.title ? (
             <Link
               href={`/e/${card.parent.id}`}
-              className="relative z-10 mb-1 block truncate text-[13px] text-ink-3 hover:text-ink"
+              className="relative z-10 -mt-2 mb-0 block truncate py-2 text-[13px] text-ink-3 hover:text-ink sm:mt-0 sm:mb-1 sm:py-0"
             >
               {card.parent.title}
             </Link>
@@ -100,9 +100,9 @@ export function EntryRow({
         ) : null}
       </div>
 
-      <footer className="flex min-w-0 items-center gap-2 text-[13px]">
+      <footer className="flex min-w-0 items-center gap-2 text-[13px] max-sm:-my-2.5">
         <Avatar name={card.author.legalName} src={card.author.avatarUrl} size={20} />
-        <MemberName member={card.author} className="min-w-0" />
+        <MemberName member={card.author} className="min-w-0 max-sm:py-2.5" handleClassName="max-sm:hidden" />
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           {collectionId ? <RemoveFromCollection collectionId={collectionId} entryId={card.id} /> : null}
           <SignalButton entryId={card.id} count={card.signalCount} active={card.viewerSignaled} />

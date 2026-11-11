@@ -75,7 +75,7 @@ export function ProfileMenu({
           <DialogHeader>
             <DialogTitle>Block {name}?</DialogTitle>
             <DialogDescription>
-              You will no longer see each other&apos;s entries, comments, or notifications, and any follows between you are removed. You can unblock at any time. They are not told.
+              You will no longer see each other’s entries, comments, or notifications, and any follows between you are removed. You can unblock at any time. They are not told.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

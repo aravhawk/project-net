@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BookmarkSimpleIcon, LockSimpleIcon, UsersThreeIcon } from "@phosphor-icons/react/dist/ssr";
+import { LockSimpleIcon, UsersThreeIcon } from "@phosphor-icons/react/dist/ssr";
 import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { countSaved, listMyCollections } from "@/lib/collections/service";
@@ -29,10 +29,7 @@ export default async function SavedPage() {
         <li>
           <Link href="/saved/all" className={row}>
             <span className="min-w-0">
-              <span className="type-display flex items-center gap-2 text-[1.375rem] leading-tight text-ink">
-                <BookmarkSimpleIcon aria-hidden className="size-4 text-ink-3" />
-                All saved
-              </span>
+              <span className="type-display block text-[1.375rem] leading-tight text-ink">All saved</span>
               <span className="mt-1 block text-[13px] text-ink-3">Everything you have bookmarked, newest first.</span>
             </span>
             <span className="type-meta" aria-label={plural(saved, "entry", "entries")}>
@@ -49,7 +46,7 @@ export default async function SavedPage() {
                 <span className="mt-1.5 flex items-center gap-1.5 text-xs text-ink-3">
                   {c.visibility === "private" ? <LockSimpleIcon aria-hidden className="size-3" /> : <UsersThreeIcon aria-hidden className="size-3" />}
                   {c.visibility === "private" ? "Only you" : "Members"}
-                  <span aria-hidden>/</span>
+                  <span aria-hidden>·</span>
                   <span>Updated {relativeTime(c.updatedAt)}</span>
                 </span>
               </span>

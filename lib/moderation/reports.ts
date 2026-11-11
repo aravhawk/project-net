@@ -23,8 +23,8 @@ export async function reportMember(
   if (detail && detail.length > FLAG_DETAIL_MAX) throw new UserError(`Keep the note under ${FLAG_DETAIL_MAX} characters.`, "invalid");
 
   const [reporter] = await db.select().from(users).where(eq(users.id, reporterId)).limit(1);
-  if (!reporter || reporter.status !== "active") throw new UserError("Your account can't send reports right now.", "forbidden");
-  if (reporter.id === input.targetId) throw new UserError("You can't report yourself.", "forbidden");
+  if (!reporter || reporter.status !== "active") throw new UserError("Your account can’t send reports right now.", "forbidden");
+  if (reporter.id === input.targetId) throw new UserError("You can’t report yourself.", "forbidden");
   await rateLimit(db, "flag", reporter.id);
 
   await db.transaction(async (tx) => {
@@ -38,7 +38,7 @@ export async function reportMember(
       .values({ targetType: "user", targetId: subject.id, userId: reporter.id, reason: input.reason, detail, weight })
       .onConflictDoNothing()
       .returning({ id: flags.id });
-    if (inserted.length === 0) throw new UserError("You've already reported this member.", "duplicate");
+    if (inserted.length === 0) throw new UserError("You’ve already reported this member.", "duplicate");
     await audit(tx, reporter.id, "flag.create", { type: "user", id: subject.id }, { reason: input.reason, weight });
   });
 }
@@ -61,8 +61,8 @@ export async function resolveUserReports(db: Db, actorId: string, targetId: stri
 
   return db.transaction(async (tx) => {
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
-    if (!target) throw new UserError("That member doesn't exist.", "not_found");
-    if (target.id === actor.id) throw new UserError("You can't review reports about your own account.", "forbidden");
+    if (!target) throw new UserError("That member doesn’t exist.", "not_found");
+    if (target.id === actor.id) throw new UserError("You can’t review reports about your own account.", "forbidden");
 
     if (resolution.kind === "warn" || resolution.kind === "suspend") {
       if (target.status === "deleted") throw new UserError("This account was deleted by the member. Nothing can be changed.", "invalid");

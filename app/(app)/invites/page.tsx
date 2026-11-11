@@ -44,8 +44,9 @@ export default async function InvitesPage() {
                     <Link href={`/u/${m.handle}`} className="group grid gap-0.5">
                       <span className="text-[15px] font-medium text-ink group-hover:underline">{m.legalName}</span>
                       <span className="type-meta">
-                        @{m.handle} · {memberNo(m.memberNo)} · {m.settingUp ? "Setting up" : `Joined ${longDate(m.joinedAt)}`}
+                        @{m.handle} · {memberNo(m.memberNo)}
                       </span>
+                      <span className="type-meta">{m.settingUp ? "Setting up" : `Joined ${longDate(m.joinedAt)}`}</span>
                     </Link>
                   </li>
                 ))}

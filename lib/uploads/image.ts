@@ -42,7 +42,7 @@ const SHARP_FORMAT: Record<ImageFormat, string> = { jpeg: "jpeg", png: "png", gi
 
 export type ProcessedImage = { full: Buffer; thumb: Buffer; width: number; height: number };
 
-const invalid = (message = "That file isn't a supported image. Use JPEG, PNG, WebP, GIF or AVIF.") =>
+const invalid = (message = "That file isn’t a supported image. Use JPEG, PNG, WebP, GIF or AVIF.") =>
   new UserError(message, "invalid_image");
 
 /**
@@ -59,13 +59,13 @@ export async function processImage(bytes: Buffer, purpose: UploadPurpose): Promi
   try {
     meta = await open().metadata();
   } catch {
-    throw invalid("That image couldn't be read or is too large.");
+    throw invalid("That image couldn’t be read or is too large.");
   }
   if (meta.format !== SHARP_FORMAT[format] || (format === "avif" && meta.compression !== "av1")) throw invalid();
   if (!meta.width || !meta.height) throw invalid();
   if (meta.width * meta.height > MAX_INPUT_PIXELS) throw invalid("That image is too large. Use one under 40 megapixels.");
   if ((meta.pages ?? 1) > 1 && purpose !== "inline") {
-    throw invalid("Animated images can't be used here. Choose a still image.");
+    throw invalid("Animated images can’t be used here. Choose a still image.");
   }
 
   try {
@@ -92,7 +92,7 @@ export async function processImage(bytes: Buffer, purpose: UploadPurpose): Promi
     return { full: full.data, thumb, width: full.info.width, height: full.info.height };
   } catch (err) {
     if (err instanceof UserError) throw err;
-    throw invalid("That image couldn't be processed. Try a different file.");
+    throw invalid("That image couldn’t be processed. Try a different file.");
   }
 }
 

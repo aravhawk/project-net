@@ -23,7 +23,7 @@ export function cleanReason(reason: string | null | undefined, required = true):
  */
 export async function lockTarget(tx: Tx, actor: User, targetId: string): Promise<User> {
   const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
-  if (!target) throw new UserError("That member doesn't exist.", "not_found");
+  if (!target) throw new UserError("That member doesn’t exist.", "not_found");
   if (target.status === "deleted") throw new UserError("This account was deleted by the member. Nothing can be changed.", "invalid");
   assertCanActOnMember(actor, target);
   return target;
@@ -82,7 +82,7 @@ export type ReinstateOptions = {
  */
 export async function reinstateInTx(tx: Tx, actor: User, target: User, opts: ReinstateOptions) {
   const banned = target.status === "banned";
-  if (!banned && target.status !== "suspended") throw new UserError("This member isn't suspended or banned.", "invalid");
+  if (!banned && target.status !== "suspended") throw new UserError("This member isn’t suspended or banned.", "invalid");
   if (banned && actor.role !== "founder") throw new UserError("Only a founder can lift a ban.", "forbidden");
 
   const next = target.activatedAt ? "active" : "pending_verification";
@@ -129,7 +129,7 @@ export async function unsuspendMember(db: Db, actorId: string, targetId: string,
   const reason = cleanReason(reasonInput, false);
   await db.transaction(async (tx) => {
     const target = await lockTarget(tx, actor, targetId);
-    if (target.status !== "suspended") throw new UserError("This member isn't suspended.", "invalid");
+    if (target.status !== "suspended") throw new UserError("This member isn’t suspended.", "invalid");
     await reinstateInTx(tx, actor, target, { reason });
   });
 }
@@ -140,7 +140,7 @@ export async function liftBan(db: Db, actorId: string, targetId: string, reasonI
   const reason = cleanReason(reasonInput);
   await db.transaction(async (tx) => {
     const target = await lockTarget(tx, actor, targetId);
-    if (target.status !== "banned") throw new UserError("This member isn't banned.", "invalid");
+    if (target.status !== "banned") throw new UserError("This member isn’t banned.", "invalid");
     await reinstateInTx(tx, actor, target, { reason });
   });
 }

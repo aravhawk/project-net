@@ -15,8 +15,8 @@ export function handleSkeletonSql(column: AnyPgColumn | SQL): SQL {
 
 export const HANDLE_MESSAGES = {
   format: "Use 3 to 24 lowercase letters, numbers or underscores.",
-  reserved: "That handle isn't available.",
-  unavailable: "That handle isn't available.",
+  reserved: "That handle isn’t available.",
+  unavailable: "That handle isn’t available.",
 } as const;
 
 /** Screening plus availability against existing members (exact and look-alike). */

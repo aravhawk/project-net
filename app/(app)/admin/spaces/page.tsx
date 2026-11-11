@@ -16,7 +16,7 @@ export default async function AdminSpacesPage() {
   return (
     <ConsoleSection
       title="Spaces"
-      description="Every entry belongs to one space. Only founders create and shape them. A space's address is set when it is created and never changes."
+      description="Every entry belongs to one space. Only founders create and shape them. A space’s address is set when it is created and never changes."
       actions={<NewSpaceButton />}
     >
       {spaces.length === 0 ? (

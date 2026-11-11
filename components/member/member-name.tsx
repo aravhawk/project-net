@@ -17,11 +17,14 @@ export function MemberName({
   showHandle = true,
   link = true,
   className,
+  handleClassName,
 }: {
   member: Pick<MemberRef, "handle" | "legalName" | "verified">;
   showHandle?: boolean;
   link?: boolean;
   className?: string;
+  /** Extra classes for the @handle, for example to drop it on narrow screens. */
+  handleClassName?: string;
 }) {
   const inner = (
     <>
@@ -29,7 +32,7 @@ export function MemberName({
       {member.verified ? (
         <SealCheckIcon weight="fill" aria-label="Verified" className="size-3.5 shrink-0 text-signal" />
       ) : null}
-      {showHandle ? <span className="truncate text-ink-3">@{member.handle}</span> : null}
+      {showHandle ? <span className={cn("truncate text-ink-3", handleClassName)}>@{member.handle}</span> : null}
     </>
   );
   const cls = cn("relative z-10 inline-flex min-w-0 items-center gap-1", className);

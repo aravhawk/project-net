@@ -65,7 +65,7 @@ export async function updateProfile(db: Db, userId: string, input: ProfileInput)
         .select({ id: uploads.id, status: uploads.status })
         .from(uploads)
         .where(and(eq(uploads.id, input.avatarUploadId), eq(uploads.ownerId, userId), eq(uploads.purpose, "avatar")));
-      if (!upload || upload.status === "rejected") throw new UserError("That image can't be used.", "invalid_avatar");
+      if (!upload || upload.status === "rejected") throw new UserError("That image can’t be used.", "invalid_avatar");
       avatarUploadId = upload.id;
     }
 

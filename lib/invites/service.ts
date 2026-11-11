@@ -39,7 +39,7 @@ export function normalizeInviteCode(input: string): string | null {
   return `PN-${s.slice(0, 4)}-${s.slice(4)}`;
 }
 
-export const INVALID_INVITE_MESSAGE = "This invitation isn't valid. It may have expired or already been used.";
+export const INVALID_INVITE_MESSAGE = "This invitation isn’t valid. It may have expired or already been used.";
 const invalid = () => new UserError(INVALID_INVITE_MESSAGE, "invite_invalid");
 
 // ---------------------------------------------------------------- issue
@@ -196,7 +196,7 @@ export async function reserveInvite(db: Db, rawCode: string, rawEmail: string): 
     const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (existing) {
       throw new UserError(
-        "That email can't be used with this invitation. If you already have an account, sign in instead.",
+        "That email can’t be used with this invitation. If you already have an account, sign in instead.",
         "email_unavailable",
       );
     }

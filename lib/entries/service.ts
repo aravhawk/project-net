@@ -33,7 +33,7 @@ async function screenEntryText(parts: Array<string | null | undefined>) {
   const text = parts.filter(Boolean).join("\n");
   const result = await screenText(text);
   if (result.severity === "severe") {
-    throw new UserError("This can't be published because it may break the community guidelines. Edit it and try again.", "screened");
+    throw new UserError("This can’t be published because it may break the community guidelines. Edit it and try again.", "screened");
   }
   return result;
 }
@@ -122,7 +122,7 @@ export async function createEntry(db: Db, actor: Actor, rawInput: unknown): Prom
     });
     if (parent.kind !== "project" || parent.hiddenAt) throw new UserError("Choose a project to post this update to.", "parent");
     if (!(await canPostUpdate(db, actor.id, parent.id))) {
-      throw new UserError("Only a project's owner and collaborators can post updates.", "forbidden");
+      throw new UserError("Only a project’s owner and collaborators can post updates.", "forbidden");
     }
     spaceId = parent.spaceId;
   } else {
@@ -303,7 +303,7 @@ export async function acceptAnswer(db: Db, actor: Actor, entryId: string, commen
     .where(and(eq(comments.id, commentId), eq(comments.entryId, entry.id), isNull(comments.deletedAt), isNull(comments.hiddenAt)))
     .limit(1);
   if (!comment) throw new UserError("That comment is no longer available.", "not_found");
-  if (comment.authorId === actor.id) throw new UserError("You can't accept your own comment as the answer.", "invalid");
+  if (comment.authorId === actor.id) throw new UserError("You can’t accept your own comment as the answer.", "invalid");
 
   await db.transaction(async (tx) => {
     await tx.update(entries).set({ acceptedCommentId: comment.id }).where(eq(entries.id, entry.id));

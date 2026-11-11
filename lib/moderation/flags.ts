@@ -92,12 +92,12 @@ export async function flagContent(
   if (detail && detail.length > FLAG_DETAIL_MAX) throw new UserError(`Keep the note under ${FLAG_DETAIL_MAX} characters.`, "invalid");
 
   const [flagger] = await db.select().from(users).where(eq(users.id, flaggerId)).limit(1);
-  if (!flagger || flagger.status !== "active") throw new UserError("Your account can't flag content right now.", "forbidden");
+  if (!flagger || flagger.status !== "active") throw new UserError("Your account can’t flag content right now.", "forbidden");
   await rateLimit(db, "flag", flagger.id);
 
   return db.transaction(async (tx) => {
     const target = await lockTarget(tx, input.targetType, input.targetId);
-    if (target.authorId === flagger.id) throw new UserError("You can't flag your own content.", "forbidden");
+    if (target.authorId === flagger.id) throw new UserError("You can’t flag your own content.", "forbidden");
 
     const [author] = await tx.select({ id: users.id, role: users.role, invitedById: users.invitedById }).from(users).where(eq(users.id, target.authorId));
     if (!author) throw new UserError("That content is no longer available.", "not_found");
@@ -109,7 +109,7 @@ export async function flagContent(
       .values({ targetType: input.targetType, targetId: input.targetId, userId: flagger.id, reason: input.reason, detail, weight })
       .onConflictDoNothing()
       .returning({ id: flags.id });
-    if (inserted.length === 0) throw new UserError("You've already flagged this.", "duplicate");
+    if (inserted.length === 0) throw new UserError("You’ve already flagged this.", "duplicate");
 
     await audit(tx, flagger.id, "flag.create", { type: input.targetType, id: input.targetId }, { reason: input.reason, weight });
 

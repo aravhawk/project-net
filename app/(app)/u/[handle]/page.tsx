@@ -120,7 +120,7 @@ function ProfileHeader({ profile }: { profile: Profile }) {
     details.push({
       label: "Invited by",
       value: (
-        <Link href={`/u/${profile.invitedBy.handle}`} className="text-ink hover:underline">
+        <Link href={`/u/${profile.invitedBy.handle}`} className="inline-block text-ink hover:underline max-sm:-my-2.5 max-sm:py-2.5">
           {profile.invitedBy.legalName} <span className="text-ink-3">@{profile.invitedBy.handle}</span>
         </Link>
       ),
@@ -148,7 +148,7 @@ function ProfileHeader({ profile }: { profile: Profile }) {
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
           {profile.links.map((l) => (
             <li key={l.url}>
-              <a href={safeUrl(l.url) ?? "#"} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-signal underline underline-offset-2">
+              <a href={safeUrl(l.url) ?? "#"} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-signal underline underline-offset-2 max-sm:-my-2.5 max-sm:py-2.5">
                 {l.label}
                 <ArrowUpRightIcon className="size-3" aria-hidden />
               </a>
@@ -185,7 +185,7 @@ function ProfileHeader({ profile }: { profile: Profile }) {
         )}
         {profile.counts ? (
           <p className="type-meta ml-1" title="Only you can see these counts">
-            {profile.counts.followers} {profile.counts.followers === 1 ? "follower" : "followers"} / {profile.counts.following} following. Private.
+            {profile.counts.followers} {profile.counts.followers === 1 ? "follower" : "followers"} · {profile.counts.following} following. Private.
           </p>
         ) : null}
       </div>
@@ -229,7 +229,7 @@ function VerificationBadge({ badge }: { badge: ProfileBadge }) {
       <SealCheckIcon weight="fill" className="size-3.5 text-signal" aria-label="Verified" />
     </>
   );
-  const cls = "inline-flex h-7 items-center gap-1.5 rounded-md border border-rule px-2 text-xs text-ink-2";
+  const cls = "inline-flex h-7 items-center gap-1.5 rounded-md border border-rule px-2 text-xs text-ink-2 max-sm:h-10";
   return badge.href ? (
     <a href={badge.href} target="_blank" rel="noopener noreferrer nofollow" className={`${cls} transition-colors hover:border-rule-strong hover:bg-paper-2 hover:text-ink`}>
       {body}
@@ -251,7 +251,7 @@ async function ProfileFeed({
   profile: Profile;
 }) {
   const page = await loadFeedPage(await getDb(), feedViewer(viewer), scope);
-  const name = profile.isSelf ? "You haven't" : `${profile.ref.legalName} hasn't`;
+  const name = profile.isSelf ? "You haven’t" : `${profile.ref.legalName} hasn’t`;
 
   if (page.cards.length === 0) {
     const copy = {

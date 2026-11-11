@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
   title: "Code of conduct",
-  description: "How members of The Project Network treat each other and each other's work.",
+  description: "How members of The Project Network treat each other and each other’s work.",
 };
 
 const RULES: { title: string; body: string }[] = [
@@ -14,12 +14,12 @@ const RULES: { title: string; body: string }[] = [
     body: "Every member registers with their official name and verifies it through GitHub, ORCID, or a domain they own. A handle can be informal, but the real name is always shown beside it. Do not impersonate another person, a lab, or an organization. Impersonation is grounds for removal.",
   },
   {
-    title: "Credit other people's work",
-    body: "Say who made what. Link the sources of the ideas, code, data, and figures you build on, and present collaborators as collaborators. Do not pass off someone else's work as yours, and do not post results you know to be fabricated.",
+    title: "Credit other people’s work",
+    body: "Say who made what. Link the sources of the ideas, code, data, and figures you build on, and present collaborators as collaborators. Do not pass off someone else’s work as yours, and do not post results you know to be fabricated.",
   },
   {
     title: "Critique the work, not the person",
-    body: "Disagree as firmly as the evidence allows. Be specific about what is wrong and what would fix it. Do not comment on someone's character, background, or competence. Answer questions in good faith, including the basic ones.",
+    body: "Disagree as firmly as the evidence allows. Be specific about what is wrong and what would fix it. Do not comment on someone’s character, background, or competence. Answer questions in good faith, including the basic ones.",
   },
   {
     title: "No harassment",
@@ -31,7 +31,7 @@ const RULES: { title: string; body: string }[] = [
   },
   {
     title: "Keep it safe",
-    body: "Do not post sexual content involving minors, graphic violence, instructions meant to cause serious harm, malware, or anyone's private information. Images are scanned before they are shown, and uploads that fail the scan are not published. Material that exploits children is reported to the authorities.",
+    body: "Do not post sexual content involving minors, graphic violence, instructions meant to cause serious harm, malware, or anyone’s private information. Images are scanned before they are shown, and uploads that fail the scan are not published. Material that exploits children is reported to the authorities.",
   },
   {
     title: "An invitation is a promise",
@@ -81,7 +81,7 @@ export default function ConductPage() {
             </p>
             <p>
               A moderator then decides. Upholding the flags keeps the item hidden and may add a strike for its author.
-              Restoring it puts it back. Flags from people in the author&apos;s own invitation chain do not count toward
+              Restoring it puts it back. Flags from people in the author’s own invitation chain do not count toward
               the three.
             </p>
             <p>

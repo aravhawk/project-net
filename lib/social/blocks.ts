@@ -6,9 +6,9 @@ import { UserError } from "@/lib/errors";
 
 /** Block a member. Idempotent. Removes follows in both directions. */
 export async function blockMember(db: Db, viewerId: string, targetId: string) {
-  if (viewerId === targetId) throw new UserError("You can't block yourself.", "invalid");
+  if (viewerId === targetId) throw new UserError("You can’t block yourself.", "invalid");
   const [target] = await db.select({ id: users.id }).from(users).where(eq(users.id, targetId)).limit(1);
-  if (!target) throw new UserError("This member isn't available.", "not_found");
+  if (!target) throw new UserError("This member isn’t available.", "not_found");
   await db.transaction(async (tx) => {
     await tx.insert(blocks).values({ userId: viewerId, blockedId: targetId }).onConflictDoNothing();
     await tx

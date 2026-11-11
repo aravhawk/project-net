@@ -7,7 +7,7 @@ import { UserError } from "@/lib/errors";
 /** Join a space. Idempotent. Joining feeds the Following tab. */
 export async function joinSpace(db: DbOrTx, userId: string, spaceId: string) {
   const [space] = await db.select({ archivedAt: spaces.archivedAt }).from(spaces).where(eq(spaces.id, spaceId)).limit(1);
-  if (!space) throw new UserError("This space doesn't exist.", "not_found");
+  if (!space) throw new UserError("This space doesn’t exist.", "not_found");
   if (space.archivedAt) throw new UserError("This space is archived.", "invalid");
   await db.insert(spaceMembers).values({ spaceId, userId }).onConflictDoNothing();
 }

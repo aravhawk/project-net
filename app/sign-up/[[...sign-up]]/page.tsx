@@ -25,7 +25,7 @@ export default async function SignUpPage({
 
   if (clerkEnabled && inFlow) {
     return (
-      <AuthFrame line="Welcome. Let's set you up." width="narrow">
+      <AuthFrame line="Welcome. Let’s set you up." width="narrow">
         <AuthHeading title="Create your account">
           <p>Confirm your email to continue. Next you will add your name and verify it.</p>
         </AuthHeading>

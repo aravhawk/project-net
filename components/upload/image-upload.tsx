@@ -18,7 +18,7 @@ const ACCEPTED = new Set(ACCEPT.split(","));
 
 const HELD_COPY = "Under review. Only you can see it until a moderator approves it.";
 const PENDING_COPY = "Still being checked. Only you can see it until the check finishes.";
-const REJECTED_COPY = "This image can't be used.";
+const REJECTED_COPY = "This image can’t be used.";
 
 type Phase =
   | { kind: "idle" }
@@ -161,7 +161,7 @@ export function ImageUpload({
         const data = (await res.json().catch(() => null)) as { id?: string; status?: Outcome; url?: string | null; error?: string } | null;
         releasePreview();
         if (!res.ok || !data?.id || !data.status) {
-          setPhase({ kind: "error", message: data?.error ?? "We couldn't upload that image. Try again." });
+          setPhase({ kind: "error", message: data?.error ?? "We couldn’t upload that image. Try again." });
           return;
         }
         if (data.status === "rejected") {
@@ -181,7 +181,7 @@ export function ImageUpload({
       } catch (err) {
         releasePreview();
         if ((err as { name?: string })?.name === "AbortError") return;
-        setPhase({ kind: "error", message: "We couldn't reach the server. Check your connection and try again." });
+        setPhase({ kind: "error", message: "We couldn’t reach the server. Check your connection and try again." });
       }
     },
     [inline, onChange, purpose, releasePreview, uploading],

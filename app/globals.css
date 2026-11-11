@@ -77,7 +77,7 @@
   --paper-3: oklch(0.915 0.007 100);
   --foreground: oklch(0.21 0.02 264);
   --ink-2: oklch(0.42 0.018 264);
-  --ink-3: oklch(0.54 0.014 264);
+  --ink-3: oklch(0.5 0.014 264);
   --border: oklch(0.87 0.008 100);
   --rule-strong: oklch(0.78 0.01 100);
 
@@ -104,6 +104,11 @@
 
   --shadow-color: 264 20% 20%;
   color-scheme: light;
+}
+
+/* The composer keeps a sticky publish bar at the bottom: focused fields must scroll clear of it. */
+html:has([data-composer]) {
+  scroll-padding-bottom: 7rem;
 }
 
 .dark {

@@ -17,7 +17,7 @@ export async function loadActor(db: DbOrTx, actorId: string, need: "staff" | "fo
     actor &&
     actor.status === "active" &&
     (need === "founder" ? actor.role === "founder" : actor.role === "founder" || actor.role === "moderator");
-  if (!ok) throw new UserError("You don't have permission to do that.", "forbidden");
+  if (!ok) throw new UserError("You don’t have permission to do that.", "forbidden");
   return actor;
 }
 
@@ -26,8 +26,8 @@ export async function loadActor(db: DbOrTx, actorId: string, need: "staff" | "fo
  * the UI (changing a founder requires the CLI). Moderators act on plain members only; founders also on moderators.
  */
 export function memberActionBlock(actor: Pick<User, "id" | "role">, target: Pick<User, "id" | "role">): string | null {
-  if (actor.id === target.id) return "You can't do that to your own account.";
-  if (target.role === "founder") return "Founders can't be changed from the console.";
+  if (actor.id === target.id) return "You can’t do that to your own account.";
+  if (target.role === "founder") return "Founders can’t be changed from the console.";
   if (actor.role === "moderator" && target.role !== "member") return "Only a founder can act on a moderator.";
   return null;
 }

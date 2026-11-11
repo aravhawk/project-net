@@ -63,7 +63,7 @@ export async function recordVerification(db: Db, input: RecordVerificationInput)
       const [user] = await tx.select().from(users).where(eq(users.id, input.userId)).for("update");
       if (!user) throw new UserError("Account not found.", "not_found");
       if (user.status === "suspended" || user.status === "banned") {
-        throw new UserError("This account can't add verifications right now.", "not_allowed");
+        throw new UserError("This account can’t add verifications right now.", "not_allowed");
       }
 
       const [existing] = await tx
@@ -190,11 +190,11 @@ export async function listDomainClaims(db: Db, userId: string): Promise<DomainCl
 
 export async function createDomainClaim(db: Db, userId: string, rawDomain: string): Promise<DomainClaimView> {
   const domain = normalizeDomain(rawDomain);
-  if (!domain) throw new UserError("Enter a domain like example.com. Addresses on private networks can't be verified.", "invalid_domain");
+  if (!domain) throw new UserError("Enter a domain like example.com. Addresses on private networks can’t be verified.", "invalid_domain");
   return db.transaction(async (tx) => {
     const [user] = await tx.select({ id: users.id, status: users.status }).from(users).where(eq(users.id, userId)).for("update");
     if (!user || (user.status !== "active" && user.status !== "pending_verification")) {
-      throw new UserError("This account can't add verifications right now.", "not_allowed");
+      throw new UserError("This account can’t add verifications right now.", "not_allowed");
     }
     const [taken] = await tx
       .select({ id: verifications.id })
@@ -235,8 +235,8 @@ export async function runDomainCheck(db: Db, userId: string, claimId: string): P
   if (!result.ok) {
     const message =
       result.reason === "unreachable"
-        ? `We couldn't reach ${claim.domain} over HTTPS and found no DNS record yet. DNS changes can take a few minutes.`
-        : `We reached ${claim.domain} but didn't find the verification record. DNS changes can take a few minutes.`;
+        ? `We couldn’t reach ${claim.domain} over HTTPS and found no DNS record yet. DNS changes can take a few minutes.`
+        : `We reached ${claim.domain} but didn’t find the verification record. DNS changes can take a few minutes.`;
     await db.update(domainClaims).set({ lastCheckedAt: new Date(), lastError: message }).where(eq(domainClaims.id, claim.id));
     throw new UserError(message, "not_verified");
   }

@@ -24,7 +24,7 @@ export default async function FlagsPage() {
   return (
     <ConsoleSection
       title="Flags"
-      description="Open flags grouped by what was flagged. Items hidden by flags come first, then the heaviest. Flaggers in the author's invite line count for nothing. Reports about members never hide anything."
+      description="Open flags grouped by what was flagged. Items hidden by flags come first, then the heaviest. Flaggers in the author’s invite line count for nothing. Reports about members never hide anything."
     >
       {groups.length === 0 && reports.length === 0 ? (
         <EmptyState icon={<FlagIcon />} title="No open flags" body="When members flag an entry or comment, or report a member, it will wait here for review." />
@@ -80,7 +80,7 @@ function MemberReportRow({ group: g, viewer }: { group: MemberReportGroup; viewe
       : deleted
         ? "This account was deleted by the member. Dismiss the reports."
         : g.role === "founder"
-          ? "Founders can't be changed from the console. You can dismiss or resolve these reports."
+          ? "Founders can’t be changed from the console. You can dismiss or resolve these reports."
           : null;
   return (
     <article

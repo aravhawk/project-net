@@ -19,7 +19,7 @@ function parseLinks(raw: string): LinkInput[] {
       return { label: typeof o.label === "string" ? o.label : "", url: typeof o.url === "string" ? o.url : "" };
     });
   } catch {
-    throw new UserError("Those links couldn't be read. Reload the page and try again.", "invalid_link");
+    throw new UserError("Those links couldn’t be read. Reload the page and try again.", "invalid_link");
   }
 }
 

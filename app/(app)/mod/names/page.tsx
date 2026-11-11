@@ -100,7 +100,7 @@ function ReviewRow({ review: r }: { review: PendingNameReview }) {
                     ) : (
                       <span className="font-mono text-[13px]">{v.handle}</span>
                     )}
-                    <span className="text-ink-3">{v.providerName ? `shows "${v.providerName}"` : "shows no name"}</span>
+                    <span className="text-ink-3">{v.providerName ? `shows “${v.providerName}”` : "shows no name"}</span>
                   </li>
                 );
               })}

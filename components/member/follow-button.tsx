@@ -1,14 +1,15 @@
 "use client";
 
-import { useOptimistic, useTransition } from "react";
+import { useTransition } from "react";
 import { CheckIcon, PlusIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { followAction } from "@/app/actions/members";
 import { Button } from "@/components/ui/button";
+import { useSyncedState } from "@/lib/use-synced-state";
 
 /** Follow or unfollow. Optimistic; "Following" reads "Unfollow" on hover or focus. */
 export function FollowButton({ targetId, name, following }: { targetId: string; name: string; following: boolean }) {
-  const [on, setOn] = useOptimistic(following);
+  const [on, setOn] = useSyncedState(following);
   const [pending, start] = useTransition();
   return (
     <Button
@@ -23,7 +24,10 @@ export function FollowButton({ targetId, name, following }: { targetId: string; 
           const next = !on;
           setOn(next);
           const res = await followAction(targetId, next);
-          if (!res.ok) toast.error(res.error);
+          if (!res.ok) {
+            setOn(!next);
+            toast.error(res.error);
+          }
         })
       }
     >

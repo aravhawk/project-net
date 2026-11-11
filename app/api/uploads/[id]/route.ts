@@ -39,6 +39,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return upload ? json(upload) : json({ error: "Not found.", code: "not_found" }, 404);
   } catch (err) {
     console.error("upload retry failed", err);
-    return json({ error: "We couldn't check that image. Try again later.", code: "server" }, 500);
+    return json({ error: "We couldn’t check that image. Try again later.", code: "server" }, 500);
   }
 }

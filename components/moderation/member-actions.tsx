@@ -47,7 +47,7 @@ export function MemberActions({
     return (
       <>
         <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">
-          {name} is banned and can&apos;t sign in. Their open invites were revoked and stay revoked.
+          {name} is banned and can’t sign in. Their open invites were revoked and stay revoked.
           {canLiftBan ? " Only a founder can lift a ban, and the reason is kept in the audit log." : " Only a founder can lift a ban."}
         </p>
         {canLiftBan ? (
@@ -120,7 +120,7 @@ const COPY: Record<Action, { title: (n: string) => string; body: (n: string) => 
   },
   suspend: {
     title: (n) => `Suspend ${n}`,
-    body: (n) => `${n} can't sign in to the network until someone reinstates them. They are told why.`,
+    body: (n) => `${n} can’t sign in to the network until someone reinstates them. They are told why.`,
     confirm: "Suspend",
     pending: "Suspending",
     done: "Member suspended",
@@ -150,7 +150,7 @@ const COPY: Record<Action, { title: (n: string) => string; body: (n: string) => 
   },
   ban: {
     title: (n) => `Ban ${n}`,
-    body: (n) => `${n} is removed from the network and can't sign in. Only a founder can lift a ban later.`,
+    body: (n) => `${n} is removed from the network and can’t sign in. Only a founder can lift a ban later.`,
     confirm: "Ban member",
     pending: "Banning",
     done: "Member banned",

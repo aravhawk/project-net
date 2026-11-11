@@ -91,7 +91,7 @@ export function SpaceRow({ space }: { space: AdminSpaceRow }) {
           <DialogHeader>
             <DialogTitle className={dialogTitle}>Archive {space.name}?</DialogTitle>
             <DialogDescription>
-              It leaves the spaces list and can&apos;t be joined or chosen for new entries. Existing entries stay where they are. You can restore it at any time.
+              It leaves the spaces list and can’t be joined or chosen for new entries. Existing entries stay where they are. You can restore it at any time.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -149,7 +149,7 @@ function SpaceDialog({ mode, space, onClose }: { mode: "create" | "edit"; space?
             <DialogTitle className={dialogTitle}>{mode === "create" ? "New space" : `Edit ${space?.name}`}</DialogTitle>
             <DialogDescription>
               {mode === "create"
-                ? "The address is made from the name and can't be changed afterwards."
+                ? "The address is made from the name and can’t be changed afterwards."
                 : `The address /s/${space?.slug} is fixed. Everything else can change.`}
             </DialogDescription>
           </DialogHeader>

@@ -18,7 +18,7 @@ export function cleanProfileText(label: string, input: string | null | undefined
   const text = (input ?? "").replace(/\r\n/g, "\n").trim();
   if (!text) return null;
   if ([...text].length > max) throw new UserError(`${label} can be at most ${max} characters.`, "too_long");
-  if (screenText(text).severity === "severe") throw new UserError(`That ${label.toLowerCase()} can't be saved.`, "screened");
+  if (screenText(text).severity === "severe") throw new UserError(`That ${label.toLowerCase()} can’t be saved.`, "screened");
   return text;
 }
 
@@ -35,13 +35,13 @@ export function cleanLinks(input: LinkInput[]): LinkInput[] {
     try {
       parsed = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`);
     } catch {
-      throw new UserError(`"${url}" is not a valid link.`, "invalid_link");
+      throw new UserError(`“${url}” is not a valid link.`, "invalid_link");
     }
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new UserError("Links must start with http or https.", "invalid_link");
-    if (!parsed.hostname.includes(".") || parsed.username || parsed.password) throw new UserError(`"${url}" is not a valid link.`, "invalid_link");
+    if (!parsed.hostname.includes(".") || parsed.username || parsed.password) throw new UserError(`“${url}” is not a valid link.`, "invalid_link");
     const l = label || parsed.hostname.replace(/^www\./, "");
     if ([...l].length > 40) throw new UserError("Link labels can be at most 40 characters.", "too_long");
-    if (screenText(l).severity === "severe") throw new UserError("That link label can't be saved.", "screened");
+    if (screenText(l).severity === "severe") throw new UserError("That link label can’t be saved.", "screened");
     out.push({ label: l, url: parsed.toString() });
   }
   if (out.length > 5) throw new UserError("You can add up to 5 links.", "too_many");

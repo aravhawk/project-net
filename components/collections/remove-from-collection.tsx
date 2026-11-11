@@ -12,14 +12,15 @@ export function RemoveFromCollection({ collectionId, entryId }: { collectionId: 
     <button
       type="button"
       disabled={pending}
+      data-removed={removed}
       onClick={() =>
         start(async () => {
-          const res = await setCollectionEntryAction(collectionId, entryId, removed);
+          const res = await setCollectionEntryAction(collectionId, entryId, removed, false);
           if (!res.ok) toast.error(res.error);
           else setRemoved(!removed);
         })
       }
-      className="relative z-10 mr-1 inline-flex h-7 items-center rounded-md px-1.5 text-xs text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink disabled:opacity-50"
+      className="relative z-10 mr-1 inline-flex h-10 items-center rounded-md px-2 text-xs sm:h-7 sm:px-1.5 text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink disabled:opacity-50 data-[removed=true]:text-signal"
     >
       {removed ? "Removed. Undo" : "Remove"}
     </button>

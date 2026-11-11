@@ -60,7 +60,7 @@ export default async function SpacePage({
         </div>
         {space.description ? <p className="max-w-[60ch] text-[16px] leading-relaxed text-ink-2">{space.description}</p> : null}
         <p className="type-meta">
-          {space.memberCount.toLocaleString("en")} {space.memberCount === 1 ? "member" : "members"} / {space.entriesThisWeek.toLocaleString("en")} new this week
+          {space.memberCount.toLocaleString("en")} {space.memberCount === 1 ? "member" : "members"} · {space.entriesThisWeek.toLocaleString("en")} new this week
         </p>
         {stewards.length > 0 ? (
           <div className="grid gap-2 border-t border-rule pt-4">

@@ -41,6 +41,8 @@ export type ComposerProps = {
   /** Existing entry values (edit) or URL-derived defaults (create). */
   initial: Partial<Draft>;
   entryId?: string;
+  /** Drafts are kept per member, so a shared browser never shows one member another member's unpublished work. */
+  viewerId: string;
   /** Space the update will inherit, shown read-only. */
   inheritedSpaceName?: string | null;
   /** The space was chosen by the link that opened the composer; it wins over a restored draft. */
@@ -59,7 +61,8 @@ const EMPTY: Draft = {
   body: "",
 };
 
-const draftKey = (kind: EntryKind, parentId: string) => `pn:draft:v1:${kind}${kind === "update" && parentId ? `:${parentId}` : ""}`;
+const draftKey = (viewerId: string, kind: EntryKind, parentId: string) =>
+  `pn:draft:v2:${viewerId}:${kind}${kind === "update" && parentId ? `:${parentId}` : ""}`;
 
 function isBlank(d: Draft) {
   return !d.title.trim() && !d.summary.trim() && !d.body.trim() && d.links.length === 0 && d.tags.length === 0 && !d.cover;
@@ -141,7 +144,7 @@ function withCount(hint: React.ReactNode, n: number, max: number) {
   );
 }
 
-export function EntryForm({ mode, kind, spaces, projects, initial, entryId, inheritedSpaceName, spaceFromUrl }: ComposerProps) {
+export function EntryForm({ mode, kind, spaces, projects, initial, entryId, viewerId, inheritedSpaceName, spaceFromUrl }: ComposerProps) {
   const router = useRouter();
   const base = useMemo<Draft>(() => ({ ...EMPTY, ...initial }), [initial]);
   const [draft, setDraft] = useState<Draft>(base);
@@ -153,7 +156,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, inhe
   const [ready, setReady] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
 
-  const key = draftKey(kind, base.parentId);
+  const key = draftKey(viewerId, kind, base.parentId);
   const set = useCallback(<K extends keyof Draft>(field: K, value: Draft[K]) => {
     setDraft((d) => ({ ...d, [field]: value }));
     setErrors((e) => {
@@ -345,7 +348,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, inhe
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-paper md:static md:z-auto md:block md:overflow-visible">
+    <div data-composer className="fixed inset-0 z-50 flex scroll-pb-28 flex-col overflow-y-auto bg-paper md:static md:z-auto md:block md:overflow-visible">
       {/* Mobile top bar: the composer is full screen below md. */}
       <div className="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between border-b border-rule bg-paper/95 px-2 backdrop-blur-md md:hidden">
         <Button asChild variant="ghost" size="icon-lg">
@@ -357,6 +360,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, inhe
         <span className="w-11" aria-hidden />
       </div>
 
+      <div className="mx-auto flex w-full max-w-[71.5rem] flex-1 flex-col md:block xl:pr-6">
       <form
         ref={formRef}
         noValidate
@@ -374,7 +378,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, inhe
             e.preventDefault();
           }
         }}
-        className="mx-auto flex w-full max-w-[44rem] flex-1 flex-col"
+        className="flex w-full max-w-[44rem] flex-1 flex-col"
       >
         <div className="grid gap-7 px-4 pt-5 pb-8 sm:px-6 md:pt-10">
           <header className="grid gap-3">
@@ -484,7 +488,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, inhe
 
           {kind === "update" ? (
             <>
-              <Field label="Project" htmlFor="f-parentId" error={err("parentId")} hint={inheritedSpaceName ? `This update appears in ${inheritedSpaceName}.` : "The update appears in the project's space."}>
+              <Field label="Project" htmlFor="f-parentId" error={err("parentId")} hint={inheritedSpaceName ? `This update appears in ${inheritedSpaceName}.` : "The update appears in the project’s space."}>
                 {mode === "edit" || (base.parentId && projects.some((p) => p.id === base.parentId)) ? (
                   <Input id="f-parentId" readOnly value={parentTitle ?? "Project"} className="bg-paper-2" />
                 ) : (
@@ -535,6 +539,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, inhe
           </div>
         </div>
       </form>
+      </div>
     </div>
   );
 }

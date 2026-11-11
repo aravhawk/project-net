@@ -22,7 +22,7 @@ import {
 type Submit = (body: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 
 const linkBtn =
-  "inline-flex h-8 items-center gap-1 rounded-md px-2 text-[13px] text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink disabled:opacity-50";
+  "inline-flex h-10 items-center gap-1 rounded-md px-2.5 text-[13px] text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink disabled:opacity-50 sm:h-8 sm:px-2";
 
 /** Plain markdown comment box used for new comments, replies and edits. Cmd or Ctrl + Enter submits. */
 function CommentForm({
@@ -211,7 +211,7 @@ function CommentItem({ node, ctx }: { node: CommentNode; ctx: Ctx }) {
         {node.author ? (
           <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
             <Avatar name={node.author.legalName} src={node.author.avatarUrl} size={24} />
-            <MemberName member={node.author} className="min-w-0" />
+            <MemberName member={node.author} className="min-w-0 max-sm:-my-2.5 max-sm:py-2.5" />
             {node.isEntryAuthor ? <span className="font-mono text-xs text-ink-3">{ctx.isAsk ? "Asker" : "Author"}</span> : null}
             {accepted ? (
               <span className="inline-flex items-center gap-1 font-mono text-xs text-signal">
@@ -347,10 +347,10 @@ export function Discussion({
           </p>
           <div className="mt-2 flex items-center gap-2 text-[13px]">
             <Avatar name={accepted.author.legalName} src={accepted.author.avatarUrl} size={24} />
-            <MemberName member={accepted.author} />
+            <MemberName member={accepted.author} className="max-sm:-my-2.5 max-sm:py-2.5" />
           </div>
           <Prose html={accepted.bodyHtml} className="mt-2 text-[15px] leading-relaxed" />
-          <a href={`#c-${accepted.id}`} className="mt-2 inline-block text-[13px] text-ink-3 underline-offset-4 hover:text-ink hover:underline">
+          <a href={`#c-${accepted.id}`} className="-mb-2.5 mt-0 inline-block py-2.5 text-[13px] text-ink-3 underline-offset-4 hover:text-ink hover:underline sm:mb-0 sm:mt-2 sm:py-0">
             View in the thread
           </a>
         </div>

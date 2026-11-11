@@ -22,10 +22,10 @@ export async function isBlockedEitherWay(db: DbOrTx, a: string, b: string) {
  * Rate limit and notification happen in the same transaction as the insert.
  */
 export async function followMember(db: Db, viewerId: string, targetId: string) {
-  if (viewerId === targetId) throw new UserError("You can't follow yourself.", "invalid");
+  if (viewerId === targetId) throw new UserError("You can’t follow yourself.", "invalid");
   const [target] = await db.select({ status: users.status }).from(users).where(eq(users.id, targetId)).limit(1);
-  if (!target || target.status !== "active") throw new UserError("This member isn't available.", "not_found");
-  if (await isBlockedEitherWay(db, viewerId, targetId)) throw new UserError("You can't follow this member.", "blocked");
+  if (!target || target.status !== "active") throw new UserError("This member isn’t available.", "not_found");
+  if (await isBlockedEitherWay(db, viewerId, targetId)) throw new UserError("You can’t follow this member.", "blocked");
 
   await db.transaction(async (tx) => {
     const inserted = await tx

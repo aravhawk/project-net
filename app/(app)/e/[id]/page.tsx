@@ -128,7 +128,7 @@ function Tags({ tags }: { tags: string[] }) {
         <li key={t}>
           <Link
             href={`/search?tag=${encodeURIComponent(t)}`}
-            className="inline-flex h-8 items-center rounded-md border border-rule-strong px-2.5 font-mono text-[13px] text-ink-2 transition-colors hover:border-ink-3 hover:bg-paper-2 hover:text-ink"
+            className="inline-flex h-10 items-center rounded-md border border-rule-strong px-3 font-mono text-[13px] text-ink-2 sm:h-8 sm:px-2.5 transition-colors hover:border-ink-3 hover:bg-paper-2 hover:text-ink"
           >
             {t}
           </Link>
@@ -272,7 +272,7 @@ export default async function EntryPage({ params }: Props) {
 
   return (
     <Page aside={aside.length > 0 ? <>{aside}</> : undefined}>
-      <article className="grid gap-7 pt-5 md:pt-10">
+      <article className="grid grid-cols-[minmax(0,1fr)] gap-7 pt-5 md:pt-10">
         <header className="grid gap-4 px-4 sm:px-6">
           {kind === "update" ? (
             parent ? (
@@ -293,7 +293,7 @@ export default async function EntryPage({ params }: Props) {
                 <CheckCircleIcon weight="fill" className="size-3.5" /> Answered
               </span>
             ) : null}
-            <Link href={`/s/${space.slug}`} className="truncate text-ink-3 hover:text-ink hover:underline">
+            <Link href={`/s/${space.slug}`} className="truncate py-3 -my-3 text-ink-3 hover:text-ink hover:underline sm:my-0 sm:py-0">
               {space.name}
             </Link>
           </div>
@@ -322,7 +322,7 @@ export default async function EntryPage({ params }: Props) {
             <div className="grid min-w-0 gap-0.5">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2">
                 {kind === "research" ? <span className="text-ink-3">By</span> : null}
-                <MemberName member={author} />
+                <MemberName member={author} className="max-sm:-my-2.5 max-sm:py-2.5" />
                 <span className="type-meta">{memberNo(author.memberNo)}</span>
               </div>
               <p className="type-meta">

@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
   try {
     form = await req.formData();
   } catch {
-    return json({ error: "That upload couldn't be read.", code: "invalid" }, 400);
+    return json({ error: "That upload couldn’t be read.", code: "invalid" }, 400);
   }
   const file = form.get("file");
   const purpose = purposeSchema.safeParse(form.get("purpose"));
@@ -52,6 +52,6 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof UserError) return json({ error: err.message, code: err.code }, STATUS[err.code] ?? 400);
     console.error("upload failed", err);
-    return json({ error: "We couldn't process that image. Try again.", code: "server" }, 500);
+    return json({ error: "We couldn’t process that image. Try again.", code: "server" }, 500);
   }
 }

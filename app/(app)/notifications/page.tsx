@@ -24,6 +24,35 @@ function dayLabel(d: Date, now: Date) {
   return d.toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
 }
 
+/**
+ * Several signals on the same entry on the same day read as one row ("Karim Haddad and 2 others signaled ...").
+ * The newest signal leads; the row is unread while any of them is.
+ */
+function collapseSignals(items: NotificationItem[]): NotificationItem[] {
+  const out: NotificationItem[] = [];
+  const lead = new Map<string, { index: number; others: number }>();
+  for (const item of items) {
+    if (item.type !== "signal" || !item.href) {
+      out.push(item);
+      continue;
+    }
+    const seen = lead.get(item.href);
+    if (!seen) {
+      lead.set(item.href, { index: out.length, others: 0 });
+      out.push(item);
+      continue;
+    }
+    seen.others += 1;
+    const first = out[seen.index];
+    out[seen.index] = {
+      ...first,
+      read: first.read && item.read,
+      parts: { ...first.parts, actor: `${first.actor?.legalName ?? "Someone"} and ${seen.others} ${seen.others === 1 ? "other" : "others"}` },
+    };
+  }
+  return out;
+}
+
 export default async function NotificationsPage({ searchParams }: { searchParams: SearchParams }) {
   const viewer = await requireActiveMember();
   const cursor = pick((await searchParams).before) ?? null;
@@ -39,12 +68,13 @@ export default async function NotificationsPage({ searchParams }: { searchParams
     else groups.push({ label, items: [item] });
   }
   const unreadIds = items.filter((i) => !i.read).map((i) => i.id);
+  for (const g of groups) g.items = collapseSignals(g.items);
 
   return (
     <Page>
       <PageHeader
         title="Notifications"
-        description={unread > 0 ? `${unread} unread.` : "You're all caught up."}
+        description={unread > 0 ? `${unread} unread.` : "You’re all caught up."}
         actions={
           unread > 0 ? (
             <form action={markAllReadAction}>

@@ -28,7 +28,7 @@ export default async function JoinPage({ params }: { params: Promise<{ code: str
   if (!invite) {
     return (
       <AuthFrame line={LINE} width="default">
-        <AuthHeading title="This invitation can't be used">
+        <AuthHeading title="This invitation can’t be used">
           <p>{allowed ? INVALID_INVITE_MESSAGE : "Too many attempts from this connection. Try again in an hour."}</p>
         </AuthHeading>
         <div className="grid gap-8 border-t border-rule pt-6">

@@ -61,7 +61,7 @@ export async function createUpload(
   if (bytes.length > MAX_UPLOAD_BYTES) throw new UserError("That image is larger than 4.5 MB. Choose a smaller one.", "too_large");
 
   const [owner] = await db.select({ status: users.status }).from(users).where(eq(users.id, ownerId)).limit(1);
-  if (!owner || owner.status !== "active") throw new UserError("Your account can't upload images right now.", "forbidden");
+  if (!owner || owner.status !== "active") throw new UserError("Your account can’t upload images right now.", "forbidden");
 
   const [{ rejected }] = await db
     .select({ rejected: sql<number>`count(*)`.mapWith(Number) })
@@ -91,7 +91,7 @@ export async function createUpload(
   } catch (err) {
     console.error("upload storage failed", err);
     await Promise.allSettled([storage.del(keyFull), storage.del(keyThumb)]);
-    throw new UserError("We couldn't save that image. Try again.", "storage_failed");
+    throw new UserError("We couldn’t save that image. Try again.", "storage_failed");
   }
 
   try {
@@ -121,7 +121,7 @@ async function runHashMatch(provider: HashMatchProvider, input: Parameters<HashM
     return await provider.check(input);
   } catch (err) {
     console.error("hash match unavailable", provider.name, err instanceof Error ? err.message : err);
-    throw new UserError("We couldn't check that image right now. Try again in a moment.", "scan_unavailable");
+    throw new UserError("We couldn’t check that image right now. Try again in a moment.", "scan_unavailable");
   }
 }
 

@@ -27,7 +27,7 @@ export default async function AccountSettingsPage() {
           {facts.map(([label, value]) => (
             <div key={label} className="grid grid-cols-[6rem_minmax(0,1fr)] gap-4 py-3 text-[15px]">
               <dt className="text-ink-3">{label}</dt>
-              <dd className={label === "Email" ? "m-0 min-w-0 break-all text-ink" : "type-meta m-0 text-ink-2"}>{value}</dd>
+              <dd className="m-0 min-w-0 break-all text-ink">{value}</dd>
             </div>
           ))}
         </dl>
@@ -50,13 +50,7 @@ export default async function AccountSettingsPage() {
             <UserProfile routing="hash" appearance={clerkProfileAppearance} />
           </div>
         </section>
-      ) : (
-        <SettingsSection title="Sign-in and security" description="Development mode.">
-          <p className="max-w-[46ch] text-[15px] leading-relaxed text-ink-2">
-            This environment uses a local development sign-in. Passkeys, email sign-in links, Google sign-in and session management appear here once Clerk is configured.
-          </p>
-        </SettingsSection>
-      )}
+      ) : null}
 
       <SettingsSection
         title="Your data"

@@ -91,7 +91,7 @@ describe("createComment", () => {
 
   it("blocks commenting across a block and on deleted or hidden entries", async () => {
     await db.insert(blocks).values({ userId: ada.id, blockedId: grace.id });
-    await expect(createComment(db, grace, { entryId, body: "hi" })).rejects.toThrow(/can't comment/);
+    await expect(createComment(db, grace, { entryId, body: "hi" })).rejects.toThrow(/can’t comment/);
     await db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, entryId));
     await expect(createComment(db, linus, { entryId, body: "hi" })).rejects.toThrow(/no longer available/);
     await expect(createComment(db, ada, { entryId, body: "owner can" })).resolves.toBeTruthy();

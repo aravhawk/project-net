@@ -1,5 +1,6 @@
 "use client"
 
+import { rememberMenuTrigger } from "@/lib/menu-focus"
 import * as React from "react"
 import { cn } from "@/lib/utils"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
@@ -26,6 +27,14 @@ function DropdownMenuTrigger({
     <DropdownMenuPrimitive.Trigger
       data-slot="dropdown-menu-trigger"
       {...props}
+      onPointerDown={(e) => {
+        rememberMenuTrigger(e.currentTarget)
+        props.onPointerDown?.(e)
+      }}
+      onKeyDown={(e) => {
+        rememberMenuTrigger(e.currentTarget)
+        props.onKeyDown?.(e)
+      }}
     />
   )
 }

@@ -52,7 +52,7 @@ async function loadOwned(db: DbOrTx, ownerId: string, id: string): Promise<Colle
     .from(collections)
     .where(and(eq(collections.id, id), eq(collections.ownerId, ownerId)))
     .limit(1);
-  if (!row) throw new UserError("This collection isn't available.", "not_found");
+  if (!row) throw new UserError("This collection isn’t available.", "not_found");
   return row;
 }
 

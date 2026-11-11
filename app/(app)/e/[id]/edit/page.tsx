@@ -35,6 +35,7 @@ export default async function EditEntryPage({ params }: { params: Promise<{ id: 
       mode="edit"
       kind={entry.kind}
       entryId={entry.id}
+      viewerId={viewer.id}
       spaces={spaceOptions}
       projects={entry.kind === "update" && entry.parentId ? [{ id: entry.parentId, title: parentTitle ?? "Project" }] : []}
       inheritedSpaceName={entry.kind === "update" ? (currentSpace?.name ?? null) : null}

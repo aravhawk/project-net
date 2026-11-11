@@ -49,14 +49,23 @@ export function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Rough plain-text excerpt from markdown for feed rows. */
+/**
+ * Plain-text excerpt from markdown for feed rows. Marks are removed, not replaced with spaces, so hyphenated words,
+ * snake_case names and punctuation after emphasis stay intact ("low-cost", "**jetty**." reads "jetty.").
+ */
 export function excerpt(md: string, max = 260) {
   const text = md
+    .replace(/^\s*(```|~~~)[\s\S]*?^\s*\1.*$/gm, " ")
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/\$\$[\s\S]*?\$\$/g, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[#>*_`~|-]+/g, " ")
+    .replace(/^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$/gm, " ")
+    .replace(/^[ \t]{0,3}(#{1,6}|>+|[-*+]|\d+[.)])[ \t]+/gm, "")
+    .replace(/`+/g, "")
+    .replace(/\*\*|__|~~/g, "")
+    .replace(/(^|[\s(])([*_])(\S(?:[^*_]*\S)?)\2(?=$|[\s).,;:!?])/g, "$1$3")
+    .replace(/\|/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (text.length <= max) return text;

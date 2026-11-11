@@ -202,7 +202,7 @@ function Identity() {
 
 const KINDS: { kind: "project" | "update" | "research" | "ask" | "note"; text: string }[] = [
   { kind: "project", text: "A living page for something you are building, with a timeline of updates." },
-  { kind: "update", text: "A dated entry on a project's timeline." },
+  { kind: "update", text: "A dated entry on a project’s timeline." },
   { kind: "research", text: "Findings and preprints, with an abstract and a link to the DOI, arXiv, or PDF." },
   { kind: "ask", text: "A question or request for feedback, marked resolved when it is answered." },
   { kind: "note", text: "A short thought tied to your work. Five hundred characters at most, always tagged." },

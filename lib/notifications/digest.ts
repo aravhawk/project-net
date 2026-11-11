@@ -37,7 +37,7 @@ export function composeDigest(opts: {
   const text = [
     `Hello ${first},`,
     "",
-    `Here is what happened ${period} that you haven't seen yet.`,
+    `Here is what happened ${period} that you haven’t seen yet.`,
     "",
     ...opts.lines.flatMap((l) => [l.sentence, `${base}${l.url}`, ""]),
     ...(more > 0 ? [`And ${more} more.`, ""] : []),
@@ -49,7 +49,7 @@ export function composeDigest(opts: {
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f3f2ee;color:#1a1c26;font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:16px;line-height:1.55">
 <div style="max-width:560px;margin:0 auto">
 <p style="margin:0 0 12px">Hello ${esc(first)},</p>
-<p style="margin:0 0 20px">Here is what happened ${period} that you haven't seen yet.</p>
+<p style="margin:0 0 20px">Here is what happened ${period} that you haven’t seen yet.</p>
 <ul style="margin:0 0 20px;padding:0;list-style:none">
 ${opts.lines
   .map(

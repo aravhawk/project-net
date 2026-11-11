@@ -22,7 +22,7 @@ export function Field({
   const hintId = `${htmlFor}-hint`;
   const errorId = `${htmlFor}-error`;
   return (
-    <div className={cn("grid gap-1.5", className)}>
+    <div className={cn("grid content-start gap-1.5", className)}>
       <label htmlFor={htmlFor} className="flex items-baseline justify-between text-sm font-medium text-ink">
         <span>{label}</span>
         {optional ? <span className="text-xs font-normal text-ink-3">Optional</span> : null}

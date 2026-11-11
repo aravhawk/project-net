@@ -27,7 +27,7 @@ export function DevSignIn({ members }: { members: DevMember[] }) {
         <Field
           label="Email address"
           htmlFor={`${id}-email`}
-          hint="Any address works. Use an invited address to continue setting up, or a member's address to sign in as them."
+          hint="Any address works. Use an invited address to continue setting up, or a member’s address to sign in as them."
           error={emailError}
         >
           <Input

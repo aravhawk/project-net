@@ -18,7 +18,7 @@ export function Mark({ className }: { className?: string }) {
 
 export function Wordmark({ href = "/home", compact = false, className }: { href?: string; compact?: boolean; className?: string }) {
   return (
-    <Link href={href} className={cn("inline-flex items-center gap-2.5 text-ink", className)} aria-label="The Project Network, home">
+    <Link href={href} className={cn("inline-flex min-h-10 items-center gap-2.5 text-ink", className)} aria-label="The Project Network, home">
       <Mark />
       {compact ? null : (
         <span className="type-display text-[1.1rem] leading-none whitespace-nowrap">The Project Network</span>

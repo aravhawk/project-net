@@ -34,7 +34,9 @@ export function Reveal({
     <MotionConfig reducedMotion="user">
       <motion.div
         className={cn("pn-reveal", className)}
-        initial={{ opacity: 0, y }}
+        // Above the fold (no inView) content is visible in the server HTML and only settles into place, so the hero
+        // paints immediately and never waits on JavaScript. Scroll reveals below the fold may start transparent.
+        initial={inView ? { opacity: 0, y } : { opacity: 1, y: Math.round(y / 2) }}
         {...(inView
           ? { whileInView: target, viewport: { once: true, amount: 0.15, margin: "0px 0px -8% 0px" } }
           : { animate: target })}
@@ -53,7 +55,7 @@ export function TicketEntrance({ children, className }: { children: ReactNode; c
     <MotionConfig reducedMotion="user">
       <motion.div
         className={cn("pn-reveal", className)}
-        initial={{ opacity: 0, y: 22, rotate: -1.6 }}
+        initial={{ opacity: 1, y: 12, rotate: -1.2 }}
         animate={{ opacity: 1, y: 0, rotate: 0 }}
         transition={{ duration: reduce ? 0 : 0.95, delay: reduce ? 0 : 0.2, ease: EASE }}
       >

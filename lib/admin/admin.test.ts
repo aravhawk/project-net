@@ -7,6 +7,7 @@ import { makeEntry, makeComment } from "@/test/mod-fixtures";
 import type { Db } from "@/lib/db/core";
 import type { User } from "@/lib/db/schema";
 import { grantSlots, listMembers, setMemberRole } from "./members";
+import { issueInvite } from "@/lib/invites/service";
 import { createSpace, setSpaceArchived, slugify, updateSpace } from "./spaces";
 import { getInviteTree } from "./tree";
 import { listAuditLog } from "./audit";
@@ -49,6 +50,14 @@ describe("admin services", () => {
     const grants = await db.select().from(slotGrants).where(eq(slotGrants.userId, member.id));
     expect(grants.reduce((s, g) => s + g.delta, 0)).toBe(1);
     expect((await db.select().from(users).where(eq(users.id, member.id)))[0].extraSlots).toBe(1);
+  });
+
+  it("counts each member's held slots in the member list", async () => {
+    await issueInvite(db, founder.id, { email: null, note: "" });
+    await issueInvite(db, founder.id, { email: "someone@example.org", note: "" });
+    const rows = (await listMembers(db, {})).rows;
+    expect(rows.find((r) => r.id === founder.id)?.slots).toEqual({ cap: 10, used: 2 });
+    expect(rows.find((r) => r.id === member.id)?.slots).toEqual({ cap: 10, used: 0 });
   });
 
   it("lists, searches and filters members", async () => {

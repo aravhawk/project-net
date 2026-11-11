@@ -88,7 +88,7 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
             {d.verifications.map((v) => (
               <li key={`${v.provider}:${v.handle}`}>
                 {PROVIDER_LABEL[v.provider] ?? v.provider} <span className="font-mono text-[13px]">{v.handle}</span>
-                <span className="text-ink-3">{v.providerName ? `, shows "${v.providerName}"` : ", shows no name"}</span>
+                <span className="text-ink-3">{v.providerName ? `, shows “${v.providerName}”` : ", shows no name"}</span>
               </li>
             ))}
           </ul>

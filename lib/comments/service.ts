@@ -26,7 +26,7 @@ function parseBody(raw: unknown): string {
 async function screenBody(body: string) {
   const result = await screenText(body);
   if (result.severity === "severe") {
-    throw new UserError("This can't be posted because it may break the community guidelines. Edit it and try again.", "screened");
+    throw new UserError("This can’t be posted because it may break the community guidelines. Edit it and try again.", "screened");
   }
   return result;
 }
@@ -48,7 +48,7 @@ export async function createComment(
     throw new UserError("This entry is no longer available.", "not_found");
   }
   if (await isBlockedEitherWay(db, actor.id, entry.authorId)) {
-    throw new UserError("You can't comment on this entry.", "forbidden");
+    throw new UserError("You can’t comment on this entry.", "forbidden");
   }
 
   let depth = 0;
@@ -65,7 +65,7 @@ export async function createComment(
     }
     depth = p.depth + 1;
     parent = p;
-    if (await isBlockedEitherWay(db, actor.id, p.authorId)) throw new UserError("You can't reply to this comment.", "forbidden");
+    if (await isBlockedEitherWay(db, actor.id, p.authorId)) throw new UserError("You can’t reply to this comment.", "forbidden");
   }
 
   const screening = await screenBody(body);

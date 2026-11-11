@@ -1,14 +1,15 @@
 "use client";
 
-import { useOptimistic, useTransition } from "react";
+import { useTransition } from "react";
 import { CheckIcon, PlusIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { joinSpaceAction, leaveSpaceAction } from "@/app/actions/spaces";
 import { Button } from "@/components/ui/button";
+import { useSyncedState } from "@/lib/use-synced-state";
 
 /** Join or leave. Optimistic; reverts with a toast on failure. Joined reads "Joined", and "Leave" on hover or focus. */
 export function JoinButton({ spaceId, name, joined, size = "sm" }: { spaceId: string; name: string; joined: boolean; size?: "sm" | "default" }) {
-  const [on, setOn] = useOptimistic(joined);
+  const [on, setOn] = useSyncedState(joined);
   const [pending, start] = useTransition();
   return (
     <Button
@@ -23,8 +24,10 @@ export function JoinButton({ spaceId, name, joined, size = "sm" }: { spaceId: st
           const next = !on;
           setOn(next);
           const res = next ? await joinSpaceAction(spaceId) : await leaveSpaceAction(spaceId);
-          if (!res.ok) toast.error(res.error);
-          else toast.success(next ? `Joined ${name}` : `Left ${name}`);
+          if (!res.ok) {
+            setOn(!next);
+            toast.error(res.error);
+          } else toast.success(next ? `Joined ${name}` : `Left ${name}`);
         })
       }
       className="group relative z-10 min-w-24"

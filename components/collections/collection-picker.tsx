@@ -102,7 +102,7 @@ export function CollectionPicker({ entryId, variant = "icon" }: { entryId: strin
           <button
             type="button"
             aria-label="Add to collection"
-            className="relative z-10 inline-flex h-9 items-center gap-1.5 rounded-md border border-rule-strong px-3 text-sm text-ink-2 transition-colors hover:bg-paper-2 hover:text-ink aria-expanded:bg-paper-2"
+            className="relative z-10 inline-flex h-10 items-center gap-1.5 rounded-md border border-rule-strong px-3 text-sm text-ink-2 sm:h-9 transition-colors hover:bg-paper-2 hover:text-ink aria-expanded:bg-paper-2"
           >
             <FolderSimplePlusIcon className="size-4" />
             <span className="max-[640px]:sr-only">Collect</span>
@@ -111,7 +111,7 @@ export function CollectionPicker({ entryId, variant = "icon" }: { entryId: strin
           <button
             type="button"
             aria-label="Add to collection"
-            className="relative z-10 inline-flex h-7 items-center rounded-md px-1.5 text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink aria-expanded:bg-paper-2 aria-expanded:text-ink"
+            className="relative z-10 inline-flex h-10 min-w-10 items-center justify-center rounded-md px-2 text-ink-3 transition-colors sm:h-7 sm:min-w-0 sm:px-1.5 hover:bg-paper-2 hover:text-ink aria-expanded:bg-paper-2 aria-expanded:text-ink"
           >
             <FolderSimplePlusIcon className="size-3.5" />
           </button>

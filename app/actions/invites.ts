@@ -59,7 +59,7 @@ export async function startJoinAction(_prev: FormState, form: FormData): Promise
           }
         } catch (err) {
           console.error("join: could not create Clerk invitation", err);
-          throw new UserError("We couldn't start sign up. Try again in a moment.", "handoff_failed");
+          throw new UserError("We couldn’t start sign up. Try again in a moment.", "handoff_failed");
         }
       } else if (devAuthEnabled) {
         await setDevIdentity(reserved);

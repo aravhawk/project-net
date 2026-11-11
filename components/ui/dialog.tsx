@@ -1,5 +1,6 @@
 "use client"
 
+import { takeMenuTrigger } from "@/lib/menu-focus"
 import * as React from "react"
 import { cn } from "@/lib/utils"
 import { Dialog as DialogPrimitive } from "radix-ui"
@@ -51,10 +52,13 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  const opener = React.useRef<Element | null>(null)
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -64,6 +68,23 @@ function DialogContent({
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 rounded-none bg-popover p-6 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
+        onOpenAutoFocus={(event) => {
+          opener.current = document.activeElement
+          onOpenAutoFocus?.(event)
+        }}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          if (event.defaultPrevented) return
+          // Opened from a menu item that is gone now: return to the menu's trigger instead of <body>.
+          const gone = !opener.current || !opener.current.isConnected || opener.current === document.body
+          if (!gone) return
+          // Nothing to return to (the trigger was removed by what the dialog did): land on the page's main region.
+          const target = takeMenuTrigger() ?? document.getElementById("main")
+          if (target) {
+            event.preventDefault()
+            target.focus()
+          }
+        }}
         {...props}
       >
         {children}
@@ -130,7 +151,7 @@ function DialogTitle({
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "font-heading text-lg leading-none font-semibold tracking-wider uppercase",
+        "type-display text-xl leading-tight font-medium tracking-normal normal-case",
         className
       )}
       {...props}

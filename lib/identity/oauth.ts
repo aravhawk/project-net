@@ -184,7 +184,7 @@ export function verifyFeedback(params: { verified?: string; verify_error?: strin
     case "state":
       return { tone: "error", message: "That sign-in link expired. Start again from the button below." };
     case "failed":
-      return { tone: "error", message: `We couldn't complete the connection with ${provider}. Try again in a moment.` };
+      return { tone: "error", message: `We couldn’t complete the connection with ${provider}. Try again in a moment.` };
     default:
       return null;
   }

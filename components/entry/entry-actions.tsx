@@ -1,11 +1,12 @@
 "use client";
 
-import { useOptimistic, useTransition } from "react";
+import { useTransition } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { BookmarkSimpleIcon, ChatCircleIcon, LightningIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { useSyncedState } from "@/lib/use-synced-state";
 import { bookmarkAction, signalAction } from "@/app/actions/social";
 
 /**
@@ -23,7 +24,9 @@ export function SignalButton({
   active: boolean;
   size?: "sm" | "md";
 }) {
-  const [state, setState] = useOptimistic({ count, active });
+  const [liveCount, setCount] = useSyncedState(count);
+  const [liveActive, setActive] = useSyncedState(active);
+  const state = { count: liveCount, active: liveActive };
   const [, start] = useTransition();
   const reduce = useReducedMotion();
   return (
@@ -34,14 +37,19 @@ export function SignalButton({
       onClick={() =>
         start(async () => {
           const next = !state.active;
-          setState({ active: next, count: state.count + (next ? 1 : -1) });
+          setActive(next);
+          setCount(Math.max(0, state.count + (next ? 1 : -1)));
           const res = await signalAction(entryId, next);
-          if (!res.ok) toast.error(res.error);
+          if (!res.ok) {
+            setActive(!next);
+            setCount(state.count);
+            toast.error(res.error);
+          }
         })
       }
       className={cn(
         "relative z-10 inline-flex items-center gap-1.5 rounded-md font-mono tabular-nums transition-colors",
-        size === "sm" ? "h-7 px-1.5 text-xs" : "h-9 px-3 text-sm border border-rule-strong",
+        size === "sm" ? "h-10 min-w-10 justify-center px-2 text-xs sm:h-7 sm:min-w-0 sm:px-1.5" : "h-10 border border-rule-strong px-3 text-sm sm:h-9",
         state.active ? "text-signal" : "text-ink-3 hover:text-ink hover:bg-paper-2",
         size === "md" && state.active && "border-signal/50 bg-signal-wash",
       )}
@@ -62,7 +70,7 @@ export function SignalButton({
 }
 
 export function BookmarkButton({ entryId, active, showLabel = false }: { entryId: string; active: boolean; showLabel?: boolean }) {
-  const [on, setOn] = useOptimistic(active);
+  const [on, setOn] = useSyncedState(active);
   const [, start] = useTransition();
   return (
     <button
@@ -73,13 +81,15 @@ export function BookmarkButton({ entryId, active, showLabel = false }: { entryId
         start(async () => {
           setOn(!on);
           const res = await bookmarkAction(entryId, !on);
-          if (!res.ok) toast.error(res.error);
-          else if (!on) toast.success("Saved");
+          if (!res.ok) {
+            setOn(on);
+            toast.error(res.error);
+          } else if (!on) toast.success("Saved");
         })
       }
       className={cn(
         "relative z-10 inline-flex items-center gap-1.5 rounded-md transition-colors",
-        showLabel ? "h-9 border border-rule-strong px-3 text-sm" : "h-7 px-1.5",
+        showLabel ? "h-10 border border-rule-strong px-3 text-sm sm:h-9" : "h-10 min-w-10 justify-center px-2 sm:h-7 sm:min-w-0 sm:px-1.5",
         on ? "text-signal" : "text-ink-3 hover:bg-paper-2 hover:text-ink",
       )}
     >
@@ -93,8 +103,8 @@ export function CommentCount({ entryId, count }: { entryId: string; count: numbe
   return (
     <Link
       href={`/e/${entryId}#discussion`}
-      aria-label={`${count} comments`}
-      className="relative z-10 inline-flex h-7 items-center gap-1.5 rounded-md px-1.5 font-mono text-xs tabular-nums text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink"
+      aria-label={`${count} ${count === 1 ? "comment" : "comments"}`}
+      className="relative z-10 inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-md px-2 font-mono text-xs tabular-nums sm:h-7 sm:min-w-0 sm:px-1.5 text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink"
     >
       <ChatCircleIcon className="size-3.5" />
       {count}

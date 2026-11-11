@@ -18,9 +18,9 @@ export const MAX_MUTED_MEMBERS = 500;
 
 /** Mute a member. Idempotent. */
 export async function muteMember(db: DbOrTx, viewerId: string, targetId: string) {
-  if (viewerId === targetId) throw new UserError("You can't mute yourself.", "invalid");
+  if (viewerId === targetId) throw new UserError("You can’t mute yourself.", "invalid");
   const [target] = await db.select({ id: users.id }).from(users).where(eq(users.id, targetId)).limit(1);
-  if (!target) throw new UserError("This member isn't available.", "not_found");
+  if (!target) throw new UserError("This member isn’t available.", "not_found");
   const current = await db
     .select({ t: mutes.target })
     .from(mutes)

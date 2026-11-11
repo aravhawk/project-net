@@ -12,7 +12,7 @@ const BIO_MAX = 280;
 
 const CONDUCT_SUMMARY = [
   "Use your real name and never impersonate anyone.",
-  "Credit other people's work and link what you build on.",
+  "Credit other people’s work and link what you build on.",
   "Critique the work, not the person.",
   "No harassment, spam or unsafe content.",
 ];

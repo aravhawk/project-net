@@ -61,7 +61,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         </div>
       </header>
 
-      <main id="main" className="min-w-0">
+      <main id="main" tabIndex={-1} className="min-w-0 outline-none">
         {children}
       </main>
 

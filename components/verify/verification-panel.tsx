@@ -34,6 +34,7 @@ export function VerificationPanel({
   claims,
   feedback,
   heading = "h2",
+  devSkip = true,
   className,
 }: {
   next: "/onboarding" | "/settings/identity";
@@ -41,6 +42,8 @@ export function VerificationPanel({
   feedback?: VerifyFeedback | null;
   /** Heading level for each method, so the outline stays in order wherever the panel is placed. */
   heading?: "h2" | "h4";
+  /** Offer the development skip (still only under development auth). Off in settings, where the member is already verified. */
+  devSkip?: boolean;
   className?: string;
 }) {
   const query = `?next=${encodeURIComponent(next)}`;
@@ -86,7 +89,7 @@ export function VerificationPanel({
           <DomainVerifier claims={claims} />
         </Method>
 
-        {devAuthEnabled ? (
+        {devAuthEnabled && devSkip ? (
           <Method icon={null} title="Development" heading={heading}>
             <p className={copy}>Local development accounts can skip verification. This control does not exist when Clerk is configured or in production.</p>
             <div>

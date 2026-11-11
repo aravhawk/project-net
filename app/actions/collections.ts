@@ -79,8 +79,11 @@ export async function deleteCollectionAction(collectionId: string) {
   });
 }
 
-/** Tick or untick an entry in a collection. */
-export async function setCollectionEntryAction(collectionId: string, entryId: string, on: boolean) {
+/**
+ * Tick or untick an entry in a collection. `refresh: false` keeps the page that called it as it is, which the
+ * collection page needs so a removed entry stays on screen with its Undo until the member leaves.
+ */
+export async function setCollectionEntryAction(collectionId: string, entryId: string, on: boolean, refresh = true) {
   const viewer = await requireActiveMember();
   const cid = id.parse(collectionId);
   const eid = id.parse(entryId);
@@ -89,6 +92,6 @@ export async function setCollectionEntryAction(collectionId: string, entryId: st
     const db = await getDb();
     if (flag) await addToCollection(db, { id: viewer.id, staff: isStaff(viewer) }, cid, eid);
     else await removeFromCollection(db, viewer.id, cid, eid);
-    fresh(cid);
+    if (refresh) fresh(cid);
   });
 }

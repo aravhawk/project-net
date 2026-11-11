@@ -61,7 +61,7 @@ export default async function IdentitySettingsPage({ searchParams }: { searchPar
         <div className="mt-10">
           <h3 className="mb-1 text-sm font-medium text-ink">Add another</h3>
           <p className="mb-6 text-[14px] leading-relaxed text-ink-2">More verified accounts make your profile easier to trust. One is enough to stay active.</p>
-          <VerificationPanel next="/settings/identity" claims={claims} feedback={feedback} heading="h4" />
+          <VerificationPanel next="/settings/identity" claims={claims} feedback={feedback} heading="h4" devSkip={false} />
         </div>
       </SettingsSection>
     </div>
@@ -76,7 +76,7 @@ function VerificationRow({ v }: { v: Verification }) {
       <Icon aria-hidden className="size-5 shrink-0 text-ink-2" />
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-medium text-ink">{PROVIDER_LABEL[v.provider] === "domain" ? "Domain" : PROVIDER_LABEL[v.provider]}</p>
-        <p className="type-meta truncate">
+        <p className="type-meta break-words">
           {v.handle ?? v.externalId} · Verified {longDate(v.verifiedAt)}
         </p>
       </div>

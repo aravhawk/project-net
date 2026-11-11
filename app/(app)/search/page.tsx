@@ -147,7 +147,7 @@ async function Results({
     return (
       <EmptyState
         icon={<MagnifyingGlassIcon />}
-        title={`Nothing found for "${q}"`}
+        title={`Nothing found for “${q}”`}
         body="Check the spelling, try fewer words, or search for a handle without the @. Search covers members, tags, titles, summaries, and entry text."
         action={
           kind ? (

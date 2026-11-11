@@ -32,5 +32,5 @@ export async function rateLimit(db: DbOrTx, action: keyof typeof LIMITS, userId:
       set: { count: sql`${rateLimits.count} + 1` },
     })
     .returning({ count: rateLimits.count });
-  if (row.count > max) throw new UserError("You've reached the limit for this. Try again later.", "rate_limited");
+  if (row.count > max) throw new UserError("You’ve reached the limit for this. Try again later.", "rate_limited");
 }

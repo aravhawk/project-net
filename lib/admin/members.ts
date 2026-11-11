@@ -64,7 +64,7 @@ export async function listMembers(db: DbOrTx, f: MemberFilters): Promise<{ rows:
       createdAt: users.createdAt,
       extraSlots: users.extraSlots,
       inviter: sql<{ handle: string; legalName: string } | null>`${inviter}`,
-      used: sql<number>`(select count(*) from ${invites} v where v.issuer_id = ${users.id} and (v.status = 'redeemed' or (v.status = 'open' and v.expires_at > now())))`.mapWith(Number),
+      used: sql<number>`(select count(*) from ${invites} v where v.issuer_id = "users"."id" and (v.status = 'redeemed' or (v.status = 'open' and v.expires_at > now())))`.mapWith(Number),
     })
     .from(users)
     .where(where)
@@ -90,9 +90,9 @@ export async function setMemberRole(db: Db, actorId: string, targetId: string, r
   if (!ASSIGNABLE_ROLES.includes(role)) throw new UserError("Choose member or moderator.", "invalid");
   return db.transaction(async (tx) => {
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
-    if (!target) throw new UserError("That member doesn't exist.", "not_found");
-    if (target.id === actor.id) throw new UserError("You can't change your own role.", "forbidden");
-    if (target.role === "founder") throw new UserError("Founders can't be changed from the console.", "forbidden");
+    if (!target) throw new UserError("That member doesn’t exist.", "not_found");
+    if (target.id === actor.id) throw new UserError("You can’t change your own role.", "forbidden");
+    if (target.role === "founder") throw new UserError("Founders can’t be changed from the console.", "forbidden");
     if (target.status === "deleted") throw new UserError("This account was deleted by the member. Nothing can be changed.", "invalid");
     if (target.status !== "active" && role === "moderator") throw new UserError("Only active members can be moderators.", "invalid");
     if (target.role === role) return { changed: false };
@@ -115,8 +115,8 @@ export async function grantSlots(db: Db, actorId: string, targetId: string, delt
   if (reason.length < 3 || reason.length > 300) throw new UserError("Add a short reason (3 to 300 characters).", "invalid");
   return db.transaction(async (tx) => {
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
-    if (!target) throw new UserError("That member doesn't exist.", "not_found");
-    if (target.status === "banned" || target.status === "deleted") throw new UserError("Banned or deleted members can't receive slots.", "invalid");
+    if (!target) throw new UserError("That member doesn’t exist.", "not_found");
+    if (target.status === "banned" || target.status === "deleted") throw new UserError("Banned or deleted members can’t receive slots.", "invalid");
     await tx.insert(slotGrants).values({ userId: target.id, delta, reason, grantedById: actor.id });
     const [updated] = await tx
       .update(users)

@@ -4,7 +4,7 @@ export const modMessage = {
   restored: (noun: "entry" | "comment") => `Moderators reviewed your ${noun} and restored it.`,
   upheld: (noun: "entry" | "comment") => `Moderators reviewed your ${noun} and kept it hidden.`,
   imageApproved: "Your image was approved.",
-  imageRejected: "Your image can't be used.",
+  imageRejected: "Your image can’t be used.",
   warning: (reason: string) => `A moderator sent you a warning: ${reason}`,
   suspended: (reason: string) => `Your account was suspended: ${reason}`,
   unsuspended: "Your account was reinstated.",

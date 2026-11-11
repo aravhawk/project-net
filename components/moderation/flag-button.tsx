@@ -39,7 +39,7 @@ export function FlagButton({ targetType, targetId, variant = "button" }: Target 
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[13px] text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink"
+        className="inline-flex h-10 items-center gap-1 rounded-md px-2.5 text-[13px] text-ink-3 transition-colors hover:bg-paper-2 hover:text-ink sm:h-8 sm:px-2"
       >
         <FlagIcon className="size-3.5" aria-hidden /> Flag
       </button>

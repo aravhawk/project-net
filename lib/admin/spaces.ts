@@ -61,7 +61,7 @@ export async function updateSpace(db: Db, actorId: string, spaceId: string, inpu
   const { name, description, position } = validate(input);
   return db.transaction(async (tx) => {
     const [before] = await tx.select().from(spaces).where(eq(spaces.id, spaceId)).for("update");
-    if (!before) throw new UserError("That space doesn't exist.", "not_found");
+    if (!before) throw new UserError("That space doesn’t exist.", "not_found");
     await tx
       .update(spaces)
       .set({ name, description, ...(position !== undefined ? { position } : {}) })
@@ -78,7 +78,7 @@ export async function setSpaceArchived(db: Db, actorId: string, spaceId: string,
   const actor = await loadActor(db, actorId, "founder");
   await db.transaction(async (tx) => {
     const [before] = await tx.select().from(spaces).where(eq(spaces.id, spaceId)).for("update");
-    if (!before) throw new UserError("That space doesn't exist.", "not_found");
+    if (!before) throw new UserError("That space doesn’t exist.", "not_found");
     if (Boolean(before.archivedAt) === archived) return;
     await tx.update(spaces).set({ archivedAt: archived ? new Date() : null }).where(eq(spaces.id, spaceId));
     await audit(tx, actor.id, archived ? "space.archive" : "space.unarchive", { type: "space", id: spaceId }, { slug: before.slug });

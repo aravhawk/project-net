@@ -43,7 +43,7 @@ export function HandleField({
       try {
         setRemote({ value, result: await checkHandleAction(value) });
       } catch {
-        setRemote({ value, result: { state: "limited", message: "Couldn't check just now. You can still continue and we will check again." } });
+        setRemote({ value, result: { state: "limited", message: "Couldn’t check just now. You can still continue and we will check again." } });
       }
     }, 350);
     return () => window.clearTimeout(timer);
@@ -62,7 +62,7 @@ export function HandleField({
   const statusId = `${id}-status`;
 
   return (
-    <div className="grid gap-1.5">
+    <div className="grid content-start gap-1.5">
       <label htmlFor={id} className="text-sm font-medium text-ink">
         {label}
       </label>
@@ -86,21 +86,24 @@ export function HandleField({
           className="pl-7 font-mono text-[15px]"
         />
       </div>
-      <p id={statusId} aria-live="polite" className="min-h-[1.25rem] text-[13px] leading-snug">
-        {checking ? (
-          <span className="inline-flex items-center gap-1.5 text-ink-3">
-            <CircleNotchIcon aria-hidden className="size-3.5 animate-spin" /> Checking
-          </span>
-        ) : status && status.message ? (
-          <span className={cn("inline-flex items-center gap-1.5", good ? "text-ink-2" : bad ? "text-danger" : "text-ink-3")}>
-            {good ? <CheckIcon aria-hidden weight="bold" className="size-3.5 text-signal" /> : bad ? <WarningCircleIcon aria-hidden className="size-3.5" /> : null}
-            {status.message}
-          </span>
-        ) : null}
-      </p>
-      <p id={`${id}-hint`} className="text-[13px] leading-snug text-ink-3">
-        {hint}
-      </p>
+      {/* The hint and the live status share one cell: the status covers the hint, so nothing shifts while typing. */}
+      <div className="grid text-[13px] leading-snug">
+        <p id={`${id}-hint`} className={cn("col-start-1 row-start-1 text-ink-3", (checking || status?.message) && "invisible")}>
+          {hint}
+        </p>
+        <p id={statusId} aria-live="polite" className="col-start-1 row-start-1">
+          {checking ? (
+            <span className="inline-flex items-center gap-1.5 text-ink-3">
+              <CircleNotchIcon aria-hidden className="size-3.5 animate-spin" /> Checking
+            </span>
+          ) : status && status.message ? (
+            <span className={cn("inline-flex items-center gap-1.5", good ? "text-ink-2" : bad ? "text-danger" : "text-ink-3")}>
+              {good ? <CheckIcon aria-hidden weight="bold" className="size-3.5 shrink-0 text-signal" /> : bad ? <WarningCircleIcon aria-hidden className="size-3.5 shrink-0" /> : null}
+              {status.message}
+            </span>
+          ) : null}
+        </p>
+      </div>
       {error ? (
         <p id={`${id}-error`} role="alert" className="text-[13px] leading-snug text-danger">
           {error}

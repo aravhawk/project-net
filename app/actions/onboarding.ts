@@ -52,7 +52,7 @@ export async function registerAction(_prev: FormState, form: FormData): Promise<
 
   const result = await runForm(async () => {
     const email = await getIdentityEmail(identity);
-    if (!email) throw new UserError("We couldn't confirm the email address on this account. Sign out and sign in again.", "no_email");
+    if (!email) throw new UserError("We couldn’t confirm the email address on this account. Sign out and sign in again.", "no_email");
     const db = await getDb();
     const meta = await getIdentityMetadata(identity);
     const code = typeof meta.inviteCode === "string" ? meta.inviteCode : null;

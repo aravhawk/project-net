@@ -24,7 +24,7 @@ export async function addDomainClaimAction(_prev: FormState, form: FormData): Pr
   }, { invalid_domain: "domain", already_used: "domain", too_many: "domain" });
   if (result?.ok) {
     refresh();
-    return { ok: true, message: "Domain added. Follow the steps below, then check it." };
+    return { ok: true, message: "Domain added. Add the record or file shown above, then check it." };
   }
   return result;
 }

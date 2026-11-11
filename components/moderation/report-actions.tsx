@@ -100,7 +100,7 @@ export function MemberReportActions({
       {dialog === "suspend" ? (
         <ReasonDialog
           title={`Suspend ${name}`}
-          description={`${name} can't sign in until someone reinstates them, and the reports are closed as upheld. They are told why.`}
+          description={`${name} can’t sign in until someone reinstates them, and the reports are closed as upheld. They are told why.`}
           label="Reason shown to the member"
           hint="Also kept in the audit log."
           required
