@@ -14,7 +14,7 @@ export function DiscoverNote() {
           signals, plus two for every comment, divided by its age in hours plus 2, raised to the power 1.4. Newer work
           wins ties, and a busy discussion keeps an entry up for longer.
         </p>
-        <p>No history, follows, or interests are used. Each page shows at most two entries per author. Blocks and moderation still apply.</p>
+        <p>No history, follows, or interests are used. Each page shows at most two entries per author. Blocks and moderation still apply, and members and tags you muted are left out.</p>
         <p className="font-mono text-xs text-ink-3">score = (1 + signals + 2 × comments) / (hours + 2)^1.4</p>
       </div>
     </details>

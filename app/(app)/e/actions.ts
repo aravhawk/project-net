@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { toResult } from "@/lib/errors";
+import { rateLimit } from "@/lib/rate-limit";
 import { acceptAnswer, addCollaborator, deleteEntry, removeCollaborator, updateEntry } from "@/lib/entries/service";
 import { setWatch } from "@/lib/entries/watch";
 import { toFormResult } from "@/lib/entries/action-result";
@@ -16,7 +17,9 @@ export async function updateEntryAction(entryId: string, input: unknown) {
   const viewer = await requireActiveMember();
   const eid = id.parse(entryId);
   return toFormResult(async () => {
-    const res = await updateEntry(await getDb(), viewer, eid, input);
+    const db = await getDb();
+    await rateLimit(db, "edit", viewer.id);
+    const res = await updateEntry(db, viewer, eid, input);
     revalidatePath(`/e/${eid}`);
     revalidatePath("/home");
     return res;

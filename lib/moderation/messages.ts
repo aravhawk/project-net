@@ -9,8 +9,10 @@ export const modMessage = {
   suspended: (reason: string) => `Your account was suspended: ${reason}`,
   unsuspended: "Your account was reinstated.",
   nameApproved: "Your name was approved.",
-  nameRejected: "Your name could not be approved, and your account is suspended. Contact a moderator to appeal.",
-  inviteeRemoved: (name: string) => `${name}, a member you invited, was removed from the network.`,
-  inviteePenalty: (name: string) =>
-    `${name}, a member you invited, was removed for abuse. One invite slot was taken from your account.`,
+  nameRejected: "Your name could not be approved, and your account is suspended. You can appeal from your account page.",
+  unbanned: "Your account was reinstated.",
+  appealApproved: "Your appeal was approved and your account was reinstated.",
+  /** Deliberately neutral: no name, no reason. The inviter learns only that someone they invited was removed. */
+  inviteeRemoved: "A member you invited was removed from the network.",
+  inviteePenalty: "A member you invited was removed from the network. One invite slot was taken from your account.",
 } as const;

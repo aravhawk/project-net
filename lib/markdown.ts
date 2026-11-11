@@ -198,3 +198,64 @@ export async function renderMarkdown(md: string): Promise<RenderedMarkdown> {
   const file = await processor.process(md);
   return { html: String(file), mentions: (file.data.mentions as string[] | undefined) ?? [] };
 }
+
+// ------------------------------------------------------------ bios (markdown-lite)
+const BIO_TAGS = ["p", "br", "strong", "em", "del", "a", "code", "ul", "ol", "li", "blockquote"];
+
+const bioSchema: SanitizeOptions = {
+  ...defaultSchema,
+  tagNames: BIO_TAGS,
+  attributes: { a: ["href"], "*": [] },
+  protocols: { href: ["http", "https", "mailto"] },
+};
+
+/** Bios are short and flat: headings become paragraphs, images and tables are dropped. */
+function rehypeFlattenBio() {
+  return (tree: HNode) => {
+    walk(tree, (node, parent, index) => {
+      if (node.type !== "element" || !node.tagName) return;
+      if (/^h[1-6]$/.test(node.tagName)) {
+        node.tagName = "p";
+        return;
+      }
+      if (node.tagName === "img" && parent?.children) {
+        parent.children.splice(index, 1);
+        return -1;
+      }
+    });
+  };
+}
+
+let bioProcessor: ReturnType<typeof buildBioProcessor> | null = null;
+function buildBioProcessor() {
+  return unified()
+    .use(remarkParse)
+    .use(remarkGfm, { singleTilde: false })
+    .use(remarkRehype)
+    .use(rehypeFlattenBio)
+    .use(rehypeSanitize, bioSchema)
+    .use(rehypeExternalLinks)
+    .use(rehypeMentions)
+    .use(rehypeStringify)
+    .freeze();
+}
+
+const BIO_CACHE_MAX = 300;
+const bioCache = new Map<string, string>();
+
+/**
+ * Render a profile bio: bold, italic, strikethrough, inline code, links (nofollow, new tab), lists, quotes and
+ * @mentions. No headings, images, tables, code blocks, math or raw HTML. Output is sanitized; results are cached in
+ * memory because bios are read far more often than they change.
+ */
+export async function renderBio(md: string | null | undefined): Promise<string> {
+  const source = (md ?? "").trim();
+  if (!source) return "";
+  const hit = bioCache.get(source);
+  if (hit !== undefined) return hit;
+  bioProcessor ??= buildBioProcessor();
+  const html = String(await bioProcessor.process(source.slice(0, 1000)));
+  if (bioCache.size >= BIO_CACHE_MAX) bioCache.delete(bioCache.keys().next().value as string);
+  bioCache.set(source, html);
+  return html;
+}

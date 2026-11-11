@@ -1,14 +1,14 @@
 "use client";
 
 import { useId, useState, useTransition } from "react";
-import { BellRingingIcon, ProhibitIcon, PauseCircleIcon, PlayCircleIcon, SpinnerGapIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, BellRingingIcon, ProhibitIcon, PauseCircleIcon, PlayCircleIcon, SpinnerGapIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { banMemberAction, suspendMemberAction, unsuspendMemberAction, warnMemberAction } from "@/app/actions/moderation";
+import { banMemberAction, liftBanAction, suspendMemberAction, unsuspendMemberAction, warnMemberAction } from "@/app/actions/moderation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/field";
 
-type Action = "warn" | "suspend" | "unsuspend" | "ban";
+type Action = "warn" | "suspend" | "unsuspend" | "ban" | "unban";
 type Result = { ok: true } | { ok: false; error: string };
 
 const dialogTitle = "type-display pr-10 text-[1.375rem] font-medium tracking-normal normal-case";
@@ -25,22 +25,50 @@ export function MemberActions({
   openInvites,
   inviterName,
   canPenalizeInviter,
+  canLiftBan,
 }: {
   memberId: string;
   handle: string;
   name: string;
-  status: "pending_verification" | "active" | "suspended" | "banned";
+  status: "pending_verification" | "active" | "suspended" | "banned" | "deleted";
   openInvites: number;
   inviterName: string | null;
   canPenalizeInviter: boolean;
+  /** Only founders can lift a ban. The server enforces it too. */
+  canLiftBan: boolean;
 }) {
   const [action, setAction] = useState<Action | null>(null);
 
+  if (status === "deleted") {
+    return <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">This account was deleted by the member. Nothing can be changed.</p>;
+  }
+
   if (status === "banned") {
     return (
-      <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">
-        {name} is banned and can&apos;t sign in. Their open invites were revoked. A ban can&apos;t be reversed from the console.
-      </p>
+      <>
+        <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">
+          {name} is banned and can&apos;t sign in. Their open invites were revoked and stay revoked.
+          {canLiftBan ? " Only a founder can lift a ban, and the reason is kept in the audit log." : " Only a founder can lift a ban."}
+        </p>
+        {canLiftBan ? (
+          <div className="mt-4">
+            <Button type="button" variant="outline" size="sm" onClick={() => setAction("unban")}>
+              <ArrowCounterClockwiseIcon aria-hidden /> Lift ban
+            </Button>
+          </div>
+        ) : null}
+        <ActionDialog
+          key={action ?? "closed"}
+          action={action}
+          onClose={() => setAction(null)}
+          memberId={memberId}
+          handle={handle}
+          name={name}
+          openInvites={openInvites}
+          inviterName={inviterName}
+          canPenalizeInviter={false}
+        />
+      </>
     );
   }
 
@@ -110,9 +138,19 @@ const COPY: Record<Action, { title: (n: string) => string; body: (n: string) => 
     hint: "",
     required: false,
   },
+  unban: {
+    title: (n) => `Lift the ban on ${n}`,
+    body: (n) => `${n} can sign in again and is told their account was reinstated. Invites revoked by the ban stay revoked, and a slot taken from their inviter is not given back.`,
+    confirm: "Lift ban",
+    pending: "Lifting",
+    done: "Ban lifted",
+    reasonLabel: "Reason for the audit log",
+    hint: "Required. Not shown to the member.",
+    required: true,
+  },
   ban: {
     title: (n) => `Ban ${n}`,
-    body: (n) => `${n} is removed from the network for good. This can't be undone from the console.`,
+    body: (n) => `${n} is removed from the network and can't sign in. Only a founder can lift a ban later.`,
     confirm: "Ban member",
     pending: "Banning",
     done: "Member banned",
@@ -168,6 +206,7 @@ function ActionDialog({
       if (action === "warn") res = await warnMemberAction(memberId, reason);
       else if (action === "suspend") res = await suspendMemberAction(memberId, reason);
       else if (action === "unsuspend") res = await unsuspendMemberAction(memberId, reason);
+      else if (action === "unban") res = await liftBanAction(memberId, reason);
       else res = await banMemberAction(memberId, reason, penalize && canPenalizeInviter);
       if (!res.ok) {
         setError(res.error);
@@ -214,7 +253,11 @@ function ActionDialog({
                 <li>
                   {openInvites > 0 ? `${openInvites} open ${openInvites === 1 ? "invite is" : "invites are"} revoked.` : "They have no open invites to revoke."}
                 </li>
-                <li>{inviterName ? `${inviterName}, who invited them, is told.` : "They were not invited by anyone, so nobody is told."}</li>
+                <li>
+                  {inviterName
+                    ? `${inviterName}, who invited them, is told that someone they invited was removed. The message names no one and gives no reason.`
+                    : "They were not invited by anyone, so nobody is told."}
+                </li>
               </ul>
               {canPenalizeInviter && inviterName ? (
                 <label className="flex cursor-pointer items-start gap-3 text-[15px] leading-snug text-ink">

@@ -1,14 +1,16 @@
 import "server-only";
-import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { DbOrTx } from "@/lib/db";
 import {
   blocks,
   bookmarks,
+  collectionItems,
   entries,
   follows,
   projectWatches,
   spaceMembers,
+  tagFollows,
   users,
 } from "@/lib/db/schema";
 import { hydrateEntryCards, type EntryCard } from "@/lib/entries/cards";
@@ -26,6 +28,9 @@ import type { EntryKind, ProjectStatus } from "@/components/entry/kind-mark";
  *   base64url(`<asOf ISO>|<score>|<id>`). Pages stay consistent while scrolling.
  * - Search: base64url(`<rank>|<publishedAt>|<id>`).
  * - Saved: base64url(`<bookmarkedAt>|<entryId>`).
+ * - Collection: base64url(`<addedAt>|<entryId>`).
+ *
+ * Mutes (members and tags) hide entries from lists the viewer did not ask for by name. See `mutedOut`.
  */
 
 export const PAGE_SIZE = 20;
@@ -64,15 +69,41 @@ export function visibleEntries(viewer: FeedViewer): SQL {
   return and(
     sql`${entries.deletedAt} is null`,
     viewer.staff ? undefined : or(sql`${entries.hiddenAt} is null`, eq(entries.authorId, viewer.id)),
-    sql`exists (select 1 from ${users} where ${users}.id = ${entries}.author_id and ${users}.status = 'active')`,
+    sql`exists (select 1 from ${users} where ${users}.id = ${entries}.author_id and ${users}.status = 'active' and ${users}.deletion_requested_at is null)`,
     sql`not exists (select 1 from ${blocks} where (${blocks}.user_id = ${viewer.id} and ${blocks}.blocked_id = ${entries}.author_id) or (${blocks}.user_id = ${entries}.author_id and ${blocks}.blocked_id = ${viewer.id}))`,
   ) as SQL;
+}
+
+export type MuteScope = "all" | "tags" | "members" | "none";
+
+/**
+ * Hide what the viewer muted. The viewer's own entries are never muted.
+ * - "all": Following, Discover, spaces, search.
+ * - "tags": a member's profile (the member is the point of the page, their muted tags are not).
+ * - "members": a tag page (the tag is the point of the page).
+ * - "none": saved items, collections.
+ */
+export function mutedOut(viewer: FeedViewer, scope: MuteScope = "all"): SQL | undefined {
+  if (scope === "none") return undefined;
+  const parts: SQL[] = [];
+  if (scope === "all" || scope === "members") {
+    parts.push(
+      sql`not exists (select 1 from mutes m where m.user_id = ${viewer.id} and m.target_type = 'user' and m.target = ${entries}.author_id::text)`,
+    );
+  }
+  if (scope === "all" || scope === "tags") {
+    parts.push(
+      sql`not exists (select 1 from mutes m where m.user_id = ${viewer.id} and m.target_type = 'tag' and m.target = any(${entries.tags}))`,
+    );
+  }
+  return or(eq(entries.authorId, viewer.id), and(...parts)) as SQL;
 }
 
 /** Same rule, expressed for member rows (people search, rails). */
 function visibleMembers(viewer: FeedViewer): SQL {
   return and(
     eq(users.status, "active"),
+    isNull(users.deletionRequestedAt),
     sql`not exists (select 1 from ${blocks} where (${blocks}.user_id = ${viewer.id} and ${blocks}.blocked_id = ${users}.id) or (${blocks}.user_id = ${users}.id and ${blocks}.blocked_id = ${viewer.id}))`,
   ) as SQL;
 }
@@ -100,6 +131,7 @@ async function chronological(
   viewer: FeedViewer,
   where: SQL | undefined,
   opts: PageOpts,
+  mute: MuteScope = "all",
 ): Promise<FeedPage> {
   const limit = clampLimit(opts.limit);
   const cur = decodeCursor(opts.cursor, 2);
@@ -110,6 +142,7 @@ async function chronological(
     .where(
       and(
         visibleEntries(viewer),
+        mutedOut(viewer, mute),
         where,
         validCur
           ? or(
@@ -131,13 +164,14 @@ async function chronological(
   );
 }
 
-/** Entries by followed members, in joined spaces, updates of watched projects, and the viewer's own. */
+/** Entries by followed members, in joined spaces, carrying followed tags, updates of watched projects, and the viewer's own. */
 export function followingFeed(db: DbOrTx, viewer: FeedViewer, opts: PageOpts & FeedFilter = {}) {
   const scope = or(
     eq(entries.authorId, viewer.id),
     sql`${entries.authorId} in (select ${follows.followeeId} from ${follows} where ${follows.followerId} = ${viewer.id})`,
     sql`${entries.spaceId} in (select ${spaceMembers.spaceId} from ${spaceMembers} where ${spaceMembers.userId} = ${viewer.id})`,
     sql`(${entries.kind} = 'update' and ${entries.parentId} in (select ${projectWatches.entryId} from ${projectWatches} where ${projectWatches.userId} = ${viewer.id}))`,
+    sql`exists (select 1 from ${tagFollows} where ${tagFollows.userId} = ${viewer.id} and ${tagFollows.tag} = any(${entries.tags}))`,
   );
   return chronological(db, viewer, and(scope, filterWhere(opts)), opts);
 }
@@ -147,7 +181,7 @@ export function spaceFeed(db: DbOrTx, viewer: FeedViewer, spaceId: string, opts:
 }
 
 export function profileFeed(db: DbOrTx, viewer: FeedViewer, authorId: string, opts: PageOpts & FeedFilter = {}) {
-  return chronological(db, viewer, and(eq(entries.authorId, authorId), filterWhere(opts)), opts);
+  return chronological(db, viewer, and(eq(entries.authorId, authorId), filterWhere(opts)), opts, "tags");
 }
 
 export function normalizeTag(tag: string) {
@@ -157,7 +191,7 @@ export function normalizeTag(tag: string) {
 export function tagFeed(db: DbOrTx, viewer: FeedViewer, tag: string, opts: PageOpts & FeedFilter = {}) {
   const t = normalizeTag(tag);
   if (!t) return Promise.resolve<FeedPage>({ cards: [], nextCursor: null });
-  return chronological(db, viewer, and(sql`${entries.tags} @> ARRAY[${t}]::text[]`, filterWhere(opts)), opts);
+  return chronological(db, viewer, and(sql`${entries.tags} @> ARRAY[${t}]::text[]`, filterWhere(opts)), opts, "members");
 }
 
 /** How many visible entries carry a tag (for the tag page header). */
@@ -180,6 +214,31 @@ export async function activeTags(db: DbOrTx, limit = 12) {
     group by t.tag
     order by n desc, t.tag asc
     limit ${limit}
+  `);
+  return rows.rows.map((r) => ({ tag: r.tag, count: Number(r.n) }));
+}
+
+export type TagResult = { tag: string; count: number };
+
+function escapeLikeTag(s: string) {
+  return s.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+/**
+ * Tags matching what the viewer typed (prefix matches first, then contains), with how many visible entries carry
+ * each. Used for search results and as-you-type suggestions.
+ */
+export async function searchTags(db: DbOrTx, viewer: FeedViewer, query: string, limit = 8): Promise<TagResult[]> {
+  const q = query.trim().replace(/^#+/, "").toLowerCase().replace(/[\s_]+/g, "-").slice(0, 32);
+  if (!q || !/^[a-z0-9-]+$/.test(q)) return [];
+  const contains = `%${escapeLikeTag(q)}%`;
+  const rows = await db.execute<{ tag: string; n: number }>(sql`
+    select t.tag, count(*)::int as n
+    from ${entries} cross join lateral unnest(${entries.tags}) as t(tag)
+    where ${visibleEntries(viewer)} and t.tag like ${contains}
+    group by t.tag
+    order by (t.tag = ${q}) desc, (t.tag like ${`${escapeLikeTag(q)}%`}) desc, n desc, t.tag asc
+    limit ${Math.min(Math.max(limit, 1), 20)}
   `);
   return rows.rows.map((r) => ({ tag: r.tag, count: Number(r.n) }));
 }
@@ -210,6 +269,7 @@ export async function discoverFeed(
     .where(
       and(
         visibleEntries(viewer),
+        mutedOut(viewer),
         filterWhere(opts),
         sql`${entries.publishedAt} > ${asOfIso}::timestamptz - make_interval(days => ${DISCOVER_WINDOW_DAYS})`,
         sql`${entries.publishedAt} <= ${asOfIso}::timestamptz`,
@@ -275,6 +335,7 @@ export async function searchEntries(
     .where(
       and(
         visibleEntries(viewer),
+        mutedOut(viewer),
         filterWhere(opts),
         sql`${entries.search} @@ ${tsq}`,
         validCur
@@ -378,19 +439,62 @@ export async function savedFeed(db: DbOrTx, viewer: FeedViewer, opts: PageOpts &
   );
 }
 
+/**
+ * Entries in one collection, newest added first. Access to the collection itself is checked by the caller
+ * (see getViewableCollection); entries still go through the visibility rule, and mutes do not apply.
+ */
+export async function collectionFeed(
+  db: DbOrTx,
+  viewer: FeedViewer,
+  collectionId: string,
+  opts: PageOpts & FeedFilter = {},
+): Promise<FeedPage> {
+  const limit = clampLimit(opts.limit);
+  const cur = decodeCursor(opts.cursor, 2);
+  const validCur = cur && TS.test(cur[0]) && UUID.test(cur[1]) ? { at: cur[0], id: cur[1] } : null;
+  const rows = await db
+    .select({ id: entries.id, at: tsText(collectionItems.addedAt) })
+    .from(collectionItems)
+    .innerJoin(entries, eq(entries.id, collectionItems.entryId))
+    .where(
+      and(
+        eq(collectionItems.collectionId, collectionId),
+        visibleEntries(viewer),
+        filterWhere(opts),
+        validCur
+          ? or(
+              sql`${collectionItems.addedAt} < ${validCur.at}::timestamptz`,
+              and(sql`${collectionItems.addedAt} = ${validCur.at}::timestamptz`, sql`${entries.id} > ${validCur.id}::uuid`),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(desc(collectionItems.addedAt), asc(entries.id))
+    .limit(limit + 1);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return finish(
+    db,
+    viewer,
+    page.map((r) => r.id),
+    rows.length > limit && last ? encodeCursor(last.at, last.id) : null,
+  );
+}
+
 // --------------------------------------------------------------------------- rails and empty states
 
-export type FollowStats = { following: number; spaces: number; watches: number };
+export type FollowStats = { following: number; spaces: number; watches: number; tags: number };
 
 /** What feeds the viewer's Following tab. Zero across the board means a first-run empty state. */
 export async function getFollowStats(db: DbOrTx, viewerId: string): Promise<FollowStats> {
   const count = sql<number>`count(*)`.mapWith(Number);
-  const [f, s, w] = await Promise.all([
+  const [f, s, w, t] = await Promise.all([
     db.select({ n: count }).from(follows).where(eq(follows.followerId, viewerId)),
     db.select({ n: count }).from(spaceMembers).where(eq(spaceMembers.userId, viewerId)),
     db.select({ n: count }).from(projectWatches).where(eq(projectWatches.userId, viewerId)),
+    db.select({ n: count }).from(tagFollows).where(eq(tagFollows.userId, viewerId)),
   ]);
-  return { following: f[0]?.n ?? 0, spaces: s[0]?.n ?? 0, watches: w[0]?.n ?? 0 };
+  return { following: f[0]?.n ?? 0, spaces: s[0]?.n ?? 0, watches: w[0]?.n ?? 0, tags: t[0]?.n ?? 0 };
 }
 
 /** The last members to activate (excluding the viewer and blocked members). */
@@ -398,7 +502,14 @@ export async function recentMembers(db: DbOrTx, viewer: FeedViewer, limit = 5): 
   const rows = await db
     .select({ id: users.id })
     .from(users)
-    .where(and(visibleMembers(viewer), sql`${users.activatedAt} is not null`, sql`${users.id} <> ${viewer.id}`))
+    .where(
+      and(
+        visibleMembers(viewer),
+        sql`${users.activatedAt} is not null`,
+        sql`${users.id} <> ${viewer.id}`,
+        sql`not exists (select 1 from mutes m where m.user_id = ${viewer.id} and m.target_type = 'user' and m.target = ${users}.id::text)`,
+      ),
+    )
     .orderBy(desc(users.activatedAt), asc(users.id))
     .limit(limit);
   const refs = await loadMemberRefs(

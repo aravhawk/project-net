@@ -15,6 +15,7 @@ const STATUS: Record<string, number> = {
   too_large: 413,
   rate_limited: 429,
   forbidden: 403,
+  scan_unavailable: 503,
 };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });

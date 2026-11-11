@@ -3,15 +3,19 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { requireActiveMember, requireStaff } from "@/lib/auth/viewer";
+import { getViewer, requireActiveMember, requireStaff } from "@/lib/auth/viewer";
 import { toResult } from "@/lib/errors";
 import { FLAG_REASONS, flagContent, resolveFlags, setContentHidden } from "@/lib/moderation/flags";
-import { banMember, reviewName, suspendMember, unsuspendMember, warnMember } from "@/lib/moderation/members";
+import { banMember, liftBan, reviewName, suspendMember, unsuspendMember, warnMember } from "@/lib/moderation/members";
+import { resolveAppeal, submitAppeal } from "@/lib/moderation/appeals";
+import { reportMember, resolveUserReports } from "@/lib/moderation/reports";
+import { UserError } from "@/lib/errors";
 import { reviewUpload } from "@/lib/moderation/uploads";
 
 const id = z.uuid();
 const target = z.enum(["entry", "comment"]);
 const reasonText = z.string().max(600);
+const reasonTextLong = z.string().max(2000);
 
 function refreshMod() {
   revalidatePath("/mod", "layout");
@@ -95,6 +99,77 @@ export async function banMemberAction(memberId: string, reason: string, penalize
   const viewer = await requireStaff();
   const res = await toResult(async () =>
     banMember(await getDb(), viewer.id, id.parse(memberId), { reason: reasonText.parse(reason), penalizeInviter: z.boolean().parse(penalizeInviter) }),
+  );
+  if (res.ok) {
+    refreshMod();
+    revalidatePath("/admin", "layout");
+  }
+  return res;
+}
+
+/** Founders only (the service re-checks). Reason is mandatory and the member is told. */
+export async function liftBanAction(memberId: string, reason: string) {
+  const viewer = await requireStaff();
+  const res = await toResult(async () => liftBan(await getDb(), viewer.id, id.parse(memberId), reasonText.parse(reason)));
+  if (res.ok) {
+    refreshMod();
+    revalidatePath("/admin", "layout");
+  }
+  return res;
+}
+
+/** Any active member can report another member. Nothing happens to the member automatically. */
+export async function reportMemberAction(input: { targetId: string; reason: string; detail?: string }) {
+  const viewer = await requireActiveMember();
+  const parsed = z
+    .object({ targetId: id, reason: z.enum(FLAG_REASONS), detail: z.string().max(1000).optional() })
+    .safeParse(input);
+  if (!parsed.success) return { ok: false as const, error: "Choose a reason.", code: "invalid" };
+  const res = await toResult(async () => reportMember(await getDb(), viewer.id, parsed.data));
+  if (res.ok) refreshMod();
+  return res;
+}
+
+const reportResolution = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("dismiss") }),
+  z.object({ kind: z.literal("resolve") }),
+  z.object({ kind: z.literal("warn"), reason: reasonText }),
+  z.object({ kind: z.literal("suspend"), reason: reasonText }),
+]);
+
+export async function resolveMemberReportsAction(memberId: string, resolution: z.input<typeof reportResolution>) {
+  const viewer = await requireStaff();
+  const res = await toResult(async () =>
+    resolveUserReports(await getDb(), viewer.id, id.parse(memberId), reportResolution.parse(resolution)),
+  );
+  if (res.ok) {
+    refreshMod();
+    revalidatePath("/admin", "layout");
+  }
+  return res;
+}
+
+/**
+ * A suspended or banned member appeals. They can't pass requireActiveMember, so this checks the signed-in row
+ * directly; the service only accepts a suspended or banned account.
+ */
+export async function submitAppealAction(body: string) {
+  const viewer = await getViewer();
+  const res = await toResult(async () => {
+    if (!viewer) throw new UserError("Sign in to send an appeal.", "unauthorized");
+    return submitAppeal(await getDb(), viewer.id, z.string().max(5000).parse(body));
+  });
+  if (res.ok) {
+    revalidatePath("/suspended");
+    refreshMod();
+  }
+  return res;
+}
+
+export async function resolveAppealAction(appealId: string, outcome: "approved" | "rejected", response: string) {
+  const viewer = await requireStaff();
+  const res = await toResult(async () =>
+    resolveAppeal(await getDb(), viewer.id, id.parse(appealId), z.enum(["approved", "rejected"]).parse(outcome), reasonTextLong.parse(response)),
   );
   if (res.ok) {
     refreshMod();

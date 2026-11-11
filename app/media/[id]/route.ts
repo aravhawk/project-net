@@ -14,20 +14,27 @@ const idSchema = z.uuid();
 const baseHeaders = {
   "X-Content-Type-Options": "nosniff",
   "Content-Disposition": "inline",
+  // An image response has no business running anything, even if a browser were tricked into rendering it as a page.
+  "Content-Security-Policy": "default-src 'none'; sandbox",
   "Cross-Origin-Resource-Policy": "same-origin",
   "X-Robots-Tag": "noindex, nofollow",
   Vary: "Cookie",
 } as const;
 
-const notFound = () => new Response("Not found", { status: 404, headers: { ...baseHeaders, "Cache-Control": "no-store" } });
+const plain = (body: string, status: number, extra: Record<string, string> = {}) =>
+  new Response(body, { status, headers: { ...baseHeaders, "Cache-Control": "no-store", ...extra } });
+const notFound = () => plain("Not found", 404);
 
 /**
- * Every upload byte is served from here. Blob/storage URLs are never exposed. Visibility:
- * approved: any active member; pending/held: owner and staff only; rejected or missing: 404 (no existence leak).
+ * Every upload byte is served from here. Blob/storage URLs are never exposed and the store itself is private.
+ * Visibility: approved: any active member; pending/held: owner and staff only; rejected or missing: 404 (no existence leak).
+ * The status check happens on every request, before storage is touched. Approved bytes never change, so they carry an
+ * ETag and a long private cache lifetime; a revalidation answers 304 after the same checks, without reading storage.
+ * Bodies are streamed straight from storage, never buffered here.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const viewer = await getActiveApiViewer();
-  if (!viewer) return new Response("Sign in required", { status: 401, headers: { ...baseHeaders, "Cache-Control": "no-store" } });
+  if (!viewer) return plain("Sign in required", 401);
 
   const parsed = idSchema.safeParse((await ctx.params).id);
   if (!parsed.success) return notFound();
@@ -41,12 +48,22 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!upload || !canViewUpload(viewer, upload)) return notFound();
 
   const thumb = req.nextUrl.searchParams.get("v") === "thumb";
-  const object = await getStorage()
-    .get(thumb ? thumbKey(upload.id) : fullKey(upload.id))
-    .catch((err) => {
-      console.error("media read failed", err);
-      return null;
-    });
+  const approved = upload.status === "approved";
+  const etag = `"${upload.id}-${thumb ? "thumb" : "full"}"`;
+  const cache = approved ? "private, max-age=31536000, immutable" : "private, no-store";
+
+  if (approved && req.headers.get("if-none-match")?.split(",").some((t) => t.trim().replace(/^W\//, "") === etag)) {
+    return new Response(null, { status: 304, headers: { ...baseHeaders, "Cache-Control": cache, ETag: etag } });
+  }
+
+  let object;
+  try {
+    object = await getStorage().get(thumb ? thumbKey(upload.id) : fullKey(upload.id));
+  } catch (err) {
+    console.error("media read failed", err);
+    // Storage hiccup, not a missing image: say so, and never let a browser or CDN remember it.
+    return plain("Temporarily unavailable", 503, { "Retry-After": "5" });
+  }
   if (!object) return notFound();
 
   const body = (Buffer.isBuffer(object.body) ? new Uint8Array(object.body) : object.body) as BodyInit;
@@ -55,8 +72,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       ...baseHeaders,
       // We only ever write WebP; never echo whatever content type the store reports.
       "Content-Type": "image/webp",
-      "Cache-Control":
-        upload.status === "approved" ? "private, max-age=31536000, immutable" : "private, no-store",
+      "Cache-Control": cache,
+      ...(approved ? { ETag: etag } : {}),
+      ...(object.size ? { "Content-Length": String(object.size) } : {}),
     },
   });
 }

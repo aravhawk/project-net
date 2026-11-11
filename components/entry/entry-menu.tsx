@@ -76,7 +76,10 @@ export function EntryMenu({
         <DialogContent className="rounded-md">
           <DialogHeader>
             <DialogTitle className="type-display text-xl font-medium tracking-normal normal-case">Delete this {noun}?</DialogTitle>
-            <DialogDescription>It disappears for everyone. Comments on it go with it. This cannot be undone.</DialogDescription>
+            <DialogDescription>
+              It disappears for everyone, and its comments go with it.
+              {noun === "project" ? " Updates posted to it stay on the network but lose their project." : ""} This cannot be undone.
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(false)} disabled={pending}>

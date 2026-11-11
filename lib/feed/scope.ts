@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Db, DbOrTx } from "@/lib/db";
 import { spaces, users, type User } from "@/lib/db/schema";
 import { isStaff } from "@/lib/auth/viewer";
+import { getViewableCollection } from "@/lib/collections/service";
 import {
   discoverFeed,
   followingFeed,
@@ -12,6 +13,7 @@ import {
   searchEntries,
   spaceFeed,
   tagFeed,
+  collectionFeed,
   type FeedPage,
   type FeedViewer,
 } from "./queries";
@@ -31,6 +33,7 @@ export const feedScopeSchema = z.discriminatedUnion("feed", [
   z.object({ feed: z.literal("tag"), tag: z.string().min(1).max(60), kind, status }),
   z.object({ feed: z.literal("search"), q: z.string().min(1).max(200), kind, status }),
   z.object({ feed: z.literal("saved"), kind, status }),
+  z.object({ feed: z.literal("collection"), id: z.uuid(), kind, status }),
 ]);
 export type FeedScope = z.infer<typeof feedScopeSchema>;
 
@@ -67,5 +70,9 @@ export async function loadFeedPage(
       return searchEntries(db, viewer, scope.q, f);
     case "saved":
       return savedFeed(db, viewer, f);
+    case "collection": {
+      const c = await getViewableCollection(db, viewer, scope.id);
+      return c ? collectionFeed(db, viewer, c.id, f) : EMPTY;
+    }
   }
 }

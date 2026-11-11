@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { FlagButton } from "@/components/moderation/flag-button";
 import { cn } from "@/lib/utils";
 import { longDate, shortTime } from "@/lib/format";
-import { LIMITS, MAX_COMMENT_DEPTH } from "@/lib/entries/validation";
+import { COMMENT_EDIT_WINDOW_MS, LIMITS, MAX_COMMENT_DEPTH } from "@/lib/entries/validation";
 import type { CommentNode } from "@/lib/entries/detail";
 import {
   acceptAnswerAction,
@@ -31,6 +31,7 @@ function CommentForm({
   initial = "",
   submitLabel,
   autoFocus = false,
+  note,
   onSubmit,
   onCancel,
 }: {
@@ -39,6 +40,8 @@ function CommentForm({
   initial?: string;
   submitLabel: string;
   autoFocus?: boolean;
+  /** Extra line under the box, such as how long a comment stays editable. */
+  note?: string;
   onSubmit: Submit;
   onCancel?: () => void;
 }) {
@@ -102,6 +105,7 @@ function CommentForm({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p id={`${id}-hint`} className="text-[13px] text-ink-3">
           Markdown works. Mention people with <span className="font-mono">@handle</span>.
+          {note ? <span className="block sm:inline"> {note}</span> : null}
           {body.length > LIMITS.comment * 0.8 ? (
             <span className={cn("ml-2 font-mono text-xs tabular-nums", over && "text-danger")}>
               {body.length.toLocaleString("en")} / {LIMITS.comment.toLocaleString("en")}
@@ -127,6 +131,14 @@ function CommentForm({
       ) : null}
     </form>
   );
+}
+
+/** "You can edit this for about 9 more minutes." Comments stay editable for 15 minutes after posting. */
+function editWindowNote(createdAt: string) {
+  const left = new Date(createdAt).getTime() + COMMENT_EDIT_WINDOW_MS - Date.now();
+  if (left <= 0) return "The 15 minute edit window has closed.";
+  const minutes = Math.max(1, Math.ceil(left / 60_000));
+  return `You can edit this for about ${minutes} more ${minutes === 1 ? "minute" : "minutes"}.`;
 }
 
 type Ctx = {
@@ -167,7 +179,16 @@ function CommentItem({ node, ctx }: { node: CommentNode; ctx: Ctx }) {
     );
   } else if (mode === "edit" && node.bodyMd !== null) {
     content = (
-      <CommentForm id={`edit-${node.id}`} label="Edit comment" initial={node.bodyMd} submitLabel="Save" autoFocus onSubmit={submitEdit} onCancel={() => setMode("view")} />
+      <CommentForm
+        id={`edit-${node.id}`}
+        label="Edit comment"
+        initial={node.bodyMd}
+        submitLabel="Save"
+        autoFocus
+        note={editWindowNote(node.createdAt)}
+        onSubmit={submitEdit}
+        onCancel={() => setMode("view")}
+      />
     );
   } else {
     const body = <Prose html={node.bodyHtml} className="text-[15px] leading-relaxed" />;
@@ -214,7 +235,7 @@ function CommentItem({ node, ctx }: { node: CommentNode; ctx: Ctx }) {
               </button>
             ) : null}
             {node.canEdit && node.state === "ok" ? (
-              <button type="button" className={linkBtn} onClick={() => setMode("edit")}>
+              <button type="button" className={linkBtn} title="Comments can be edited for 15 minutes after posting" onClick={() => setMode("edit")}>
                 Edit
               </button>
             ) : null}

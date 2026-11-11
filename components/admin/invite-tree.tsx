@@ -14,7 +14,7 @@ export type InviteTreeNode = {
   legalName: string;
   memberNo: number;
   role: "member" | "moderator" | "founder";
-  status: "pending_verification" | "active" | "suspended" | "banned";
+  status: "pending_verification" | "active" | "suspended" | "banned" | "deleted";
   joinedAt: Date | string;
   descendants: number;
   children: InviteTreeNode[];
@@ -163,13 +163,13 @@ export function InviteTree({ roots }: { roots: InviteTreeNode[] }) {
               </span>
               <span className="flex min-w-0 flex-1 basis-48 flex-wrap items-baseline gap-x-2">
                 <span className="truncate text-[15px] font-medium text-ink">{node.legalName}</span>
-                <span className="truncate text-[13px] text-ink-3">@{node.handle}</span>
+                {node.status === "deleted" ? null : <span className="truncate text-[13px] text-ink-3">@{node.handle}</span>}
               </span>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-8 text-[13px] text-ink-2 sm:pl-0">
                 {node.role !== "member" ? <span>{node.role === "founder" ? "Founder" : "Moderator"}</span> : null}
                 {node.status !== "active" ? (
                   <span className={cn(node.status === "banned" && "text-danger")}>
-                    {node.status === "pending_verification" ? "Pending" : node.status === "banned" ? "Banned" : "Suspended"}
+                    {node.status === "pending_verification" ? "Pending" : node.status === "banned" ? "Banned" : node.status === "deleted" ? "Deleted" : "Suspended"}
                   </span>
                 ) : null}
                 {hasKids ? <span className="type-meta">{node.descendants} below</span> : null}

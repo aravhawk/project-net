@@ -100,7 +100,7 @@ export function HeldImage({ id, alt, purpose }: { id: string; alt: string; purpo
         type="button"
         onClick={() => setRevealed((r) => !r)}
         aria-pressed={revealed}
-        aria-label={revealed ? "Hide image" : "Reveal image"}
+        aria-label="Show image"
         className={cn(
           "group relative grid place-items-center overflow-hidden rounded-md bg-paper-3 outline-1 -outline-offset-1 outline-ink/10",
           "focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-offset-2 focus-visible:ring-offset-paper",

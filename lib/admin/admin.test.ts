@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/mod-fixtures";
 import { auditLog, slotGrants, spaces, users } from "@/lib/db/schema";
+import { makeEntry, makeComment } from "@/test/mod-fixtures";
 import type { Db } from "@/lib/db/core";
 import type { User } from "@/lib/db/schema";
 import { grantSlots, listMembers, setMemberRole } from "./members";
@@ -92,5 +93,37 @@ describe("admin services", () => {
     expect((await listAuditLog(db, { action: "space.*" })).rows.map((r) => r.action)).toEqual(["space.create"]);
     expect((await listAuditLog(db, { action: "slots.grant" })).rows[0].actor?.handle).toBe(founder.handle);
     expect((await listAuditLog(db, { page: 99 })).page).toBe(1);
+  });
+
+  it("resolves audit targets to names and links instead of short ids", async () => {
+    const entry = await makeEntry(db, member.id, { title: "Hydroponics rig" });
+    const comment = await makeComment(db, entry.id, member.id);
+    const space = await createSpace(db, founder.id, { name: "Systems" });
+    await db.insert(auditLog).values([
+      { actorId: mod.id, action: "entry.hide", targetType: "entry", targetId: entry.id },
+      { actorId: mod.id, action: "comment.hide", targetType: "comment", targetId: comment.id },
+      { actorId: mod.id, action: "user.warn", targetType: "user", targetId: member.id },
+      { actorId: mod.id, action: "upload.reject", targetType: "upload", targetId: crypto.randomUUID() },
+      { actorId: mod.id, action: "odd.thing", targetType: "mystery", targetId: "not-a-uuid" },
+    ]);
+    const { rows } = await listAuditLog(db, {});
+    const by = (a: string) => rows.find((r) => r.action === a)!.target!;
+    expect(by("entry.hide")).toMatchObject({ label: "Hydroponics rig", href: `/e/${entry.id}` });
+    expect(by("comment.hide")).toMatchObject({ label: "Comment", href: `/e/${entry.id}` });
+    expect(by("user.warn")).toMatchObject({ label: member.legalName, href: `/mod/members/${member.handle}` });
+    expect(by("space.create")).toMatchObject({ label: "Systems", href: "/admin/spaces" });
+    expect(by("upload.reject")).toMatchObject({ label: "Image", href: null });
+    expect(by("odd.thing")).toMatchObject({ label: "mystery not-a-uu", href: null });
+    expect(space.id).toBeTruthy();
+  });
+
+  it("shows deleted accounts as former members and blocks changes to them", async () => {
+    const gone = await makeUser(db, { status: "deleted", invitedById: founder.id });
+    const { rows } = await listMembers(db, { status: "deleted" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: gone.id, legalName: "Former member", email: "", status: "deleted" });
+    expect((await getInviteTree(db)).roots.find((r) => r.id === founder.id)!.children.find((c) => c.id === gone.id)?.legalName).toBe("Former member");
+    await expect(setMemberRole(db, founder.id, gone.id, "moderator")).rejects.toMatchObject({ code: "invalid" });
+    await expect(grantSlots(db, founder.id, gone.id, 1, "welcome back")).rejects.toMatchObject({ code: "invalid" });
   });
 });

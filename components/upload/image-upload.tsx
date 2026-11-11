@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ClockIcon, ImageIcon, SpinnerGapIcon, UploadSimpleIcon, WarningIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { mediaUrl } from "@/lib/media";
 import { cn } from "@/lib/utils";
 
 type Purpose = "avatar" | "cover" | "inline";
@@ -22,14 +23,19 @@ const REJECTED_COPY = "This image can't be used.";
 type Phase =
   | { kind: "idle" }
   | { kind: "uploading"; preview: string }
-  | { kind: "result"; id: string; outcome: "held" | "pending" }
   | { kind: "rejected" }
   | { kind: "error"; message: string };
+
+/** How often, and how many times, a still-pending upload is checked again while the picker stays mounted. */
+const POLL_MS = 6000;
+const POLL_MAX = 20;
 
 /**
  * Image picker for avatars, covers and inline images. Drop, paste, click or press Enter on the target.
  * The server decides the outcome: approved and pending/held images come back with a url (visible to the owner),
- * rejected images do not and are never passed to onChange. Contract: docs/BUILD.md.
+ * rejected images do not and are never passed to onChange. Whenever a value is present (including after a remount or
+ * a reload) the real status is fetched from GET /api/uploads/<id>, so a held or pending image keeps its note.
+ * Contract: docs/BUILD.md.
  */
 export function ImageUpload({
   purpose,
@@ -51,10 +57,70 @@ export function ImageUpload({
   const dragDepth = useRef(0);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [dragging, setDragging] = useState(false);
+  /** The server's latest word on the current value. Terminal once approved. */
+  const [remote, setRemote] = useState<{ id: string; status: Outcome } | null>(null);
+  const [rechecking, setRechecking] = useState(false);
+  const remoteRef = useRef(remote);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    remoteRef.current = remote;
+    onChangeRef.current = onChange;
+  });
 
   const inline = purpose === "inline";
   const uploading = phase.kind === "uploading";
-  const heldNote = phase.kind === "result" && value?.id === phase.id ? phase.outcome : null;
+  const valueId = value?.id ?? null;
+  const status = remote && remote.id === valueId ? remote.status : null;
+  const heldNote = status === "held" || status === "pending" ? status : null;
+
+  // Persist the true state across remounts: ask the server what became of this upload, and keep asking while it is pending.
+  useEffect(() => {
+    if (!valueId) return;
+    if (remoteRef.current?.id === valueId && remoteRef.current.status === "approved") return;
+    let cancelled = false;
+    let timer: number | undefined;
+    let tries = 0;
+    const check = async () => {
+      try {
+        const res = await fetch(`/api/uploads/${valueId}`, { cache: "no-store" });
+        if (cancelled || !res.ok) return; // not ours or unavailable: say nothing rather than guess
+        const data = (await res.json().catch(() => null)) as { status?: Outcome } | null;
+        if (cancelled || !data?.status) return;
+        setRemote({ id: valueId, status: data.status });
+        if (data.status === "rejected") {
+          setPhase({ kind: "rejected" });
+          onChangeRef.current(null);
+        } else if (data.status === "pending" && tries++ < POLL_MAX) {
+          timer = window.setTimeout(check, POLL_MS);
+        }
+      } catch {
+        /* offline: the note will update on the next mount */
+      }
+    };
+    void check();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [valueId]);
+
+  async function recheck() {
+    if (!valueId || rechecking) return;
+    setRechecking(true);
+    try {
+      const res = await fetch(`/api/uploads/${valueId}`, { method: "POST" });
+      const data = (await res.json().catch(() => null)) as { status?: Outcome } | null;
+      if (res.ok && data?.status) {
+        setRemote({ id: valueId, status: data.status });
+        if (data.status === "rejected") {
+          setPhase({ kind: "rejected" });
+          onChange(null);
+        }
+      }
+    } finally {
+      setRechecking(false);
+    }
+  }
 
   const releasePreview = useCallback(() => {
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
@@ -105,8 +171,10 @@ export function ImageUpload({
         onChange({ id: data.id, url: data.url ?? null });
         if (data.status === "approved") {
           setPhase({ kind: "idle" });
+          setRemote({ id: data.id, status: "approved" });
         } else {
-          setPhase({ kind: "result", id: data.id, outcome: data.status });
+          setPhase({ kind: "idle" });
+          setRemote({ id: data.id, status: data.status });
           // Inline pickers reset after each insert, so the note would vanish with them. Say it once, here.
           if (inline) toast.message("Image added", { description: data.status === "held" ? HELD_COPY : PENDING_COPY });
         }
@@ -153,7 +221,7 @@ export function ImageUpload({
 
   const live = (
     <p aria-live="polite" className="sr-only">
-      {uploading ? "Uploading image" : phase.kind === "error" ? phase.message : phase.kind === "rejected" ? REJECTED_COPY : heldNote === "held" ? HELD_COPY : ""}
+      {uploading ? "Uploading image" : phase.kind === "error" ? phase.message : phase.kind === "rejected" ? REJECTED_COPY : heldNote === "held" ? HELD_COPY : heldNote === "pending" ? PENDING_COPY : ""}
     </p>
   );
 
@@ -204,7 +272,22 @@ export function ImageUpload({
     heldNote === "held" || heldNote === "pending" ? (
       <p className="flex items-start gap-1.5 text-[13px] leading-snug text-ink-2">
         <ClockIcon className="mt-px size-3.5 shrink-0 text-ink-3" aria-hidden />
-        <span>{heldNote === "held" ? HELD_COPY : PENDING_COPY}</span>
+        <span>
+          {heldNote === "held" ? HELD_COPY : PENDING_COPY}
+          {heldNote === "pending" ? (
+            <>
+              {" "}
+              <button
+                type="button"
+                onClick={recheck}
+                disabled={rechecking}
+                className="text-signal underline underline-offset-2 hover:no-underline disabled:opacity-60"
+              >
+                {rechecking ? "Checking" : "Check again"}
+              </button>
+            </>
+          ) : null}
+        </span>
       </p>
     ) : null;
 
@@ -236,7 +319,8 @@ export function ImageUpload({
   }
 
   // ---------------------------------------------------------------- avatar stamp / cover frame
-  const shown = uploading ? phase.preview : phase.kind === "rejected" ? null : (value?.url ?? null);
+  // A held or pending image has no public url, but its owner can always see it: fall back to the thumbnail.
+  const shown = uploading ? phase.preview : phase.kind === "rejected" ? null : (value?.url ?? (heldNote ? mediaUrl(valueId, "thumb") : null));
   const hasImage = Boolean(shown);
   const frame =
     purpose === "avatar" ? "size-28 sm:size-32" : "aspect-video w-full max-w-[28rem]";

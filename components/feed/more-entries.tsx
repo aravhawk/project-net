@@ -17,11 +17,13 @@ export function MoreEntries({
   cursor,
   variant = "row",
   showSpace = true,
+  collectionId,
 }: {
   scope: FeedScope;
   cursor: string;
   variant?: "row" | "project";
   showSpace?: boolean;
+  collectionId?: string;
 }) {
   const [cards, setCards] = useState<EntryCard[]>([]);
   const [next, setNext] = useState<string | null>(cursor);
@@ -51,7 +53,7 @@ export function MoreEntries({
     <>
       {cards.length > 0 ? (
         <div className="divide-y divide-rule border-b border-rule">
-          {cards.map((c) => (variant === "project" ? <ProjectRow key={c.id} card={c} /> : <EntryRow key={c.id} card={c} showSpace={showSpace} />))}
+          {cards.map((c) => (variant === "project" ? <ProjectRow key={c.id} card={c} /> : <EntryRow key={c.id} card={c} showSpace={showSpace} collectionId={collectionId} />))}
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-3 px-4 py-6 sm:px-6">

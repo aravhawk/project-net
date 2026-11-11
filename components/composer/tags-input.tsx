@@ -5,7 +5,7 @@ import { XIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { LIMITS, normalizeTag } from "@/lib/entries/validation";
 
-/** Chips with keyboard support: Enter or comma adds, Backspace on an empty field removes the last, arrows move focus. */
+/** Chips with keyboard support: Enter or comma adds, Backspace on an empty field removes the last, each chip has its own Remove button in the tab order. Changes are announced to screen readers. */
 export function TagsInput({
   id,
   value,
@@ -21,6 +21,7 @@ export function TagsInput({
 }) {
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
+  const [live, setLive] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const full = value.length >= LIMITS.tags;
 
@@ -50,6 +51,8 @@ export function TagsInput({
     setNote(null);
     setText("");
     onChange(next);
+    const added = next.filter((t) => !value.includes(t));
+    if (added.length) setLive(`Added tag ${added.join(", ")}. ${next.length} of ${LIMITS.tags}.`);
     return true;
   }
 
@@ -59,12 +62,16 @@ export function TagsInput({
       e.preventDefault();
       if (text.trim()) commit(text);
     } else if (e.key === "Backspace" && text === "" && value.length) {
+      setLive(`Removed tag ${value[value.length - 1]}.`);
       onChange(value.slice(0, -1));
     }
   }
 
   return (
     <div className="grid gap-1.5">
+      <span role="status" aria-live="polite" className="sr-only">
+        {live}
+      </span>
       <div
         onClick={() => inputRef.current?.focus()}
         className={cn(
@@ -81,6 +88,7 @@ export function TagsInput({
               onClick={(e) => {
                 e.stopPropagation();
                 onChange(value.filter((t) => t !== tag));
+                setLive(`Removed tag ${tag}.`);
                 inputRef.current?.focus();
               }}
               className="grid size-5 place-items-center rounded-md text-ink-3 hover:bg-paper-3 hover:text-ink"

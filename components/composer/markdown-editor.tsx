@@ -22,6 +22,7 @@ export function MarkdownEditor({
   allowImages = true,
   minRows = 14,
   placeholder,
+  compact = false,
 }: {
   id: string;
   value: string;
@@ -32,6 +33,8 @@ export function MarkdownEditor({
   allowImages?: boolean;
   minRows?: number;
   placeholder?: string;
+  /** Shorter editor and preview, for inline composers. */
+  compact?: boolean;
 }) {
   const uid = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -131,13 +134,14 @@ export function MarkdownEditor({
           aria-invalid={invalid || over || undefined}
           aria-describedby={describedBy}
           className={cn(
-            "block min-h-[16rem] w-full resize-y rounded-md border border-input bg-card px-3 py-2.5 font-mono text-[14px] leading-relaxed text-ink transition-colors placeholder:text-ink-3 hover:border-ink-3 focus-visible:border-signal focus-visible:ring-2 focus-visible:ring-signal/25 focus-visible:outline-none aria-invalid:border-danger",
+            "block w-full resize-y rounded-md border border-input bg-card px-3 py-2.5 font-mono text-[14px] leading-relaxed text-ink transition-colors placeholder:text-ink-3 hover:border-ink-3 focus-visible:border-signal focus-visible:ring-2 focus-visible:ring-signal/25 focus-visible:outline-none aria-invalid:border-danger",
+            compact ? "min-h-[9rem]" : "min-h-[16rem]",
             tab !== "write" && "hidden",
           )}
         />
         {tab === "preview" ? (
           <div
-            className="min-h-[16rem] rounded-md border border-rule px-4 py-3"
+            className={cn("rounded-md border border-rule px-4 py-3", compact ? "min-h-[9rem]" : "min-h-[16rem]")}
             aria-busy={loading}
             aria-live="polite"
           >

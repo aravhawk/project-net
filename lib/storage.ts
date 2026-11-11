@@ -5,12 +5,14 @@ import { blobToken } from "@/lib/env";
 
 /**
  * Object storage behind a tiny interface.
- * - Production: Vercel Blob (when BLOB_READ_WRITE_TOKEN is set). Objects are written with unguessable keys
- *   and are NEVER linked to from the app: every byte is served through app/media/[id]/route.ts, which does the
- *   authentication and moderation-status checks. Blob URLs are never stored or exposed.
+ * - Production: Vercel Blob (when BLOB_READ_WRITE_TOKEN is set). Objects are written to a PRIVATE store with unguessable
+ *   keys and are NEVER linked to from the app: every byte is read server side with the token and streamed through
+ *   app/media/[id]/route.ts, which does the authentication and moderation-status checks. Blob URLs are never stored
+ *   or exposed. (Set BLOB_ACCESS=public only if the store was created public: quarantined images then rely on
+ *   unguessable URLs alone, which is weaker.)
  * - Development and tests: local disk under .data/uploads.
  */
-export type StoredObject = { body: ReadableStream<Uint8Array> | Buffer; contentType: string };
+export type StoredObject = { body: ReadableStream<Uint8Array> | Buffer; contentType: string; /** Bytes, when the store reports it. */ size?: number };
 
 export interface Storage {
   put(key: string, bytes: Buffer, contentType: string): Promise<void>;
@@ -43,7 +45,7 @@ export function createLocalStorage(dir = path.join(process.cwd(), ".data", "uplo
     async get(key) {
       try {
         const body = await fs.readFile(resolve(key));
-        return { body, contentType: TYPES[path.extname(key)] ?? "application/octet-stream" };
+        return { body, contentType: TYPES[path.extname(key)] ?? "application/octet-stream", size: body.length };
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw err;
@@ -60,8 +62,9 @@ export function createLocalStorage(dir = path.join(process.cwd(), ".data", "uplo
 }
 
 export function createBlobStorage(token: string): Storage {
-  // "public" blobs have unguessable URLs but we still never expose them. Set BLOB_ACCESS=private for a private store.
-  const access = process.env.BLOB_ACCESS === "private" ? "private" : "public";
+  // Private by default: held and quarantined images must not be fetchable by URL. A store created as public needs
+  // BLOB_ACCESS=public, otherwise Vercel Blob rejects the write loudly (better than quietly publishing).
+  const access = process.env.BLOB_ACCESS === "public" ? "public" : "private";
   return {
     async put(key, bytes, contentType) {
       assertValidKey(key);
@@ -72,7 +75,7 @@ export function createBlobStorage(token: string): Storage {
         contentType,
         addRandomSuffix: false,
         allowOverwrite: false,
-        cacheControlMaxAge: 31536000,
+        cacheControlMaxAge: 31536000, // only matters for a public store; private reads always pass through our route
       });
     },
     async get(key) {
@@ -81,7 +84,7 @@ export function createBlobStorage(token: string): Storage {
       try {
         const res = await get(key, { access, token });
         if (!res || res.statusCode !== 200) return null;
-        return { body: res.stream, contentType: res.blob.contentType };
+        return { body: res.stream, contentType: res.blob.contentType, size: res.blob.size };
       } catch (err) {
         if (err instanceof BlobNotFoundError) return null;
         throw err;

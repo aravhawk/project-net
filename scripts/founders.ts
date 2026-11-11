@@ -1,5 +1,7 @@
 import "./load-env";
+import { eq } from "drizzle-orm";
 import { getDb } from "../lib/db/core";
+import { users } from "../lib/db/schema";
 import { ensureLaunchSpaces, findOrCreateClerkUser, joinSpaces, readFounderSpecs, upsertFounder } from "./lib/provision";
 
 /**
@@ -22,12 +24,24 @@ async function main() {
     process.exit(1);
   }
   const clerkSecret = process.env.CLERK_SECRET_KEY;
+  if (process.env.DATABASE_URL && !clerkSecret) {
+    // A real database must never get development identities: nobody could sign in as these founders with Clerk.
+    console.error("Refusing to create founders: DATABASE_URL is set but CLERK_SECRET_KEY is not. Set the Clerk secret key, or unset DATABASE_URL to use the local database.");
+    process.exit(1);
+  }
   const db = await getDb();
 
   const founders = [];
   for (const spec of specs) {
+    // The row comes first so the Clerk `user.created` webhook for the account created below finds a pre-provisioned
+    // founder and does not treat it as an uninvited sign-up.
+    const { user: provisioned, created } = await upsertFounder(db, spec, null);
     const identityId = clerkSecret ? await findOrCreateClerkUser(clerkSecret, spec) : `dev:${spec.email}`;
-    const { user, created } = await upsertFounder(db, spec, identityId);
+    const [user] = await db
+      .update(users)
+      .set({ identityId: provisioned.identityId?.startsWith("user_") && identityId.startsWith("dev:") ? provisioned.identityId : identityId })
+      .where(eq(users.id, provisioned.id))
+      .returning();
     founders.push(user);
     console.log(`${created ? "Created" : "Updated"} founder ${user.legalName} (@${user.handle}, member ${String(user.memberNo).padStart(4, "0")}), identity ${identityId}`);
   }

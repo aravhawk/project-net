@@ -2,14 +2,12 @@
 
 import { useEffect } from "react";
 import "./globals.css";
+import { THEME_SCRIPT } from "@/lib/security/theme-script";
 
 /**
  * Last-resort boundary: replaces the root layout, so it carries its own document, tokens and theme.
  * Fonts from the root layout are not available here, so system serif and sans stacks stand in.
  */
-
-// Applies the stored or system theme before paint, matching next-themes' "theme" key.
-const THEME_SCRIPT = `try{var t=localStorage.getItem('theme');var d=t==='dark'||((!t||t==='system')&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d)}catch(e){}`;
 
 export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
   useEffect(() => {

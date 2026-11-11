@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { NeonDatabase } from "drizzle-orm/neon-serverless";
+import { isProductionRuntime } from "../env";
 import * as schema from "./schema";
 
 /**
@@ -8,6 +9,10 @@ import * as schema from "./schema";
  * - Production / preview: Neon Postgres via the WebSocket Pool (supports interactive transactions + row locks).
  * - Local development and tests: PGlite (in-process Postgres) persisted under .data/pglite when DATABASE_URL is unset.
  * Both expose the same Drizzle Postgres API; the type is normalised to the Neon flavour.
+ *
+ * In production runtime (see isProductionRuntime in lib/env.ts) a missing DATABASE_URL is a hard error: the app must
+ * never quietly fall back to an ephemeral local database on a serverless filesystem, where every member's data would
+ * vanish with the instance. Local `next build` / CI without secrets is not production runtime and still works.
  */
 export type Db = NeonDatabase<typeof schema>;
 /** A transaction handle (same query API as Db). */
@@ -16,12 +21,53 @@ export type DbOrTx = Db | Tx;
 
 const g = globalThis as unknown as { __pnDb?: Promise<Db> };
 
+/**
+ * Neon pool sizing for Vercel Fluid compute.
+ *
+ * Fluid compute reuses one function instance for many concurrent requests, so this module-level pool is shared by
+ * every request that instance serves (globalThis below survives hot reloads and warm invocations). That is why
+ * connections are capped per instance rather than per request: at most POOL_MAX sockets open to Neon from one
+ * instance, and the number of instances is bounded by Vercel concurrency. Use Neon's pooled connection string (the
+ * "-pooler" host, PgBouncer in transaction mode) so many instances can share a small number of real Postgres
+ * connections. Interactive transactions and SELECT ... FOR UPDATE (invite slots) pin a pooled connection for their
+ * duration, which this setup supports.
+ *
+ * - idleTimeoutMillis: an instance can be frozen between bursts. Short idle timeouts mean it holds few or no idle
+ *   sockets when that happens, so a thawed instance rarely finds half-dead connections.
+ * - maxLifetimeSeconds: recycles long-lived sockets so a server-side restart or a pooler rotation cannot leave
+ *   stale connections in a busy instance forever.
+ * - connectionTimeoutMillis: fail a request in a bounded time when Neon is unreachable or the pool is exhausted,
+ *   instead of queueing until the function times out.
+ * - An 'error' listener is required: without one, a connection that dies while idle emits an unhandled error event
+ *   and crashes the whole instance, taking in-flight requests with it.
+ *
+ * (Vercel also offers `attachDatabasePool` in @vercel/functions to release idle connections right before an
+ * instance is suspended. It is not installed; the short idle timeout gives most of the benefit without a dependency.)
+ */
+const POOL_MAX = Math.min(Math.max(Number.parseInt(process.env.DATABASE_POOL_MAX ?? "", 10) || 10, 1), 50);
+
 async function create(): Promise<Db> {
   const url = process.env.DATABASE_URL;
   if (url) {
     const { Pool } = await import("@neondatabase/serverless");
     const { drizzle } = await import("drizzle-orm/neon-serverless");
-    return drizzle({ client: new Pool({ connectionString: url }), schema });
+    const pool = new Pool({
+      connectionString: url,
+      max: POOL_MAX,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
+      maxLifetimeSeconds: 300,
+    });
+    pool.on("error", (err: Error) => {
+      console.error("database pool: idle client error", err.message);
+    });
+    return drizzle({ client: pool, schema });
+  }
+  if (isProductionRuntime) {
+    throw new Error(
+      "DATABASE_URL is not set. Production never falls back to the local development database. " +
+        "Set DATABASE_URL to the Neon pooled connection string and run `pnpm db:migrate`.",
+    );
   }
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");

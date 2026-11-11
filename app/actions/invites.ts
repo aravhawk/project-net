@@ -35,14 +35,18 @@ export async function startJoinAction(_prev: FormState, form: FormData): Promise
 
       if (clerkEnabled) {
         const { clerkClient } = await import("@clerk/nextjs/server");
-        // A bound invitation is an email the inviter chose, so only the owner of that mailbox may accept it: Clerk
-        // emails the sign-up link (notify) and the visitor opens it from their inbox. An open invitation is a
-        // bearer link by design, so the visitor goes straight on.
-        const notify = Boolean(invite.boundEmail);
+        // Clerk always emails the sign-up link (notify) and the visitor opens it from their inbox. A Clerk ticket marks
+        // the address verified, so skipping the email would let anyone register an address they do not own. This is
+        // what makes the email on every account a proven one, for bound and open invitations alike.
+        //
+        // redirectUrl must be the page that mounts <SignUp> (app/sign-up): Clerk's ticket endpoint answers 303 to
+        // `<redirectUrl>?__clerk_status=sign_up&__clerk_ticket=...` and only <SignUp> consumes the ticket. After
+        // sign-up that page sends the new account on to /onboarding (forceRedirectUrl).
+        const notify = true;
         try {
           const invitation = await (await clerkClient()).invitations.createInvitation({
             emailAddress: reserved,
-            redirectUrl: `${APP_URL}/onboarding`,
+            redirectUrl: `${APP_URL}/sign-up`,
             publicMetadata: { inviteCode: invite.code },
             notify,
             ignoreExisting: true,

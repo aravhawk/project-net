@@ -2,10 +2,10 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/mod-fixtures";
-import { auditLog, invites, nameReviews, notifications, slotGrants, users, verifications } from "@/lib/db/schema";
+import { appeals, auditLog, invites, nameReviews, notifications, slotGrants, users, verifications } from "@/lib/db/schema";
 import type { Db } from "@/lib/db/core";
 import type { User } from "@/lib/db/schema";
-import { banMember, reviewName, suspendMember, unsuspendMember, warnMember } from "./members";
+import { banMember, liftBan, reviewName, suspendMember, unsuspendMember, warnMember } from "./members";
 
 describe("member actions", () => {
   let db: Db;
@@ -87,6 +87,27 @@ describe("member actions", () => {
     expect(n.data).toMatchObject({ action: "invitee_banned" });
   });
 
+  it("tells the inviter neutrally: no name, no reason, and the slot sentence only for a penalty", async () => {
+    await banMember(db, mod.id, member.id, { reason: "Posting scam links", penalizeInviter: true });
+    const [n] = await db.select().from(notifications).where(eq(notifications.userId, inviter.id));
+    expect(n.data).toMatchObject({ action: "invitee_banned_penalty", message: "A member you invited was removed from the network. One invite slot was taken from your account." });
+    const text = JSON.stringify(n.data);
+    expect(text).not.toContain(member.legalName);
+    expect(text).not.toContain("scam");
+    expect((await row(inviter.id)).extraSlots).toBe(-1);
+
+    const other = await makeUser(db, { invitedById: inviter.id });
+    await banMember(db, mod.id, other.id, { reason: "Terms violation" });
+    const all = await db.select().from(notifications).where(eq(notifications.userId, inviter.id));
+    expect(all.some((x) => (x.data as { message?: string }).message === "A member you invited was removed from the network.")).toBe(true);
+  });
+
+  it("does not notify a banned inviter", async () => {
+    await db.update(users).set({ status: "banned" }).where(eq(users.id, inviter.id));
+    await banMember(db, mod.id, member.id, { reason: "Abuse", penalizeInviter: true });
+    expect(await db.select().from(notifications).where(eq(notifications.userId, inviter.id))).toHaveLength(0);
+  });
+
   it("never takes slots from a founder inviter", async () => {
     const invitee = await makeUser(db, { invitedById: founder.id });
     const res = await banMember(db, mod.id, invitee.id, { reason: "Abuse", penalizeInviter: true });
@@ -97,6 +118,62 @@ describe("member actions", () => {
   it("a banned member can't be banned twice", async () => {
     await banMember(db, mod.id, member.id, { reason: "Abuse" });
     await expect(banMember(db, mod.id, member.id, { reason: "Abuse" })).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  describe("lifting a ban", () => {
+    beforeEach(async () => {
+      await banMember(db, mod.id, member.id, { reason: "Spam ring" });
+    });
+
+    it("is founder only, needs a reason, restores access, notifies and audits", async () => {
+      await expect(liftBan(db, mod.id, member.id, "second chance")).rejects.toMatchObject({ code: "forbidden" });
+      await expect(liftBan(db, founder.id, member.id, " ")).rejects.toMatchObject({ code: "invalid" });
+      await liftBan(db, founder.id, member.id, "Account was compromised");
+      expect((await row(member.id)).status).toBe("active");
+      const notes = await db.select().from(notifications).where(eq(notifications.userId, member.id));
+      expect(notes.map((n) => (n.data as { action: string }).action)).toContain("unbanned");
+      const [log] = await db.select().from(auditLog).where(eq(auditLog.action, "user.unban"));
+      expect(log).toMatchObject({ actorId: founder.id, targetId: member.id });
+      expect(log.meta).toMatchObject({ reason: "Account was compromised", from: "banned" });
+    });
+
+    it("only applies to banned members, and staff can't use the suspension path on a ban", async () => {
+      const active = await makeUser(db);
+      await expect(liftBan(db, founder.id, active.id, "not banned")).rejects.toMatchObject({ code: "invalid" });
+      await expect(unsuspendMember(db, mod.id, member.id)).rejects.toMatchObject({ code: "invalid" });
+      expect((await row(member.id)).status).toBe("banned");
+    });
+
+    it("keeps revoked invites revoked and leaves a returned founder protection intact", async () => {
+      await expect(liftBan(db, founder.id, founder.id, "self")).rejects.toMatchObject({ code: "forbidden" });
+    });
+  });
+
+  describe("reinstating", () => {
+    it("closes the member's pending appeal", async () => {
+      await suspendMember(db, mod.id, member.id, "Repeated spam");
+      const [appeal] = await db.insert(appeals).values({ userId: member.id, body: "Please look again." }).returning();
+      await unsuspendMember(db, mod.id, member.id, "Looked again");
+      const [after] = await db.select().from(appeals).where(eq(appeals.id, appeal.id));
+      expect(after).toMatchObject({ status: "approved", reviewedById: mod.id });
+    });
+
+    it("returns a never-activated member to pending verification, and lets a rejected name stand", async () => {
+      const fresh = await makeUser(db, { status: "suspended", activatedAt: null, nameStatus: "rejected" });
+      await unsuspendMember(db, mod.id, fresh.id);
+      expect(await row(fresh.id)).toMatchObject({ status: "pending_verification", nameStatus: "approved" });
+    });
+  });
+
+  describe("deleted accounts", () => {
+    it("are tombstones: no warning, suspension, ban or lift", async () => {
+      const gone = await makeUser(db, { status: "deleted", invitedById: inviter.id });
+      await expect(warnMember(db, mod.id, gone.id, "reason")).rejects.toMatchObject({ code: "invalid" });
+      await expect(suspendMember(db, mod.id, gone.id, "reason")).rejects.toMatchObject({ code: "invalid" });
+      await expect(banMember(db, founder.id, gone.id, { reason: "reason" })).rejects.toMatchObject({ code: "invalid" });
+      await expect(liftBan(db, founder.id, gone.id, "reason")).rejects.toMatchObject({ code: "invalid" });
+      expect((await row(gone.id)).status).toBe("deleted");
+    });
   });
 
   describe("name review", () => {

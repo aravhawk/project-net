@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { DotsThreeIcon, ProhibitIcon } from "@phosphor-icons/react";
+import { DotsThreeIcon, FlagIcon, ProhibitIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { blockAction } from "@/app/actions/members";
 import { Button } from "@/components/ui/button";
@@ -13,11 +13,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ReportMemberDialog } from "@/components/moderation/report-member";
+import { MuteMenuItem } from "@/components/member/mute-controls";
 
-/** Overflow menu on another member's profile: block or unblock. Blocking asks first, unblocking does not. */
-export function ProfileMenu({ targetId, name, blocked }: { targetId: string; name: string; blocked: boolean }) {
+/** Overflow menu on another member's profile: report, mute, block or unblock. Blocking asks first, unblocking does not. */
+export function ProfileMenu({
+  targetId,
+  name,
+  blocked,
+  muted = false,
+}: {
+  targetId: string;
+  name: string;
+  blocked: boolean;
+  muted?: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const [pending, start] = useTransition();
 
   const run = (on: boolean) =>
@@ -40,6 +53,11 @@ export function ProfileMenu({ targetId, name, blocked }: { targetId: string; nam
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-52">
+          <DropdownMenuItem className="text-[13px] tracking-normal normal-case" onSelect={() => setReporting(true)}>
+            <FlagIcon /> Report member
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {!blocked ? <MuteMenuItem targetId={targetId} name={name} muted={muted} /> : null}
           {blocked ? (
             <DropdownMenuItem className="text-[13px] tracking-normal normal-case" onSelect={() => run(false)}>
               <ProhibitIcon /> Unblock {name}
@@ -51,6 +69,7 @@ export function ProfileMenu({ targetId, name, blocked }: { targetId: string; nam
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      <ReportMemberDialog open={reporting} onOpenChange={setReporting} targetId={targetId} name={name} />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>

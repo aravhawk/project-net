@@ -86,8 +86,12 @@ export async function findOrCreateClerkUser(secret: string, spec: FounderSpec): 
 }
 
 // ---------------------------------------------------------------- database
-/** Create or update a founder: role founder, active, onboarded, name approved. Safe to run again. */
-export async function upsertFounder(db: Db, spec: FounderSpec, identityId: string): Promise<{ user: User; created: boolean }> {
+/**
+ * Create or update a founder: role founder, active, onboarded, name approved. Safe to run again.
+ * Pass `identityId` null to provision the row before an identity exists (the Clerk user.created webhook finds such a
+ * row by email and leaves the new Clerk user alone; the identity is linked on first sign-in or by a second call).
+ */
+export async function upsertFounder(db: Db, spec: FounderSpec, identityId: string | null): Promise<{ user: User; created: boolean }> {
   const [existing] = await db
     .select()
     .from(users)
@@ -115,7 +119,10 @@ export async function upsertFounder(db: Db, spec: FounderSpec, identityId: strin
         activatedAt: existing.activatedAt ?? now,
         onboardedAt: existing.onboardedAt ?? now,
         cocAcceptedAt: existing.cocAcceptedAt ?? now,
-        identityId: existing.identityId?.startsWith("user_") && identityId.startsWith("dev:") ? existing.identityId : identityId,
+        identityId:
+          identityId === null || (existing.identityId?.startsWith("user_") && identityId.startsWith("dev:"))
+            ? existing.identityId
+            : identityId,
       })
       .where(eq(users.id, existing.id))
       .returning();

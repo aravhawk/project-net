@@ -1,6 +1,14 @@
 import sharp from "sharp";
 import { UserError } from "@/lib/errors";
 
+/**
+ * Serverless sizing. libvips keeps an operation cache and spreads each pipeline over every core; on a small Vercel
+ * instance that only costs memory. Keep the cache tiny (no file handles, a few items) and run one libvips thread per
+ * pipeline unless SHARP_CONCURRENCY says otherwise. Uploads are rare and small enough that latency is unaffected.
+ */
+sharp.cache({ memory: 32, files: 0, items: 16 });
+sharp.concurrency(Number(process.env.SHARP_CONCURRENCY) || (process.env.VERCEL ? 1 : 2));
+
 export type UploadPurpose = "avatar" | "cover" | "inline";
 export type ImageFormat = "jpeg" | "png" | "gif" | "webp" | "avif";
 
@@ -61,19 +69,26 @@ export async function processImage(bytes: Buffer, purpose: UploadPurpose): Promi
   }
 
   try {
-    const base = open().rotate();
+    // One decode at a time. The thumbnail is derived from the (already small) full-size WebP instead of decoding the
+    // original a second time in parallel, which is what keeps a 40 megapixel upload from doubling peak memory.
     const resize = (edge: number) => ({ width: edge, height: edge, fit: "inside" as const, withoutEnlargement: true });
-    const square = (px: number) => ({ width: px, height: px, fit: "cover" as const, position: sharp.strategy.attention });
+    const fullPipe = sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", sequentialRead: true }).rotate();
+    const full = await (
+      purpose === "avatar"
+        ? fullPipe.resize({ width: AVATAR_FULL, height: AVATAR_FULL, fit: "cover", position: sharp.strategy.attention })
+        : fullPipe.resize(resize(MAX_ORIGINAL_EDGE))
+    )
+      .webp({ quality: 82, effort: 4 })
+      .toBuffer({ resolveWithObject: true });
 
-    const fullPipe =
-      purpose === "avatar" ? base.clone().resize(square(AVATAR_FULL)) : base.clone().resize(resize(MAX_ORIGINAL_EDGE));
-    const thumbPipe =
-      purpose === "avatar" ? base.clone().resize(square(AVATAR_THUMB)) : base.clone().resize(resize(MAX_THUMB_EDGE));
-
-    const [full, thumb] = await Promise.all([
-      fullPipe.webp({ quality: 82, effort: 4 }).toBuffer({ resolveWithObject: true }),
-      thumbPipe.webp({ quality: 80, effort: 4 }).toBuffer(),
-    ]);
+    const thumbPipe = sharp(full.data, { limitInputPixels: MAX_INPUT_PIXELS });
+    const thumb = await (
+      purpose === "avatar"
+        ? thumbPipe.resize({ width: AVATAR_THUMB, height: AVATAR_THUMB, fit: "cover" })
+        : thumbPipe.resize(resize(MAX_THUMB_EDGE))
+    )
+      .webp({ quality: 80, effort: 4 })
+      .toBuffer();
     return { full: full.data, thumb, width: full.info.width, height: full.info.height };
   } catch (err) {
     if (err instanceof UserError) throw err;

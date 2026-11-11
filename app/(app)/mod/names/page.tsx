@@ -9,7 +9,7 @@ import { relativeTime } from "@/lib/format";
 import { safeUrl } from "@/lib/profile/queries";
 import { ConsoleSection } from "@/components/admin/section";
 import { EmptyState } from "@/components/shell/page";
-import { MemberName } from "@/components/member/member-name";
+import { StaffMember } from "@/components/moderation/staff-member";
 import { NameActions } from "@/components/moderation/review-actions";
 
 export const metadata: Metadata = { title: "Names" };
@@ -73,8 +73,8 @@ function ReviewRow({ review: r }: { review: PendingNameReview }) {
 
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-3">
           <span>Member</span>
-          {r.member ? <MemberName member={r.member} /> : <span>removed</span>}
-          {r.member ? (
+          {r.member ? <StaffMember member={r.member} /> : <span>removed</span>}
+          {r.member && r.member.status !== "deleted" ? (
             <Link href={`/mod/members/${r.member.handle}`} className="text-signal underline underline-offset-2">
               Review member
             </Link>

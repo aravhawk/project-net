@@ -19,7 +19,7 @@ const base = {
     formFieldInput:
       "h-11 rounded-md border border-input bg-card px-3 text-[15px] text-ink shadow-none focus:border-signal focus:ring-2 focus:ring-signal/25",
     formButtonPrimary:
-      "h-11 rounded-md bg-signal text-[15px] font-medium text-signal-ink shadow-none hover:bg-signal/90 focus:ring-2 focus:ring-signal/40",
+      "h-11 rounded-md bg-signal bg-none text-[15px] font-medium text-signal-ink shadow-none hover:bg-signal/90 focus:ring-2 focus:ring-signal/40",
     socialButtonsBlockButton: "h-11 rounded-md border border-rule-strong bg-transparent text-ink shadow-none hover:bg-paper-2",
     socialButtonsBlockButtonText: "text-[15px] font-medium text-ink",
     dividerLine: "bg-rule",

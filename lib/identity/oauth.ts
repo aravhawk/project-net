@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { APP_URL, github, orcid, sessionSecret } from "@/lib/env";
+import { APP_URL, getSessionSecret, github, orcid } from "@/lib/env";
 
 /**
  * OAuth helpers for GitHub and ORCID account verification (SPEC §3.1).
@@ -28,7 +28,7 @@ export const redirectUri = (provider: OAuthProvider) => `${APP_URL}/api/verify/$
 type StatePayload = { s: string; u: string; n: ReturnPath; t: number };
 
 function mac(payload: string) {
-  return createHmac("sha256", sessionSecret).update(`oauth:${payload}`).digest("base64url");
+  return createHmac("sha256", getSessionSecret()).update(`oauth:${payload}`).digest("base64url");
 }
 
 function equal(a: string, b: string) {

@@ -6,9 +6,10 @@ import { openaiApiKey } from "@/lib/env";
  * Moderation provider abstraction (SPEC 5.2). OpenAI is the first implementation; Hive, Sightengine or
  * Rekognition can be swapped in by implementing this interface and returning it from getModerationProvider().
  *
- * TODO(launch blocker, SPEC 5.2 step 3): add perceptual-hash / CSAM hash-matching (Cloudflare CSAM Scanning Tool,
- * Thorn Safer or PhotoDNA) as a provider that runs before any model scoring. Confirmed matches must be blocked,
- * evidence-preserved and reported per legal obligations.
+ * TODO(launch blocker, SPEC 5.2 step 3): known-abuse hash matching is NOT connected. The seam exists
+ * (`HashMatchProvider` in lib/moderation/hash-match.ts, called from `createUpload` before storage and before this
+ * provider) but the only implementation is a no-op that never matches. A vendor (Thorn Safer, PhotoDNA or Cloudflare's
+ * CSAM Scanning Tool) still has to be contracted and wired in, along with the legal reporting process.
  */
 export type ModerationResult = {
   provider: string;

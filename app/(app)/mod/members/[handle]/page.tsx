@@ -31,13 +31,14 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
   const d = await getMemberDossier(await getDb(), handle);
   if (!d) notFound();
   const { user } = d;
-  const blocked = memberActionBlock(viewer, user);
+  const deleted = user.status === "deleted";
+  const blocked = deleted ? null : memberActionBlock(viewer, user);
 
   const facts: { label: string; value: React.ReactNode }[] = [
     { label: "Status", value: <StatusMark tone={statusTone(user.status)}>{STATUS_LABEL[user.status]}</StatusMark> },
     { label: "Role", value: ROLE_LABEL[user.role] },
-    { label: "Name check", value: NAME_STATUS[user.nameStatus] ?? user.nameStatus },
-    { label: "Email", value: <span className="font-mono text-[14px] break-all">{user.email}</span> },
+    ...(deleted ? [] : [{ label: "Name check", value: NAME_STATUS[user.nameStatus] ?? user.nameStatus }]),
+    ...(deleted ? [] : [{ label: "Email", value: <span className="font-mono text-[14px] break-all">{user.email}</span> }]),
     { label: "Joined", value: longDate(user.createdAt) },
     {
       label: "Invited by",
@@ -54,6 +55,29 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
       label: "Flags on their work",
       value: `${d.openFlagsAgainst} open, ${d.upheldAgainst} upheld`,
     },
+    {
+      label: "Reports about them",
+      value:
+        d.openReports > 0 ? (
+          <Link href="/mod" className="text-signal underline underline-offset-2">
+            {plural(d.openReports, "report")} open
+          </Link>
+        ) : (
+          "None open"
+        ),
+    },
+    ...(d.pendingAppealId
+      ? [
+          {
+            label: "Appeal",
+            value: (
+              <Link href="/mod/appeals" className="text-signal underline underline-offset-2">
+                Waiting for a decision
+              </Link>
+            ),
+          },
+        ]
+      : []),
     {
       label: "Verified with",
       value:
@@ -85,11 +109,15 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
         <div className="grid min-w-0 content-start gap-1">
           <p className="type-meta">Member {memberNo(user.memberNo)}</p>
           <h2 className="type-display text-[1.75rem] leading-[1.1] text-balance text-ink md:text-[2.25rem]">{d.self.legalName}</h2>
-          <p className="flex flex-wrap items-center gap-x-3 text-[15px] text-ink-3">
-            <Link href={`/u/${user.handle}`} className="hover:text-ink hover:underline">
-              @{user.handle}
-            </Link>
-          </p>
+          {deleted ? (
+            <p className="text-[15px] text-ink-3">Deleted by the member. Kept only so the invite lineage stays intact.</p>
+          ) : (
+            <p className="flex flex-wrap items-center gap-x-3 text-[15px] text-ink-3">
+              <Link href={`/u/${user.handle}`} className="hover:text-ink hover:underline">
+                @{user.handle}
+              </Link>
+            </p>
+          )}
         </div>
       </header>
 
@@ -102,7 +130,7 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
         ))}
       </dl>
 
-      <ConsoleSection title="Actions" description="Warnings and suspensions are shown to the member. Everything here goes in the audit log.">
+      <ConsoleSection title="Actions" description="Warnings and suspensions are shown to the member. Only a founder can lift a ban. Everything here goes in the audit log.">
         <div className="px-4 sm:px-6">
           {blocked ? (
             <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">{blocked}</p>
@@ -115,6 +143,7 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
               openInvites={d.openInvites}
               inviterName={d.inviter?.legalName ?? null}
               canPenalizeInviter={Boolean(d.inviter) && d.inviterRole !== "founder"}
+              canLiftBan={viewer.role === "founder"}
             />
           )}
         </div>
@@ -128,7 +157,10 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
                 <Link href={`/mod/members/${m.handle}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-paper-2/60 sm:px-6">
                   <Avatar name={m.legalName} src={m.avatarUrl} size={28} />
                   <span className="min-w-0 flex-1 truncate text-[15px] text-ink">
-                    {m.legalName} <span className="text-ink-3">@{m.handle}</span>
+                    {m.legalName} {m.status === "deleted" ? null : <span className="text-ink-3">@{m.handle}</span>}
+                    {m.status === "suspended" || m.status === "banned" ? (
+                      <span className="ml-2 text-[13px] text-ink-3">{STATUS_LABEL[m.status]}</span>
+                    ) : null}
                   </span>
                   <span className="type-meta shrink-0">{memberNo(m.memberNo)}</span>
                 </Link>

@@ -62,7 +62,7 @@ export async function issueInvite(db: Db, issuerId: string, input: IssueInput = 
     return await db.transaction(async (tx) => {
       // Serialize every issuance for this member.
       const [issuer] = await tx.select().from(users).where(eq(users.id, issuerId)).for("update");
-      if (!issuer || issuer.status !== "active") {
+      if (!issuer || issuer.status !== "active" || issuer.deletionRequestedAt) {
         throw new UserError("Only verified members can send invitations.", "not_active");
       }
       if (email && email === issuer.email) throw new UserError("That is your own email address.", "invalid_email");

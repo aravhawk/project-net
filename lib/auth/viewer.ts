@@ -15,7 +15,8 @@ export const getViewer = cache(async (): Promise<User | null> => {
   if (!identity) return null;
   const db = await getDb();
   const [row] = await db.select().from(users).where(eq(users.identityId, identity.id)).limit(1);
-  if (row) return row;
+  // A tombstone ("Former member") is never a viewer, whatever session is presented.
+  if (row) return row.status === "deleted" ? null : row;
   const email = await getIdentityEmail(identity);
   if (!email) return null;
   const [linked] = await db
@@ -33,7 +34,10 @@ export function isFounder(user: Pick<User, "role">) {
   return user.role === "founder";
 }
 
-/** Any signed-in member row, including pending verification. Redirects otherwise. */
+/**
+ * Any signed-in member row, including pending verification. Redirects otherwise. Access ends on the very next request
+ * for suspended, banned and deleted members, and for a member who asked to delete the account (they can only cancel).
+ */
 export async function requireMember(): Promise<User> {
   const viewer = await getViewer();
   if (!viewer) {
@@ -41,6 +45,7 @@ export async function requireMember(): Promise<User> {
     redirect(identity ? "/onboarding" : "/sign-in");
   }
   if (viewer.status === "suspended" || viewer.status === "banned") redirect("/suspended");
+  if (viewer.deletionRequestedAt) redirect("/account/deletion");
   return viewer;
 }
 

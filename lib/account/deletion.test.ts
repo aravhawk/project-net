@@ -1,0 +1,319 @@
+import { and, eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createTestDb } from "@/test/db";
+import { makeUser } from "@/test/membership";
+import type { Db } from "@/lib/db/core";
+import {
+  appeals,
+  auditLog,
+  bookmarks,
+  collectionItems,
+  collections,
+  comments,
+  domainClaims,
+  entries,
+  flags,
+  follows,
+  invites,
+  mutes,
+  notificationPrefs,
+  notifications,
+  projectWatches,
+  signals,
+  spaceMembers,
+  spaces,
+  tagFollows,
+  uploads,
+  users,
+  verifications,
+} from "@/lib/db/schema";
+import { screenHandle } from "@/lib/identity/screening";
+import { getProfile } from "@/lib/profile/queries";
+import { cancelAccountDeletion, GRACE_MS, listDueAccounts, purgeAccount, purgeDueAccounts, requestAccountDeletion, type PurgeDeps } from "./deletion";
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+
+async function world(db: Db) {
+  const founder = await makeUser(db, { role: "founder", handle: "founder_x", email: "f@example.org", identityId: "user_founder" });
+  const [inviteIn] = await db
+    .insert(invites)
+    .values({ code: "PN-AAAA-0001", issuerId: founder.id, boundEmail: "a@example.org", reservedEmail: "a@example.org", status: "redeemed", expiresAt: daysAgo(-5) })
+    .returning();
+  const a = await makeUser(db, {
+    handle: "ada_l",
+    email: "a@example.org",
+    legalName: "Ada Lovelace",
+    bio: "Analytical engines",
+    location: "London",
+    links: [{ label: "Site", url: "https://ada.example" }],
+    identityId: "user_ada",
+    invitedById: founder.id,
+    inviteId: inviteIn.id,
+  });
+  await db.update(invites).set({ redeemedById: a.id }).where(eq(invites.id, inviteIn.id));
+  const b = await makeUser(db, { handle: "bea_k", email: "b@example.org", identityId: "user_bea" });
+
+  const [space] = await db.insert(spaces).values({ slug: "s1", name: "Space 1" }).returning();
+  const mk = async (authorId: string, over: Partial<typeof entries.$inferInsert> = {}) =>
+    (await db.insert(entries).values({ kind: "note", authorId, spaceId: space.id, bodyMd: "x", bodyHtml: "<p>x</p>", tags: ["t"], ...over }).returning())[0];
+
+  const project = await mk(a.id, { kind: "project", title: "Engine", projectStatus: "building" });
+  const ownUpdate = await mk(a.id, { kind: "update", parentId: project.id });
+  const othersUpdate = await mk(b.id, { kind: "update", parentId: project.id }); // a collaborator's update under A's project
+  const bNote = await mk(b.id, { commentCount: 3, signalCount: 1 });
+
+  const c1 = (await db.insert(comments).values({ entryId: bNote.id, authorId: a.id, bodyMd: "one", bodyHtml: "<p>one</p>" }).returning())[0];
+  const c2 = (await db.insert(comments).values({ entryId: bNote.id, authorId: a.id, bodyMd: "two", bodyHtml: "<p>two</p>" }).returning())[0];
+  const reply = (await db.insert(comments).values({ entryId: bNote.id, authorId: b.id, parentId: c2.id, depth: 1, bodyMd: "re", bodyHtml: "<p>re</p>" }).returning())[0];
+  const onProject = (await db.insert(comments).values({ entryId: project.id, authorId: b.id, bodyMd: "nice", bodyHtml: "<p>nice</p>" }).returning())[0];
+
+  await db.insert(signals).values([{ entryId: bNote.id, userId: a.id }, { entryId: project.id, userId: b.id }]);
+  await db.insert(bookmarks).values([{ userId: a.id, entryId: bNote.id }, { userId: b.id, entryId: project.id }]);
+  await db.insert(follows).values([{ followerId: a.id, followeeId: b.id }, { followerId: b.id, followeeId: a.id }]);
+  await db.insert(projectWatches).values([{ userId: b.id, entryId: project.id }, { userId: a.id, entryId: bNote.id }]);
+  await db.insert(spaceMembers).values({ spaceId: space.id, userId: a.id });
+  await db.insert(tagFollows).values({ userId: a.id, tag: "robots" });
+  await db.insert(mutes).values([{ userId: a.id, targetType: "tag", target: "spam" }, { userId: b.id, targetType: "user", target: a.id }]);
+  const [col] = await db.insert(collections).values({ ownerId: a.id, name: "Reading" }).returning();
+  await db.insert(collectionItems).values({ collectionId: col.id, entryId: bNote.id });
+  await db.insert(notificationPrefs).values({ userId: a.id });
+  await db.insert(notifications).values([
+    { userId: a.id, type: "comment", actorId: b.id },
+    { userId: b.id, type: "comment", actorId: a.id, entryId: bNote.id, commentId: c1.id },
+    { userId: b.id, type: "comment", actorId: b.id, entryId: project.id, commentId: onProject.id },
+    { userId: b.id, type: "signal", actorId: b.id, entryId: bNote.id },
+  ]);
+  await db.insert(flags).values([
+    { targetType: "entry", targetId: project.id, userId: b.id, reason: "spam" },
+    { targetType: "user", targetId: a.id, userId: b.id, reason: "abuse" },
+    { targetType: "entry", targetId: bNote.id, userId: a.id, reason: "spam", detail: "private words" },
+  ]);
+  await db.insert(verifications).values({ userId: a.id, provider: "github", externalId: "42", handle: "ada", providerName: "Ada Lovelace" });
+  await db.insert(domainClaims).values({ userId: a.id, domain: "ada.example", token: "t" });
+  await db.insert(appeals).values({ userId: a.id, body: "please" });
+  const up = await db
+    .insert(uploads)
+    .values([
+      { ownerId: a.id, purpose: "avatar", storageKey: "k1", mime: "image/webp", bytes: 10, status: "approved" },
+      { ownerId: a.id, purpose: "inline", storageKey: "k2", mime: "image/webp", bytes: 10, status: "held" },
+    ])
+    .returning();
+  await db.update(users).set({ avatarUploadId: up[0].id, currentProjectId: project.id }).where(eq(users.id, a.id));
+
+  // A invited B (redeemed) and has one open invite for someone else, with a private note.
+  const [redeemed] = await db
+    .insert(invites)
+    .values({ code: "PN-AAAA-0002", issuerId: a.id, boundEmail: "b@example.org", reservedEmail: "b@example.org", status: "redeemed", redeemedById: b.id, note: "Bea from the lab", expiresAt: daysAgo(-5) })
+    .returning();
+  await db.update(users).set({ invitedById: a.id, inviteId: redeemed.id }).where(eq(users.id, b.id));
+  const [open] = await db
+    .insert(invites)
+    .values({ code: "PN-AAAA-0003", issuerId: a.id, boundEmail: "friend@example.org", reservedEmail: "friend@example.org", status: "open", note: "my friend", expiresAt: daysAgo(-5) })
+    .returning();
+
+  return { founder, a, b, space, project, ownUpdate, othersUpdate, bNote, c1, c2, reply, onProject, up, redeemed, open, inviteIn };
+}
+
+function deps(): PurgeDeps & { deleted: string[]; identities: string[] } {
+  const deleted: string[] = [];
+  const identities: string[] = [];
+  return {
+    deleted,
+    identities,
+    deleteObject: async (key) => void deleted.push(key),
+    deleteIdentity: async (id) => void identities.push(id),
+  };
+}
+
+describe("account deletion", () => {
+  let db: Db;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+
+  it("requests deletion, revokes open invites at once, is idempotent, and can be cancelled", async () => {
+    const w = await world(db);
+    const first = await requestAccountDeletion(db, w.a.id);
+    expect(first.alreadyRequested).toBe(false);
+    expect(first.deletesOn.getTime() - first.requestedAt.getTime()).toBe(GRACE_MS);
+    const again = await requestAccountDeletion(db, w.a.id);
+    expect(again.alreadyRequested).toBe(true);
+    expect(again.requestedAt.getTime()).toBe(first.requestedAt.getTime());
+
+    const [open] = await db.select().from(invites).where(eq(invites.id, w.open.id));
+    expect(open.status).toBe("revoked");
+    const [redeemed] = await db.select().from(invites).where(eq(invites.id, w.redeemed.id));
+    expect(redeemed.status).toBe("redeemed");
+
+    await cancelAccountDeletion(db, w.a.id);
+    const [a] = await db.select().from(users).where(eq(users.id, w.a.id));
+    expect(a.deletionRequestedAt).toBeNull();
+    const actions = (await db.select().from(auditLog)).map((r) => r.action);
+    expect(actions).toContain("account.deletion_requested");
+    expect(actions).toContain("account.deletion_cancelled");
+  });
+
+  it("never lets a founder delete the account from the app", async () => {
+    const w = await world(db);
+    await expect(requestAccountDeletion(db, w.founder.id)).rejects.toMatchObject({ code: "founder" });
+  });
+
+  it("does not purge before the grace period ends or after a cancel", async () => {
+    const w = await world(db);
+    const d = deps();
+    await db.update(users).set({ deletionRequestedAt: daysAgo(29) }).where(eq(users.id, w.a.id));
+    expect(await listDueAccounts(db)).toEqual([]);
+    expect(await purgeAccount(db, w.a.id, d)).toBe("skipped");
+    expect(d.deleted).toEqual([]);
+
+    await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
+    expect(await listDueAccounts(db)).toEqual([w.a.id]);
+    await cancelAccountDeletion(db, w.a.id);
+    expect(await purgeAccount(db, w.a.id, d)).toBe("skipped");
+    expect((await db.select().from(users).where(eq(users.id, w.a.id)))[0].status).toBe("active");
+  });
+
+  it("never purges a founder, even with a stale request", async () => {
+    const w = await world(db);
+    await db.update(users).set({ deletionRequestedAt: daysAgo(90) }).where(eq(users.id, w.founder.id));
+    expect(await listDueAccounts(db)).toEqual([]);
+    expect(await purgeAccount(db, w.founder.id, deps())).toBe("skipped");
+  });
+
+  it("purges content, keeps lineage and tombstones the member", async () => {
+    const w = await world(db);
+    const d = deps();
+    await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
+
+    expect(await purgeDueAccounts(db, d)).toEqual({ purged: 1, failed: 0 });
+
+    // tombstone
+    const [a] = await db.select().from(users).where(eq(users.id, w.a.id));
+    expect(a).toMatchObject({
+      status: "deleted",
+      legalName: "Former member",
+      handle: `former_${w.a.memberNo}`,
+      email: `deleted+${w.a.id}@invalid.local`,
+      identityId: null,
+      bio: null,
+      location: null,
+      pronouns: null,
+      avatarUploadId: null,
+      currentProjectId: null,
+      role: "member",
+    });
+    expect(a.links).toEqual([]);
+    // lineage intact in both directions; the inviter's slot stays consumed because the invite stays `redeemed`
+    expect(a.invitedById).toBe(w.founder.id);
+    const [inviteIn] = await db.select().from(invites).where(eq(invites.id, w.inviteIn.id));
+    expect(inviteIn).toMatchObject({ status: "redeemed", redeemedById: w.a.id, boundEmail: null, reservedEmail: null });
+    const [b] = await db.select().from(users).where(eq(users.id, w.b.id));
+    expect(b.invitedById).toBe(w.a.id);
+    const [redeemed] = await db.select().from(invites).where(eq(invites.id, w.redeemed.id));
+    expect(redeemed).toMatchObject({ status: "redeemed", redeemedById: w.b.id, note: null });
+    const [open] = await db.select().from(invites).where(eq(invites.id, w.open.id));
+    expect(open).toMatchObject({ status: "revoked", note: null, boundEmail: null, reservedEmail: null });
+
+    // entries, and the collaborator update under the member's project, are gone; other members' entries stay
+    const remaining = (await db.select({ id: entries.id }).from(entries)).map((r) => r.id);
+    expect(remaining).toEqual([w.bNote.id]);
+
+    // comments: the unreplied one is gone, the replied-to one is emptied in place, the reply and others' stay
+    const cs = await db.select().from(comments);
+    const byId = new Map(cs.map((c) => [c.id, c]));
+    expect(byId.has(w.c1.id)).toBe(false);
+    expect(byId.get(w.c2.id)).toMatchObject({ bodyMd: "", bodyHtml: "" });
+    expect(byId.get(w.c2.id)?.deletedAt).not.toBeNull();
+    expect(byId.get(w.reply.id)?.bodyMd).toBe("re");
+    expect(byId.has(w.onProject.id)).toBe(false); // on a deleted entry
+
+    // counters on a surviving entry reflect what is left
+    const [note] = await db.select().from(entries).where(eq(entries.id, w.bNote.id));
+    expect(note.commentCount).toBe(1);
+    expect(note.signalCount).toBe(0);
+
+    // everything the member owned or held
+    const gone = {
+      signals,
+      bookmarks,
+      projectWatches,
+      spaceMembers,
+      tagFollows,
+      collections,
+      collectionItems,
+      notificationPrefs,
+      verifications,
+      domainClaims,
+      appeals,
+      uploads,
+    };
+    for (const [name, table] of Object.entries(gone)) {
+      expect(await db.select().from(table), name).toHaveLength(0);
+    }
+    expect(await db.select().from(follows)).toHaveLength(0);
+    expect(await db.select().from(mutes)).toHaveLength(0);
+    // only a notification between two other members survives
+    const nts = await db.select().from(notifications);
+    expect(nts).toHaveLength(1);
+    expect(nts[0].userId).toBe(w.b.id);
+    const fl = await db.select().from(flags);
+    expect(fl).toHaveLength(1);
+    expect(fl[0].detail).toBeNull();
+
+    // external systems: both objects per upload, and the identity account
+    expect(d.deleted.sort()).toEqual(w.up.flatMap((u) => [`${u.id}/full.webp`, `${u.id}/thumb.webp`]).sort());
+    expect(d.identities).toEqual(["user_ada"]);
+
+    // not visible anywhere: profile is a 404 for members, and a second run does nothing
+    expect(await getProfile(db, `former_${w.a.memberNo}`, { id: w.b.id, staff: false })).toBeNull();
+    expect(await getProfile(db, "ada_l", { id: w.b.id, staff: false })).toBeNull();
+    expect(await purgeAccount(db, w.a.id, d)).toBe("skipped");
+    expect((await db.select().from(auditLog).where(eq(auditLog.action, "account.purged"))).length).toBe(1);
+  });
+
+  it("rolls back completely when storage or the identity provider fails, then succeeds on retry", async () => {
+    const w = await world(db);
+    await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
+
+    const failing: PurgeDeps = { deleteObject: async () => {}, deleteIdentity: async () => { throw new Error("clerk down"); } };
+    expect(await purgeDueAccounts(db, failing)).toEqual({ purged: 0, failed: 1 });
+    const [a] = await db.select().from(users).where(eq(users.id, w.a.id));
+    expect(a.status).toBe("active");
+    expect((await db.select().from(entries).where(eq(entries.authorId, w.a.id))).length).toBeGreaterThan(0);
+    expect((await db.select().from(uploads).where(eq(uploads.ownerId, w.a.id))).length).toBe(2);
+
+    expect(await purgeDueAccounts(db, deps())).toEqual({ purged: 1, failed: 0 });
+  });
+
+  it("skips the identity provider for development identities", async () => {
+    const w = await world(db);
+    await db.update(users).set({ identityId: "dev:a@example.org", deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
+    const d = deps();
+    expect(await purgeAccount(db, w.a.id, d)).toBe("purged");
+    expect(d.identities).toEqual([]);
+  });
+
+  it("only purges accounts that asked, oldest first, a few per run", async () => {
+    const people = await Promise.all([0, 1, 2].map(() => makeUser(db)));
+    await db.update(users).set({ deletionRequestedAt: daysAgo(40) }).where(eq(users.id, people[0].id));
+    await db.update(users).set({ deletionRequestedAt: daysAgo(35) }).where(eq(users.id, people[1].id));
+    expect(await listDueAccounts(db)).toEqual([people[0].id, people[1].id]);
+    expect(await listDueAccounts(db, new Date(), 1)).toEqual([people[0].id]);
+    expect((await db.select().from(users).where(and(eq(users.id, people[2].id), eq(users.status, "active")))).length).toBe(1);
+  });
+});
+
+describe("deleted members", () => {
+  it("keep their tombstone handle reserved so nobody can take it first", () => {
+    expect(screenHandle("former_12")).toEqual({ ok: false, reason: "reserved" });
+    expect(screenHandle("former12")).toEqual({ ok: false, reason: "reserved" });
+    expect(screenHandle("former_friend")).toMatchObject({ ok: true });
+  });
+
+  it("are never shown in profile lookups for ordinary members", async () => {
+    const db = await createTestDb();
+    const viewer = await makeUser(db);
+    const gone = await makeUser(db, { status: "deleted", handle: "former_9", legalName: "Former member", identityId: null });
+    expect(await getProfile(db, gone.handle, { id: viewer.id, staff: false })).toBeNull();
+  });
+});

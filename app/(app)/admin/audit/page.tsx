@@ -123,10 +123,25 @@ function AuditEntry({ row: r }: { row: AuditRow }) {
         ) : null}
       </div>
       <p className="grid gap-0.5 text-[13px] text-ink-2 md:justify-items-end md:text-right">
-        <span className="truncate">{r.actor ? r.actor.legalName : "The system"}</span>
-        {r.targetType && r.targetId ? (
-          <span className="font-mono text-[12px] text-ink-3">
-            {r.targetType} {r.targetId.slice(0, 8)}
+        <span className="truncate">
+          {r.actor && r.actor.status !== "deleted" ? (
+            <Link href={`/mod/members/${r.actor.handle}`} className="hover:text-ink hover:underline">
+              {r.actor.legalName}
+            </Link>
+          ) : (
+            (r.actor?.legalName ?? "The system")
+          )}
+        </span>
+        {r.target ? (
+          <span className="max-w-full truncate text-ink-3">
+            <span className="sr-only">Target: </span>
+            {r.target.href ? (
+              <Link href={r.target.href} className="text-signal underline underline-offset-2">
+                {r.target.label}
+              </Link>
+            ) : (
+              r.target.label
+            )}
           </span>
         ) : null}
       </p>

@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import { rateLimits } from "@/lib/db/schema";
-import { sessionSecret } from "@/lib/env";
+import { getSessionSecret } from "@/lib/env";
 
 /**
  * Brute-force protection for the public /join surface (SPEC §11). Callers are strangers, so the key is a salted
@@ -16,7 +16,7 @@ export const JOIN_SUBMIT_LIMIT = { max: 12, windowSec: 3600 } as const;
 export function clientKey(headers: Headers): string {
   const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   const ip = forwarded || headers.get("x-real-ip") || "local";
-  return createHmac("sha256", sessionSecret).update(`client:${ip}`).digest("base64url").slice(0, 22);
+  return createHmac("sha256", getSessionSecret()).update(`client:${ip}`).digest("base64url").slice(0, 22);
 }
 
 /** Count one attempt. Returns false once the caller is over the limit for this window. */

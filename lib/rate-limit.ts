@@ -12,6 +12,13 @@ export const LIMITS = {
   flag: { max: 20, windowSec: 86400 },
   upload: { max: 40, windowSec: 86400 },
   domainCheck: { max: 30, windowSec: 3600 },
+  /** Composer previews render markdown (syntax highlighting, math) on the server: the most CPU-expensive action. */
+  preview: { max: 600, windowSec: 3600 },
+  edit: { max: 200, windowSec: 86400 },
+  collection: { max: 50, windowSec: 86400 },
+  /** Mutes, blocks, tag follows and space joins: cheap, but each changes feed queries for the member. */
+  social: { max: 300, windowSec: 86400 },
+  profile: { max: 60, windowSec: 86400 },
 } as const;
 
 export async function rateLimit(db: DbOrTx, action: keyof typeof LIMITS, userId: string) {
@@ -25,5 +32,5 @@ export async function rateLimit(db: DbOrTx, action: keyof typeof LIMITS, userId:
       set: { count: sql`${rateLimits.count} + 1` },
     })
     .returning({ count: rateLimits.count });
-  if (row.count > max) throw new UserError("You've hit today's limit for this. Try again later.", "rate_limited");
+  if (row.count > max) throw new UserError("You've reached the limit for this. Try again later.", "rate_limited");
 }

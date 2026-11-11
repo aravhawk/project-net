@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
 import { uploads, users, type Upload } from "@/lib/db/schema";
@@ -9,12 +9,13 @@ import { rateLimit } from "@/lib/rate-limit";
 import { mediaUrl } from "@/lib/media";
 import { getStorage, fullKey, thumbKey, type Storage } from "@/lib/storage";
 import { getModerationProvider, type ModerationProvider } from "@/lib/moderation/provider";
+import { getHashMatchProvider, type HashMatchProvider, type HashMatchResult } from "@/lib/moderation/hash-match";
 import { classify } from "@/lib/moderation/thresholds";
 import { MAX_UPLOAD_BYTES, moderationImage, processImage, type UploadPurpose } from "./image";
 
 export type UploadStatus = Upload["status"];
 export type UploadResult = { id: string; status: UploadStatus; url: string | null };
-export type UploadDeps = { storage?: Storage; provider?: ModerationProvider };
+export type UploadDeps = { storage?: Storage; provider?: ModerationProvider; hashMatch?: HashMatchProvider };
 
 /** After this many failed moderation attempts the upload is escalated to human review (still hidden from everyone else). */
 export const MAX_MODERATION_ATTEMPTS = 5;
@@ -75,6 +76,10 @@ export async function createUpload(
 
   const processed = await processImage(bytes, purpose);
 
+  // Known-abuse hash matching runs first: before anything is stored and before the model scan (SPEC 5.2 step 3).
+  const match = await runHashMatch(deps.hashMatch ?? getHashMatchProvider(), { image: processed.full, original: bytes, ownerId, purpose });
+  if (match.matched) return blockHashMatch(db, ownerId, purpose, processed.full, bytes, match, deps.hashMatch ?? getHashMatchProvider());
+
   const id = randomUUID(); // 122 bits of CSPRNG output: the storage keys are unguessable
   const keyFull = fullKey(id);
   const keyThumb = thumbKey(id);
@@ -108,6 +113,65 @@ export async function createUpload(
 
   const status = await moderateUpload(db, { id, ownerId, purpose, attempts: 0 }, processed.full, deps);
   return { id, status, url: uploadUrl(id, status) };
+}
+
+/** Fail closed: if the vendor can't answer, nothing is stored and the member tries again. */
+async function runHashMatch(provider: HashMatchProvider, input: Parameters<HashMatchProvider["check"]>[0]): Promise<HashMatchResult> {
+  try {
+    return await provider.check(input);
+  } catch (err) {
+    console.error("hash match unavailable", provider.name, err instanceof Error ? err.message : err);
+    throw new UserError("We couldn't check that image right now. Try again in a moment.", "scan_unavailable");
+  }
+}
+
+const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+
+/**
+ * A positive hash match. The image is never stored. The upload row is kept as rejected with the match evidence
+ * (provider, list, match id, SHA-256 of the file, never pixels), the event is audited with critical severity, and the
+ * member sees the same generic rejection as any other. Reporting and account action remain human processes.
+ */
+async function blockHashMatch(
+  db: Db,
+  ownerId: string,
+  purpose: UploadPurpose,
+  image: Buffer,
+  original: Buffer,
+  match: Extract<HashMatchResult, { matched: true }>,
+  provider: HashMatchProvider,
+): Promise<UploadResult> {
+  const id = randomUUID();
+  const hashMatch = {
+    provider: provider.name,
+    list: match.list,
+    matchId: match.matchId ?? null,
+    confidence: match.confidence ?? null,
+    sha256: sha256(original),
+    sha256Reencoded: sha256(image),
+    matchedAt: new Date().toISOString(),
+    ...(match.evidence ? { evidence: match.evidence } : {}),
+  };
+  await db.insert(uploads).values({
+    id,
+    ownerId,
+    purpose,
+    storageKey: "withheld", // nothing was written to storage
+    mime: "image/webp",
+    bytes: image.length,
+    status: "rejected",
+    scores: { provider: "hash_match", severity: "critical", hashMatch },
+  });
+  await audit(db, null, "upload.hash_match", { type: "upload", id }, {
+    severity: "critical",
+    ownerId,
+    purpose,
+    provider: provider.name,
+    list: match.list,
+    matchId: match.matchId ?? null,
+    sha256: hashMatch.sha256,
+  });
+  return { id, status: "rejected", url: null };
 }
 
 type Moderatable = Pick<Upload, "id" | "ownerId" | "purpose" | "attempts">;
@@ -209,4 +273,36 @@ export async function retryPendingUploads(db: Db, deps: UploadDeps = {}, limit =
     else resolved++;
   }
   return { checked: rows.length, resolved, stillPending };
+}
+
+/** What the owner sees for one of their own uploads (never anyone else's: no existence leak). */
+export async function getOwnUpload(db: DbOrTx, ownerId: string, id: string): Promise<(UploadResult & { purpose: UploadPurpose }) | null> {
+  const [row] = await db
+    .select({ id: uploads.id, status: uploads.status, purpose: uploads.purpose })
+    .from(uploads)
+    .where(and(eq(uploads.id, id), eq(uploads.ownerId, ownerId)))
+    .limit(1);
+  return row ? { id: row.id, status: row.status, url: uploadUrl(row.id, row.status), purpose: row.purpose } : null;
+}
+
+/** Minimum gap between moderation attempts triggered by the owner, so "check again" can't hammer the provider. */
+const OWNER_RETRY_GAP_MS = 15_000;
+
+/**
+ * Owner-triggered retry for an upload stuck in pending (the provider was down when it was uploaded). Same safe path
+ * as the cron retry: only a row that is still pending changes, attempts are counted, and repeated failure escalates
+ * to human review. Anything that is not pending just reports its status.
+ */
+export async function retryOwnUpload(db: Db, ownerId: string, id: string, deps: UploadDeps = {}) {
+  const [row] = await db.select().from(uploads).where(and(eq(uploads.id, id), eq(uploads.ownerId, ownerId))).limit(1);
+  if (!row) return null;
+  const done = (status: UploadStatus) => ({ id, status, url: uploadUrl(id, status), purpose: row.purpose });
+  if (row.status !== "pending") return done(row.status);
+
+  const at = typeof (row.scores as { at?: unknown } | null)?.at === "string" ? Date.parse((row.scores as { at: string }).at) : 0;
+  if (at && Date.now() - at < OWNER_RETRY_GAP_MS) return done("pending");
+
+  const obj = await (deps.storage ?? getStorage()).get(fullKey(id)).catch(() => null);
+  if (!obj) return done("pending"); // the cron closes out rows whose bytes are gone
+  return done(await moderateUpload(db, row, await bodyToBuffer(obj.body), deps));
 }

@@ -98,4 +98,18 @@ describe("console queries", () => {
     expect(await searchMembers(db, "%")).toEqual([]);
     expect(await searchMembers(db, "   ")).toEqual([]);
   });
+
+  it("lists deleted members as former members and keeps them out of name reviews", async () => {
+    const gone = await makeUser(db, { status: "deleted", invitedById: founder.id, nameStatus: "pending" });
+    await db.insert(nameReviews).values({ userId: gone.id, submittedName: "Alex Doe", reason: "provider_mismatch" });
+    expect(await listNameReviews(db)).toHaveLength(0);
+    const entry = await makeEntry(db, gone.id, { title: "Old work" });
+    const [a] = await Promise.all([makeUser(db)]);
+    await flagContent(db, a.id, { targetType: "entry", targetId: entry.id, reason: "spam" });
+    const [g] = await listFlagGroups(db);
+    expect(g.author).toMatchObject({ status: "deleted", legalName: "Former member", verified: false });
+    const dossier = await getMemberDossier(db, gone.handle);
+    expect(dossier?.self).toMatchObject({ status: "deleted", legalName: "Former member" });
+    expect((await searchMembers(db, gone.handle))[0]).toMatchObject({ status: "deleted", legalName: "Former member" });
+  });
 });

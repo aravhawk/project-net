@@ -4,11 +4,12 @@ import { ImageIcon } from "@phosphor-icons/react/dist/ssr";
 import { requireStaff } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { listHeldUploads } from "@/lib/moderation/queries";
+import { getHashMatchProvider } from "@/lib/moderation/hash-match";
 import { UPLOAD_PURPOSE_LABEL } from "@/lib/moderation/labels";
 import { relativeTime } from "@/lib/format";
 import { ConsoleSection } from "@/components/admin/section";
 import { EmptyState } from "@/components/shell/page";
-import { MemberName } from "@/components/member/member-name";
+import { StaffMember } from "@/components/moderation/staff-member";
 import { HeldImage, UploadActions } from "@/components/moderation/review-actions";
 
 export const metadata: Metadata = { title: "Images" };
@@ -16,6 +17,7 @@ export const metadata: Metadata = { title: "Images" };
 export default async function ImagesPage() {
   await requireStaff();
   const held = await listHeldUploads(await getDb());
+  const matching = getHashMatchProvider().configured;
 
   return (
     <ConsoleSection
@@ -41,8 +43,8 @@ export default async function ImagesPage() {
                 </p>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] text-ink-2">
                   <span>From</span>
-                  {u.owner ? <MemberName member={u.owner} /> : <span>a removed member</span>}
-                  {u.owner ? (
+                  {u.owner ? <StaffMember member={u.owner} /> : <span>a removed member</span>}
+                  {u.owner && u.owner.status !== "deleted" ? (
                     <Link href={`/mod/members/${u.owner.handle}`} className="text-[13px] text-signal underline underline-offset-2">
                       Review member
                     </Link>
@@ -67,6 +69,11 @@ export default async function ImagesPage() {
           ))}
         </ol>
       )}
+      {!matching ? (
+        <p className="mt-6 max-w-[62ch] px-4 text-[13px] leading-relaxed text-ink-3 sm:px-6">
+          Matching against known abuse imagery is not connected yet. Uploads are checked by the scanner only.
+        </p>
+      ) : null}
     </ConsoleSection>
   );
 }

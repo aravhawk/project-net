@@ -9,7 +9,7 @@ export type TreeNode = {
   legalName: string;
   memberNo: number;
   role: "member" | "moderator" | "founder";
-  status: "pending_verification" | "active" | "suspended" | "banned";
+  status: "pending_verification" | "active" | "suspended" | "banned" | "deleted";
   joinedAt: Date;
   /** Total members below this one. */
   descendants: number;
@@ -38,7 +38,7 @@ export async function getInviteTree(db: DbOrTx): Promise<{ roots: TreeNode[]; to
   const nodes = new Map<string, TreeNode>(
     rows.map((r) => [
       r.id,
-      { id: r.id, handle: r.handle, legalName: r.legalName, memberNo: r.memberNo, role: r.role, status: r.status, joinedAt: r.createdAt, descendants: 0, children: [] },
+      { id: r.id, handle: r.handle, legalName: r.status === "deleted" ? "Former member" : r.legalName, memberNo: r.memberNo, role: r.role, status: r.status, joinedAt: r.createdAt, descendants: 0, children: [] },
     ]),
   );
   const roots: TreeNode[] = [];

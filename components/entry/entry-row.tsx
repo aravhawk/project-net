@@ -6,13 +6,24 @@ import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/member/avatar";
 import { MemberName } from "@/components/member/member-name";
 import { KindMark, ProjectStatusTrack } from "./kind-mark";
+import { CollectionPicker } from "@/components/collections/collection-picker";
+import { RemoveFromCollection } from "@/components/collections/remove-from-collection";
 import { BookmarkButton, CommentCount, SignalButton } from "./entry-actions";
 
 /**
  * One entry in a feed. Rows are separated by the parent list's hairlines (use <EntryList>).
  * The whole row is clickable through a stretched title link; inner controls sit above it (z-10).
  */
-export function EntryRow({ card, showSpace = true }: { card: EntryCard; showSpace?: boolean }) {
+export function EntryRow({
+  card,
+  showSpace = true,
+  collectionId,
+}: {
+  card: EntryCard;
+  showSpace?: boolean;
+  /** Set on the owner's view of a collection: adds a Remove control to each row. */
+  collectionId?: string;
+}) {
   const href = `/e/${card.id}`;
   const isNote = card.kind === "note";
   const heading =
@@ -93,21 +104,33 @@ export function EntryRow({ card, showSpace = true }: { card: EntryCard; showSpac
         <Avatar name={card.author.legalName} src={card.author.avatarUrl} size={20} />
         <MemberName member={card.author} className="min-w-0" />
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {collectionId ? <RemoveFromCollection collectionId={collectionId} entryId={card.id} /> : null}
           <SignalButton entryId={card.id} count={card.signalCount} active={card.viewerSignaled} />
           <CommentCount entryId={card.id} count={card.commentCount} />
           <BookmarkButton entryId={card.id} active={card.viewerBookmarked} />
+          <CollectionPicker entryId={card.id} />
         </div>
       </footer>
     </article>
   );
 }
 
-export function EntryList({ cards, showSpace = true, empty }: { cards: EntryCard[]; showSpace?: boolean; empty?: React.ReactNode }) {
+export function EntryList({
+  cards,
+  showSpace = true,
+  empty,
+  collectionId,
+}: {
+  cards: EntryCard[];
+  showSpace?: boolean;
+  empty?: React.ReactNode;
+  collectionId?: string;
+}) {
   if (cards.length === 0) return <>{empty ?? null}</>;
   return (
     <div className="divide-y divide-rule border-y border-rule">
       {cards.map((c) => (
-        <EntryRow key={c.id} card={c} showSpace={showSpace} />
+        <EntryRow key={c.id} card={c} showSpace={showSpace} collectionId={collectionId} />
       ))}
     </div>
   );

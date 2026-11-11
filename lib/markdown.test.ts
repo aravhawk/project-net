@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderMarkdown } from "./markdown";
+import { renderBio, renderMarkdown } from "./markdown";
 
 const html = async (md: string) => (await renderMarkdown(md)).html;
 
@@ -152,5 +152,32 @@ describe("renderMarkdown: code and math", () => {
   it("does not execute harmful KaTeX input", async () => {
     const out = await html("$\\href{javascript:alert(1)}{x}$");
     expect(out).not.toMatch(/href="javascript:/i);
+  });
+});
+
+describe("renderBio", () => {
+  it("keeps inline formatting and makes links nofollow and external", async () => {
+    const out = await renderBio("I build **tide models**. See [my notes](https://example.org/notes).");
+    expect(out).toContain("<strong>tide models</strong>");
+    expect(out).toContain('href="https://example.org/notes"');
+    expect(out).toContain("nofollow");
+    expect(out).toContain('target="_blank"');
+  });
+
+  it("turns headings into paragraphs and drops images, tables and code blocks", async () => {
+    const out = await renderBio("# Big heading\n\n![x](https://evil.example/x.png)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nalert(1)\n```");
+    expect(out).not.toMatch(/<h1|<img|<table|<pre/);
+    expect(out).toContain("Big heading");
+  });
+
+  it("strips scripts, event handlers and javascript links", async () => {
+    const out = await renderBio('<script>alert(1)</script> [x](javascript:alert(1)) <b onclick="x()">hi</b>');
+    expect(out).not.toMatch(/<script|onclick|javascript:/i);
+  });
+
+  it("links mentions and returns an empty string for blank bios", async () => {
+    expect(await renderBio("Working with @ada_l")).toContain('href="/u/ada_l"');
+    expect(await renderBio("   ")).toBe("");
+    expect(await renderBio(null)).toBe("");
   });
 });

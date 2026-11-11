@@ -1,0 +1,113 @@
+import { DEV_SESSION_SECRET, isProductionRuntime } from "@/lib/env";
+
+/**
+ * Production environment validation (SPEC §11). Runs when a production server instance starts (instrumentation.ts)
+ * and fails with ONE message listing everything that is missing or unsafe, so a bad deployment is obvious in the
+ * first log line instead of surfacing as scattered 500s.
+ *
+ * It deliberately does not run at build or prerender time: CI builds have no secrets, and `isProductionRuntime`
+ * is false there. See lib/env.ts for what counts as production runtime.
+ */
+
+export type EnvReport = { errors: string[]; warnings: string[]; info: string[] };
+type Env = Record<string, string | undefined>;
+
+const set = (env: Env, key: string) => Boolean(env[key]?.trim());
+
+/**
+ * `mode` "production" requires every integration. "preview" (a Vercel preview deployment) still requires the database,
+ * auth, secrets and cron, but treats the vendor integrations (OpenAI, Blob, Resend) as warnings so previews stay usable.
+ */
+export function validateEnv(env: Env, mode: "production" | "preview" = "production"): EnvReport {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const info: string[] = [];
+  const vendor = mode === "production" ? errors : warnings;
+
+  // ---- database
+  const db = env.DATABASE_URL?.trim();
+  if (!db) errors.push("DATABASE_URL is not set (Neon pooled connection string). Production never uses the local database.");
+  else if (!/^postgres(ql)?:\/\//i.test(db)) errors.push("DATABASE_URL must be a postgres:// connection string.");
+
+  // ---- Clerk
+  const pk = env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim();
+  const sk = env.CLERK_SECRET_KEY?.trim();
+  if (!pk) errors.push("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY is not set.");
+  else if (!/^pk_(test|live)_/.test(pk)) errors.push("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY is not a Clerk publishable key (pk_...).");
+  if (!sk) errors.push("CLERK_SECRET_KEY is not set.");
+  else if (!/^sk_(test|live)_/.test(sk)) errors.push("CLERK_SECRET_KEY is not a Clerk secret key (sk_...).");
+  if (pk && sk && /^pk_live_/.test(pk) !== /^sk_live_/.test(sk)) {
+    errors.push("The Clerk publishable and secret keys belong to different instances (one live, one test).");
+  }
+  if (pk?.startsWith("pk_test_") && mode === "production") {
+    warnings.push("Clerk is using a development instance (pk_test_). Use the production instance's pk_live_ keys for the real site.");
+  }
+  if (env.PN_ALLOW_DEV_AUTH === "1") errors.push("PN_ALLOW_DEV_AUTH must not be set in production (it enables a forgeable local sign-in).");
+  if (!set(env, "CLERK_WEBHOOK_SIGNING_SECRET")) {
+    warnings.push(
+      "CLERK_WEBHOOK_SIGNING_SECRET is not set: /api/webhooks/clerk rejects every event, so email changes and account deletions in Clerk will not sync. Add the endpoint in the Clerk dashboard, then set it.",
+    );
+  }
+
+  // ---- secrets
+  const session = env.PN_SESSION_SECRET;
+  if (!session) errors.push("PN_SESSION_SECRET is not set (32+ random characters, for example `openssl rand -base64 32`).");
+  else if (session === DEV_SESSION_SECRET) errors.push("PN_SESSION_SECRET is still the development default.");
+  else if (session.length < 32) errors.push("PN_SESSION_SECRET is too short (use 32+ random characters).");
+  const cron = env.CRON_SECRET?.trim();
+  if (!cron) errors.push("CRON_SECRET is not set. Without it /api/cron/* answer 401 and invites, uploads and account deletions are never processed.");
+  else if (cron.length < 16) errors.push("CRON_SECRET is too short (use 16+ random characters).");
+
+  // ---- public URL
+  const appUrl = env.NEXT_PUBLIC_APP_URL?.trim();
+  if (!appUrl) errors.push("NEXT_PUBLIC_APP_URL is not set (the canonical https URL, no trailing slash).");
+  else {
+    try {
+      const u = new URL(appUrl);
+      if (u.protocol !== "https:") errors.push("NEXT_PUBLIC_APP_URL must be an https:// URL.");
+      else if (u.hostname === "localhost" || u.hostname.endsWith(".localhost")) errors.push("NEXT_PUBLIC_APP_URL points at localhost.");
+      if (appUrl.endsWith("/")) warnings.push("NEXT_PUBLIC_APP_URL should not end with a slash.");
+    } catch {
+      errors.push("NEXT_PUBLIC_APP_URL is not a valid URL.");
+    }
+  }
+
+  // ---- vendors
+  if (!set(env, "OPENAI_API_KEY")) vendor.push("OPENAI_API_KEY is not set: every uploaded image would be held for human review.");
+  if (!set(env, "BLOB_READ_WRITE_TOKEN")) vendor.push("BLOB_READ_WRITE_TOKEN is not set: uploads need Vercel Blob (the serverless disk is not persistent).");
+  if (!set(env, "RESEND_API_KEY")) vendor.push("RESEND_API_KEY is not set: invitations and digests would only be printed to the log.");
+  if (!set(env, "MAIL_FROM")) vendor.push('MAIL_FROM is not set (for example "The Project Network <hello@your-domain>", a sender verified in Resend).');
+  if (!set(env, "SUPPORT_EMAIL")) warnings.push("SUPPORT_EMAIL is not set: suspended members are not told where to appeal.");
+
+  // ---- optional verification providers
+  const github = set(env, "GITHUB_CLIENT_ID") && set(env, "GITHUB_CLIENT_SECRET");
+  const orcid = set(env, "ORCID_CLIENT_ID") && set(env, "ORCID_CLIENT_SECRET");
+  if (set(env, "GITHUB_CLIENT_ID") !== set(env, "GITHUB_CLIENT_SECRET")) warnings.push("GitHub verification is half configured (needs GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET).");
+  if (set(env, "ORCID_CLIENT_ID") !== set(env, "ORCID_CLIENT_SECRET")) warnings.push("ORCID verification is half configured (needs ORCID_CLIENT_ID and ORCID_CLIENT_SECRET).");
+  info.push(`Verification providers: GitHub ${github ? "on" : "off"}, ORCID ${orcid ? "on" : "off"}, domain on.`);
+  if (!github && !orcid) warnings.push("Only domain verification is available: GitHub and ORCID are not configured.");
+
+  return { errors, warnings, info };
+}
+
+export function formatReport(report: EnvReport): string {
+  const lines = [`Production configuration is incomplete (${report.errors.length} problem${report.errors.length === 1 ? "" : "s"}):`];
+  for (const e of report.errors) lines.push(`  - ${e}`);
+  return lines.join("\n");
+}
+
+let checked = false;
+
+/** Called once from instrumentation.ts on server start. No-op outside production runtime. Throws one readable error. */
+export function assertRuntimeConfig(env: Env = process.env): void {
+  if (!isProductionRuntime || checked) return;
+  const report = validateEnv(env, env.VERCEL_ENV === "preview" ? "preview" : "production");
+  for (const line of report.info) console.info(`[startup] ${line}`);
+  for (const w of report.warnings) console.warn(`[startup] warning: ${w}`);
+  if (report.errors.length > 0) {
+    const message = formatReport(report);
+    console.error(`[startup] ${message}`);
+    throw new Error(message);
+  }
+  checked = true;
+}

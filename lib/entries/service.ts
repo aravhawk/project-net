@@ -20,6 +20,7 @@ import { renderMarkdown } from "@/lib/markdown";
 import { screenText } from "@/lib/identity/screening";
 import { isStaff } from "@/lib/auth/viewer";
 import { isBlockedEitherWay, resolveMentionTargets } from "./mentions";
+import { assertEntryLinks, assertEntryNotSpam } from "./spam";
 import { parseEntryInput, type EntryInput } from "./validation";
 
 export type Actor = Pick<User, "id" | "role">;
@@ -130,6 +131,7 @@ export async function createEntry(db: Db, actor: Actor, rawInput: unknown): Prom
 
   await requireOwnCover(db, actor.id, input);
   const screening = await screenEntryText(screenParts(input));
+  await assertEntryNotSpam(db, actor, input);
   await rateLimit(db, "entry", actor.id);
 
   const rendered = await renderMarkdown(input.body);
@@ -204,6 +206,7 @@ export async function updateEntry(db: Db, actor: Actor, entryId: string, rawInpu
 
   await requireOwnCover(db, actor.id, input);
   const screening = await screenEntryText(screenParts(input));
+  await assertEntryLinks(db, actor, input);
   const rendered = await renderMarkdown(input.body);
   const previous = existing.bodyMd === input.body ? rendered : await renderMarkdown(existing.bodyMd);
   const added = rendered.mentions.filter((h) => !previous.mentions.includes(h));

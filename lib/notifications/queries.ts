@@ -23,9 +23,12 @@ export type NotificationItem = {
 /** Types the member muted in-app are neither listed nor counted. */
 const notMuted = sql`not exists (select 1 from notification_prefs p where p.user_id = ${notifications}.user_id and p.muted @> to_jsonb(${notifications}.type::text))`;
 
-/** Notifications from members who blocked, or were blocked by, the viewer are dropped. */
+/**
+ * Notifications from members who blocked, or were blocked by, the viewer are dropped, and so are those from
+ * members the viewer muted (including ones created before the mute).
+ */
 const actorVisible = (viewerId: string) =>
-  sql`(${notifications}.actor_id is null or not exists (select 1 from blocks b where (b.user_id = ${viewerId} and b.blocked_id = ${notifications}.actor_id) or (b.user_id = ${notifications}.actor_id and b.blocked_id = ${viewerId})))`;
+  sql`(${notifications}.actor_id is null or (not exists (select 1 from blocks b where (b.user_id = ${viewerId} and b.blocked_id = ${notifications}.actor_id) or (b.user_id = ${notifications}.actor_id and b.blocked_id = ${viewerId})) and not exists (select 1 from mutes m where m.user_id = ${viewerId} and m.target_type = 'user' and m.target = ${notifications}.actor_id::text)))`;
 
 const mine = (userId: string): SQL =>
   and(eq(notifications.userId, userId), notMuted, actorVisible(userId)) as SQL;

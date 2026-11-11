@@ -284,6 +284,8 @@ export function screenHandle(input: string): HandleScreen {
   const plainParts = parts.map((p) => p.replace(/\d+$/, "").replace(/^\d+/, ""));
   if (
     RESERVED_HANDLES.has(handle) ||
+    // `former_<member number>` is what a deleted member's tombstone is renamed to (lib/account/deletion.ts).
+    /^former_?\d+$/.test(handle) ||
     RESERVED_SKELETONS.has(handleSkeleton(handle)) ||
     plainParts.some((p) => RESERVED_PARTS.has(p)) ||
     RESERVED_PARTS.has(handle.replace(/\d+$/, ""))

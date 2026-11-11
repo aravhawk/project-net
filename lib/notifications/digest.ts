@@ -77,7 +77,7 @@ export async function runDigest(db: Db, send: Mailer, now = new Date()): Promise
   const isMonday = now.getUTCDay() === 1;
 
   const muted = sql`not exists (select 1 from notification_prefs p where p.user_id = ${notifications}.user_id and p.muted @> to_jsonb(${notifications}.type::text))`;
-  const actorOk = sql`(${notifications}.actor_id is null or not exists (select 1 from blocks b where (b.user_id = ${notifications}.user_id and b.blocked_id = ${notifications}.actor_id) or (b.user_id = ${notifications}.actor_id and b.blocked_id = ${notifications}.user_id)))`;
+  const actorOk = sql`(${notifications}.actor_id is null or (not exists (select 1 from blocks b where (b.user_id = ${notifications}.user_id and b.blocked_id = ${notifications}.actor_id) or (b.user_id = ${notifications}.actor_id and b.blocked_id = ${notifications}.user_id)) and not exists (select 1 from mutes m where m.user_id = ${notifications}.user_id and m.target_type = 'user' and m.target = ${notifications}.actor_id::text)))`;
   const pending = and(
     isNull(notifications.readAt),
     isNull(notifications.emailedAt),

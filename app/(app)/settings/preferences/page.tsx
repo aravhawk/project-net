@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DigestForm, ThemeChoice } from "@/components/settings/preferences";
 import { SettingsSection } from "@/components/settings/section";
+import { MutedSection } from "@/components/social/muted-section";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { getDigestPref } from "@/lib/identity/profile";
@@ -17,6 +18,9 @@ export default async function PreferencesPage() {
       </SettingsSection>
       <SettingsSection title="Email digest" description="A summary of notifications you have not read yet. In-app notifications always arrive.">
         <DigestForm value={digest} />
+      </SettingsSection>
+      <SettingsSection title="Muted" description="Members and tags you have muted stay out of your feeds and notifications. They are not told.">
+        <MutedSection viewerId={viewer.id} />
       </SettingsSection>
     </div>
   );

@@ -1,12 +1,19 @@
+import { headers } from "next/headers";
 import { ClerkProvider } from "@clerk/nextjs";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { clerkEnabled } from "@/lib/env";
 
-export function Providers({ children }: { children: React.ReactNode }) {
+/**
+ * Root providers. Reading the request's nonce (set by proxy.ts for the Content-Security-Policy) does two jobs:
+ * it hands the nonce to the inline theme script and to ClerkProvider, and it makes every page render per request,
+ * which a nonce-based CSP requires (a prerendered page has no request to take a nonce from).
+ */
+export async function Providers({ children }: { children: React.ReactNode }) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   const tree = (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange nonce={nonce}>
       <TooltipProvider delayDuration={250}>
         {children}
         <Toaster position="bottom-right" />
@@ -16,9 +23,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
   if (!clerkEnabled) return tree;
   return (
     <ClerkProvider
+      dynamic
+      nonce={nonce}
       signInUrl="/sign-in"
       signUpUrl="/sign-up"
       appearance={{
+        // See the layer order at the top of app/globals.css: Clerk's CSS goes below our Tailwind utilities.
+        cssLayerName: "clerk",
         variables: {
           colorPrimary: "oklch(0.47 0.19 264)",
           borderRadius: "4px",

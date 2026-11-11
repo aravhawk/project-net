@@ -36,8 +36,9 @@ export function ConsoleNav({ items, label, className }: { items: ConsoleNavItem[
               >
                 {item.label}
                 {item.count ? (
-                  <span className="type-meta" aria-label={`${item.count} waiting`}>
-                    {item.count > 99 ? "99+" : item.count}
+                  <span className="type-meta">
+                    <span aria-hidden>{item.count > 99 ? "99+" : item.count}</span>
+                    <span className="sr-only">{item.count} waiting</span>
                   </span>
                 ) : null}
                 {active ? <span aria-hidden className="absolute inset-x-0 -bottom-px h-[2px] bg-signal" /> : null}

@@ -10,6 +10,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { renderMarkdown } from "@/lib/markdown";
 import { screenText } from "@/lib/identity/screening";
 import { isBlockedEitherWay, resolveMentionTargets } from "@/lib/entries/mentions";
+import { assertCommentNotSpam } from "@/lib/entries/spam";
 import { COMMENT_EDIT_WINDOW_MS, FieldError, MAX_COMMENT_DEPTH, commentInput, fieldErrors } from "@/lib/entries/validation";
 import type { Actor } from "@/lib/entries/service";
 
@@ -68,6 +69,7 @@ export async function createComment(
   }
 
   const screening = await screenBody(body);
+  await assertCommentNotSpam(db, actor, entry.id, body);
   await rateLimit(db, "comment", actor.id);
 
   const rendered = await renderMarkdown(body);

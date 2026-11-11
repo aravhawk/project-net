@@ -90,15 +90,15 @@ async function HomeFeed({ viewer, scope }: { viewer: { id: string; role: "member
       );
     }
     const stats = await getFollowStats(db, viewer.id);
-    const nothing = stats.following === 0 && stats.spaces === 0 && stats.watches === 0;
+    const nothing = stats.following === 0 && stats.spaces === 0 && stats.watches === 0 && stats.tags === 0;
     return (
       <EmptyState
         icon={<SquaresFourIcon />}
         title={nothing ? "Your feed starts with a space" : "Quiet for now"}
         body={
           nothing
-            ? "Following shows work from members you follow, spaces you have joined, and projects you watch. Join a space to fill it, or look through Discover to find people worth following."
-            : "Nothing new from the members, spaces, and projects you follow. Discover shows what is active across the network."
+            ? "Following shows work from members you follow, spaces you have joined, tags you follow, and projects you watch. Join a space to fill it, or look through Discover to find people worth following."
+            : "Nothing new from the members, spaces, tags, and projects you follow. Discover shows what is active across the network."
         }
         action={
           <div className="flex flex-wrap gap-2">

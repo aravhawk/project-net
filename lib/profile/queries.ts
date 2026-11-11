@@ -4,7 +4,9 @@ import type { DbOrTx } from "@/lib/db";
 import { entries, users, verifications, type Link as MemberLink } from "@/lib/db/schema";
 import { loadMemberRef } from "@/lib/members/refs";
 import type { MemberRef } from "@/components/member/member-name";
+import { renderBio } from "@/lib/markdown";
 import { hasBlocked, isBlockedBy } from "@/lib/social/blocks";
+import { hasMutedMember } from "@/lib/social/mutes";
 import { getFollowCounts, isFollowing } from "@/lib/social/follows";
 
 export type ProfileBadge = {
@@ -17,6 +19,8 @@ export type Profile = {
   ref: MemberRef;
   role: "member" | "moderator" | "founder";
   bio: string | null;
+  /** The bio rendered as sanitized markdown-lite HTML. Empty when there is no bio. */
+  bioHtml: string;
   location: string | null;
   pronouns: string | null;
   links: MemberLink[];
@@ -27,6 +31,7 @@ export type Profile = {
   isSelf: boolean;
   viewerFollows: boolean;
   viewerBlocked: boolean;
+  viewerMuted: boolean;
   /** Private: only populated for the profile owner. */
   counts: { followers: number; following: number } | null;
 };
@@ -71,10 +76,10 @@ export async function getProfile(
     .limit(1);
   if (!u) return null;
   const isSelf = u.id === viewer.id;
-  if (!isSelf && u.status !== "active" && !viewer.staff) return null;
+  if (!isSelf && (u.status !== "active" || u.deletionRequestedAt) && !viewer.staff) return null;
   if (!isSelf && (await isBlockedBy(db, viewer.id, u.id))) return null;
 
-  const [ref, vs, inviter, working, viewerFollows, viewerBlocked, counts] = await Promise.all([
+  const [ref, vs, inviter, working, viewerFollows, viewerBlocked, viewerMuted, counts, bioHtml] = await Promise.all([
     loadMemberRef(db, u.id),
     db
       .select({
@@ -103,7 +108,9 @@ export async function getProfile(
       : Promise.resolve([]),
     isSelf ? Promise.resolve(false) : isFollowing(db, viewer.id, u.id),
     isSelf ? Promise.resolve(false) : hasBlocked(db, viewer.id, u.id),
+    isSelf ? Promise.resolve(false) : hasMutedMember(db, viewer.id, u.id),
     isSelf ? getFollowCounts(db, u.id) : Promise.resolve(null),
+    renderBio(u.bio),
   ]);
   if (!ref) return null;
 
@@ -114,6 +121,7 @@ export async function getProfile(
     ref,
     role: u.role,
     bio: u.bio,
+    bioHtml,
     location: u.location,
     pronouns: u.pronouns,
     links: (u.links ?? []).filter((l) => safeUrl(l.url)),
@@ -124,6 +132,7 @@ export async function getProfile(
     isSelf,
     viewerFollows,
     viewerBlocked,
+    viewerMuted,
     counts,
   };
 }

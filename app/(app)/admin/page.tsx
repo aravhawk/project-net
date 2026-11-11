@@ -16,7 +16,7 @@ import { Field, Input, Select } from "@/components/ui/field";
 export const metadata: Metadata = { title: "Members" };
 
 const ROLES = ["member", "moderator", "founder"] as const;
-const STATUSES = ["active", "pending_verification", "suspended", "banned"] as const;
+const STATUSES = ["active", "pending_verification", "suspended", "banned", "deleted"] as const;
 
 function oneOf<T extends string>(v: string | undefined, list: readonly T[]): T | undefined {
   return list.find((x) => x === v);
@@ -129,7 +129,8 @@ function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: st
         </thead>
         <tbody role="rowgroup" className="block divide-y divide-rule md:table-row-group">
           {rows.map((m) => {
-            const editable = m.role !== "founder" && m.id !== viewerId && (m.status === "active" || m.role === "moderator");
+            const editable = m.role !== "founder" && m.id !== viewerId && m.status !== "deleted" && (m.status === "active" || m.role === "moderator");
+            const former = m.status === "deleted";
             return (
               <tr key={m.id} role="row" className="grid gap-1.5 py-4 transition-colors hover:bg-paper-2/50 md:table-row md:py-0">
                 <td role="cell" data-label="No." className={`${cell} type-meta md:pl-6`}>
@@ -139,7 +140,7 @@ function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: st
                   <Link href={`/mod/members/${m.handle}`} className="grid min-w-0 gap-0.5 hover:[&>span:first-child]:underline">
                     <span className="truncate font-medium text-ink">{m.legalName}</span>
                     <span className="truncate text-[13px] text-ink-3">
-                      @{m.handle} <span className="hidden lg:inline">· {m.email}</span>
+                      {former ? "Deleted account" : <>@{m.handle} <span className="hidden lg:inline">· {m.email}</span></>}
                     </span>
                   </Link>
                 </td>

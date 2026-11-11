@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { ArrowUpRightIcon, CheckCircleIcon, EyeSlashIcon, PlusIcon } from "@phosphor-icons/react/dist/ssr";
+import { ArrowUpRightIcon, CheckCircleIcon, EyeSlashIcon } from "@phosphor-icons/react/dist/ssr";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
@@ -24,12 +24,14 @@ import { Avatar } from "@/components/member/avatar";
 import { MemberName } from "@/components/member/member-name";
 import { KindMark, ProjectStatusTrack } from "@/components/entry/kind-mark";
 import { BookmarkButton, CommentCount, SignalButton } from "@/components/entry/entry-actions";
+import { CollectionPicker } from "@/components/collections/collection-picker";
 import { Prose } from "@/components/entry/prose";
 import { EntryMenu } from "@/components/entry/entry-menu";
 import { WatchButton } from "@/components/entry/watch-button";
 import { CollaboratorsManager } from "@/components/entry/collaborators-manager";
+import { LeaveProject } from "@/components/entry/leave-project";
 import { Discussion } from "@/components/entry/discussion";
-import { Button } from "@/components/ui/button";
+import { InlineUpdate } from "@/components/entry/inline-update";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -139,17 +141,11 @@ function Tags({ tags }: { tags: string[] }) {
 function UpdatesTimeline({ cards, canPost, projectId }: { cards: EntryCard[]; canPost: boolean; projectId: string }) {
   return (
     <section id="updates" aria-labelledby="updates-title" className="mx-4 scroll-mt-20 border-t border-rule pt-8 sm:mx-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-3">
         <h2 id="updates-title" className="type-display flex items-baseline gap-3 text-[1.625rem] text-ink">
           Updates <span className="font-mono text-xs text-ink-3 tabular-nums">{cards.length}</span>
         </h2>
-        {canPost ? (
-          <Button asChild variant="outline" size="sm">
-            <Link href={`/new?project=${projectId}`}>
-              <PlusIcon /> Post update
-            </Link>
-          </Button>
-        ) : null}
+        {canPost ? <InlineUpdate projectId={projectId} /> : null}
       </div>
       {cards.length === 0 ? (
         <p className="mt-5 max-w-[52ch] text-sm leading-relaxed text-ink-3">
@@ -226,6 +222,13 @@ export default async function EntryPage({ params }: Props) {
     aside.push(
       <RailSection key="collab" title="Collaborators">
         <CollaboratorsManager projectId={entry.id} collaborators={withCollaborators} />
+      </RailSection>,
+    );
+  }
+  if (kind === "project" && flags.canPostUpdate && !flags.isAuthor) {
+    aside.push(
+      <RailSection key="leave" title="Your role">
+        <LeaveProject projectId={entry.id} viewerId={viewer.id} />
       </RailSection>,
     );
   }
@@ -357,6 +360,7 @@ export default async function EntryPage({ params }: Props) {
         <div className="flex items-center gap-1.5 sm:gap-2 border-y border-rule px-4 py-3 sm:px-6">
           <SignalButton entryId={entry.id} count={entry.signalCount} active={flags.signaled} size="md" />
           <BookmarkButton entryId={entry.id} active={flags.bookmarked} showLabel />
+          <CollectionPicker entryId={entry.id} variant="button" />
           {kind === "project" ? <WatchButton projectId={entry.id} active={flags.watching} /> : null}
           <CommentCount entryId={entry.id} count={entry.commentCount} />
           <div className="ml-auto">

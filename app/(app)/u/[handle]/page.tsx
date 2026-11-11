@@ -10,6 +10,7 @@ import {
   PencilSimpleIcon,
   ProhibitIcon,
   SealCheckIcon,
+  SpeakerSlashIcon,
 } from "@phosphor-icons/react/dist/ssr";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
@@ -20,6 +21,10 @@ import { longDate, memberNo } from "@/lib/format";
 import { Page, EmptyState } from "@/components/shell/page";
 import { Avatar } from "@/components/member/avatar";
 import { FollowButton } from "@/components/member/follow-button";
+import { UnmuteButton } from "@/components/member/mute-controls";
+import { Prose } from "@/components/entry/prose";
+import { ProfileCollections } from "@/components/collections/profile-collections";
+import { listMemberCollections } from "@/lib/collections/service";
 import { ProfileMenu, UnblockButton } from "@/components/member/profile-menu";
 import { EntryList } from "@/components/entry/entry-row";
 import { Button } from "@/components/ui/button";
@@ -64,6 +69,22 @@ export default async function ProfilePage({
   return (
     <Page>
       <ProfileHeader profile={profile} />
+      {profile.viewerMuted && !profile.viewerBlocked ? (
+        <div className="mx-4 mb-4 flex flex-wrap items-center justify-between gap-3 border-y border-rule py-4 sm:mx-6">
+          <p className="inline-flex max-w-[56ch] items-start gap-2 text-[15px] leading-relaxed text-ink-2">
+            <SpeakerSlashIcon className="mt-1 size-4 shrink-0 text-ink-3" aria-hidden />
+            <span>
+              You muted {profile.ref.legalName}. Their work stays out of your feeds and notifications, but this page still shows it.
+            </span>
+          </p>
+          <UnmuteButton targetId={profile.ref.id} name={profile.ref.legalName} />
+        </div>
+      ) : null}
+      {!profile.viewerBlocked ? (
+        <Suspense fallback={null}>
+          <ProfileCollectionsSection viewer={{ id: viewer.id, role: viewer.role }} profile={profile} />
+        </Suspense>
+      ) : null}
       {profile.viewerBlocked ? (
         <div className="mx-4 mt-2 flex flex-wrap items-center justify-between gap-3 border-y border-rule py-4 sm:mx-6">
           <p className="inline-flex items-center gap-2 text-[15px] text-ink-2">
@@ -159,7 +180,7 @@ function ProfileHeader({ profile }: { profile: Profile }) {
         ) : (
           <>
             {!profile.viewerBlocked ? <FollowButton targetId={ref.id} name={ref.legalName} following={profile.viewerFollows} /> : null}
-            <ProfileMenu targetId={ref.id} name={ref.legalName} blocked={profile.viewerBlocked} />
+            <ProfileMenu targetId={ref.id} name={ref.legalName} blocked={profile.viewerBlocked} muted={profile.viewerMuted} />
           </>
         )}
         {profile.counts ? (
@@ -179,7 +200,7 @@ function ProfileHeader({ profile }: { profile: Profile }) {
         </ul>
       ) : null}
 
-      {profile.bio ? <p className="mt-5 max-w-[60ch] text-[16px] leading-relaxed whitespace-pre-line text-ink">{profile.bio}</p> : null}
+      {profile.bioHtml ? <Prose html={profile.bioHtml} className="mt-5 max-w-[60ch] text-[16px] leading-relaxed" /> : null}
 
       <dl className="mt-6 divide-y divide-rule border-y border-rule text-[15px]">
         {details.map((d) => (
@@ -191,6 +212,11 @@ function ProfileHeader({ profile }: { profile: Profile }) {
       </dl>
     </header>
   );
+}
+
+async function ProfileCollectionsSection({ viewer, profile }: { viewer: { id: string; role: "member" | "moderator" | "founder" }; profile: Profile }) {
+  const collections = await listMemberCollections(await getDb(), feedViewer(viewer), profile.ref.id);
+  return <ProfileCollections collections={collections} isSelf={profile.isSelf} />;
 }
 
 function VerificationBadge({ badge }: { badge: ProfileBadge }) {

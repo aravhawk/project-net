@@ -25,6 +25,7 @@ export type AdminMemberRow = {
   memberNo: number;
   handle: string;
   legalName: string;
+  /** Empty for deleted accounts, whose personal data has been purged. */
   email: string;
   role: User["role"];
   status: User["status"];
@@ -75,7 +76,11 @@ export async function listMembers(db: DbOrTx, f: MemberFilters): Promise<{ rows:
     total,
     page,
     pages,
-    rows: rows.map(({ extraSlots, used, ...r }) => ({ ...r, slots: { cap: Math.max(0, 10 + extraSlots), used } })),
+    rows: rows.map(({ extraSlots, used, ...r }) => ({
+      ...r,
+      ...(r.status === "deleted" ? { legalName: "Former member", email: "", inviter: r.inviter } : {}),
+      slots: { cap: Math.max(0, 10 + extraSlots), used },
+    })),
   };
 }
 
@@ -88,6 +93,7 @@ export async function setMemberRole(db: Db, actorId: string, targetId: string, r
     if (!target) throw new UserError("That member doesn't exist.", "not_found");
     if (target.id === actor.id) throw new UserError("You can't change your own role.", "forbidden");
     if (target.role === "founder") throw new UserError("Founders can't be changed from the console.", "forbidden");
+    if (target.status === "deleted") throw new UserError("This account was deleted by the member. Nothing can be changed.", "invalid");
     if (target.status !== "active" && role === "moderator") throw new UserError("Only active members can be moderators.", "invalid");
     if (target.role === role) return { changed: false };
     await tx.update(users).set({ role }).where(eq(users.id, target.id));
@@ -110,7 +116,7 @@ export async function grantSlots(db: Db, actorId: string, targetId: string, delt
   return db.transaction(async (tx) => {
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
     if (!target) throw new UserError("That member doesn't exist.", "not_found");
-    if (target.status === "banned") throw new UserError("Banned members can't receive slots.", "invalid");
+    if (target.status === "banned" || target.status === "deleted") throw new UserError("Banned or deleted members can't receive slots.", "invalid");
     await tx.insert(slotGrants).values({ userId: target.id, delta, reason, grantedById: actor.id });
     const [updated] = await tx
       .update(users)

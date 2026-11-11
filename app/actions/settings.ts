@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireActiveMember } from "@/lib/auth/viewer";
+import { rateLimit } from "@/lib/rate-limit";
 import { getDb } from "@/lib/db";
 import { runForm, text, type FormState } from "@/lib/form-state";
 import { changeHandle, changeName, setDigestPref, updateProfile } from "@/lib/identity/profile";
@@ -26,7 +27,9 @@ export async function updateProfileAction(_prev: FormState, form: FormData): Pro
   const viewer = await requireActiveMember();
   const result = await runForm(
     async () => {
-      await updateProfile(await getDb(), viewer.id, {
+      const db = await getDb();
+      await rateLimit(db, "profile", viewer.id);
+      await updateProfile(db, viewer.id, {
         bio: text(form, "bio"),
         location: text(form, "location"),
         pronouns: text(form, "pronouns"),

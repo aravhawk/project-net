@@ -1,3 +1,11 @@
+/*
+ * Cascade order. Clerk's components inject their own (unlayered) CSS, which would beat every Tailwind utility
+ * in our `appearance.elements` class names. Clerk is told to put its styles in the `clerk` layer
+ * (components/providers.tsx, cssLayerName), and that layer sits below `utilities`, so our classes win.
+ * This statement must come before the Tailwind import.
+ */
+@layer theme, base, clerk, components, utilities;
+
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";

@@ -6,7 +6,7 @@ import { jpeg, makeUser, memoryStorage, png, solid } from "@/test/mod-fixtures";
 import { auditLog, rateLimits, uploads } from "@/lib/db/schema";
 import type { Db } from "@/lib/db/core";
 import type { ModerationProvider, ModerationResult } from "@/lib/moderation/provider";
-import { createUpload, canViewUpload, retryPendingUploads, MAX_MODERATION_ATTEMPTS } from "./service";
+import { createUpload, canViewUpload, getOwnUpload, retryOwnUpload, retryPendingUploads, MAX_MODERATION_ATTEMPTS } from "./service";
 import { MAX_UPLOAD_BYTES, sniffImage } from "./image";
 import { UserError } from "@/lib/errors";
 
@@ -205,5 +205,40 @@ describe("upload pipeline", () => {
     const bad = () => provider(async () => ({ provider: "mock", categories: { hate: 0.99 }, flagged: true }));
     for (let i = 0; i < 5; i++) expect((await run(await png(), "inline", bad())).status).toBe("rejected");
     await expect(run(await png(), "inline", bad())).rejects.toMatchObject({ code: "rate_limited" });
+  });
+
+  describe("owner status and retry", () => {
+    it("tells only the owner the true status of an upload", async () => {
+      const held = await run(await png(), "inline", provider(async () => ({ provider: "mock", categories: { sexual: 0.5 }, flagged: false })));
+      expect(await getOwnUpload(db, ownerId, held.id)).toEqual({ id: held.id, status: "held", url: `/media/${held.id}`, purpose: "inline" });
+      const stranger = (await makeUser(db)).id;
+      expect(await getOwnUpload(db, stranger, held.id)).toBeNull();
+      expect(await getOwnUpload(db, ownerId, crypto.randomUUID())).toBeNull();
+      const bad = await run(await png(), "inline", provider(async () => ({ provider: "mock", categories: { hate: 0.99 }, flagged: true })));
+      expect(await getOwnUpload(db, ownerId, bad.id)).toMatchObject({ status: "rejected", url: null });
+    });
+
+    it("lets the owner retry a pending upload, throttled, and only their own", async () => {
+      const failing = provider(async () => {
+        throw new Error("down");
+      });
+      const res = await run(await png(), "inline", failing);
+      expect(res.status).toBe("pending");
+
+      // Throttled right after a failed attempt: no new provider call.
+      const ok = provider(async () => clean());
+      expect(await retryOwnUpload(db, ownerId, res.id, { storage, provider: ok })).toMatchObject({ status: "pending" });
+      expect(ok.calls).toBe(0);
+
+      // Once the gap has passed it goes through the normal path.
+      await db.update(uploads).set({ scores: { provider: "mock", error: "down", at: new Date(Date.now() - 60_000).toISOString() } }).where(eq(uploads.id, res.id));
+      const stranger = (await makeUser(db)).id;
+      expect(await retryOwnUpload(db, stranger, res.id, { storage, provider: ok })).toBeNull();
+      expect(await retryOwnUpload(db, ownerId, res.id, { storage, provider: ok })).toMatchObject({ status: "approved", url: `/media/${res.id}` });
+      expect(ok.calls).toBe(1);
+      // Settled uploads just report their status.
+      expect(await retryOwnUpload(db, ownerId, res.id, { storage, provider: ok })).toMatchObject({ status: "approved" });
+      expect(ok.calls).toBe(1);
+    });
   });
 });

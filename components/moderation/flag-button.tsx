@@ -8,13 +8,10 @@ import { flagAction } from "@/app/actions/moderation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { Textarea } from "@/components/ui/field";
 import { FLAG_REASON_OPTIONS, type FlagReasonValue } from "@/lib/moderation/labels";
-import { cn } from "@/lib/utils";
+import { ReasonFields } from "@/components/moderation/reason-fields";
 
 type Target = { targetType: "entry" | "comment"; targetId: string };
-
-const DETAIL_MAX = 500; // mirrors FLAG_DETAIL_MAX in lib/moderation/flags.ts (server-only module)
 
 /**
  * Flag an entry or comment. `menu-item` renders a DropdownMenuItem that opens the dialog; `button` renders a small
@@ -119,65 +116,19 @@ function FlagDialog({ open, onOpenChange, targetType, targetId }: Target & { ope
             </DialogDescription>
           </DialogHeader>
 
-          <fieldset className="grid gap-0.5" aria-describedby={error ? `${uid}-error` : undefined}>
-            <legend className="mb-1.5 text-sm font-medium text-ink">What is wrong with it?</legend>
-            {FLAG_REASON_OPTIONS.map((o) => {
-              const id = `${uid}-${o.value}`;
-              const checked = reason === o.value;
-              return (
-                <label
-                  key={o.value}
-                  htmlFor={id}
-                  className={cn(
-                    "flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 transition-colors",
-                    checked ? "border-signal bg-signal-wash" : "border-transparent hover:bg-paper-2",
-                    "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-signal/40",
-                  )}
-                >
-                  <input
-                    id={id}
-                    type="radio"
-                    name={`${uid}-reason`}
-                    value={o.value}
-                    checked={checked}
-                    onChange={() => {
-                      setReason(o.value);
-                      setError(null);
-                    }}
-                    className="mt-1 size-4 shrink-0 accent-signal"
-                  />
-                  <span className="grid gap-0.5">
-                    <span className="text-[15px] font-medium leading-snug text-ink">{o.label}</span>
-                    <span className="text-[13px] leading-snug text-ink-2">{o.description}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </fieldset>
-
-          <div className="grid gap-1.5">
-            <label htmlFor={`${uid}-detail`} className="flex items-baseline justify-between text-sm font-medium text-ink">
-              <span>Anything a moderator should know</span>
-              <span className="text-xs font-normal text-ink-3">Optional</span>
-            </label>
-            <Textarea
-              id={`${uid}-detail`}
-              value={detail}
-              maxLength={DETAIL_MAX}
-              rows={3}
-              onChange={(e) => setDetail(e.target.value)}
-              className="min-h-20 resize-y"
-            />
-            <p className="text-right font-mono text-xs text-ink-3 tabular-nums">
-              {detail.length} / {DETAIL_MAX}
-            </p>
-          </div>
-
-          {error ? (
-            <p id={`${uid}-error`} role="alert" className="text-[13px] leading-snug text-danger">
-              {error}
-            </p>
-          ) : null}
+          <ReasonFields
+            uid={uid}
+            options={FLAG_REASON_OPTIONS}
+            reason={reason}
+            onReason={(v) => {
+              setReason(v);
+              setError(null);
+            }}
+            detail={detail}
+            onDetail={setDetail}
+            legend="What is wrong with it?"
+            error={error}
+          />
 
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={pending}>

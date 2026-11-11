@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import { bookmarks, entries, signals, spaces, uploads } from "@/lib/db/schema";
 import { excerpt } from "@/lib/format";
@@ -52,7 +52,11 @@ export async function hydrateEntryCards(db: DbOrTx, ids: string[], viewerId: str
   const [authors, parents, mySignals, myBookmarks] = await Promise.all([
     loadMemberRefs(db, rows.map((r) => r.e.authorId)),
     parentIds.length
-      ? db.select({ id: entries.id, title: entries.title }).from(entries).where(inArray(entries.id, parentIds))
+      ? // A deleted or hidden project does not lend its title to its updates.
+        db
+          .select({ id: entries.id, title: entries.title })
+          .from(entries)
+          .where(and(inArray(entries.id, parentIds), isNull(entries.deletedAt), isNull(entries.hiddenAt)))
       : Promise.resolve([]),
     db
       .select({ id: signals.entryId })

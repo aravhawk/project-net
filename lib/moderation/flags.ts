@@ -61,6 +61,23 @@ function notifyAuthor(tx: Tx, type: FlagTargetType, target: Target, action: "hid
 }
 
 /**
+ * How much one flagger's report counts: 0 when they are the subject's direct inviter or invitee (lineage can't
+ * brigade), 1.5 for flaggers with 3 or more upheld flags, otherwise 1.
+ */
+export async function flaggerWeight(
+  tx: Tx,
+  flagger: { id: string; invitedById: string | null },
+  subject: { id: string; invitedById: string | null },
+): Promise<number> {
+  if (subject.invitedById === flagger.id || flagger.invitedById === subject.id) return 0;
+  const [{ upheld }] = await tx
+    .select({ upheld: sql<number>`count(*)`.mapWith(Number) })
+    .from(flags)
+    .where(and(eq(flags.userId, flagger.id), eq(flags.outcome, "upheld")));
+  return upheld >= TRUSTED_FLAGGER_UPHELD ? 1.5 : 1;
+}
+
+/**
  * Flag an entry or comment. Weighting (SPEC 5): 0 when the flagger is the author's direct inviter or invitee
  * (lineage can't brigade), 1.5 for flaggers with 3 or more upheld flags, otherwise 1. Flagging your own content is not allowed.
  * When open weight reaches FLAG_HIDE_THRESHOLD the item is hidden pending review, except founders' content, which is only queued.
@@ -85,16 +102,7 @@ export async function flagContent(
     const [author] = await tx.select({ id: users.id, role: users.role, invitedById: users.invitedById }).from(users).where(eq(users.id, target.authorId));
     if (!author) throw new UserError("That content is no longer available.", "not_found");
 
-    const inLineage = author.invitedById === flagger.id || flagger.invitedById === author.id;
-    let weight = 1;
-    if (inLineage) weight = 0;
-    else {
-      const [{ upheld }] = await tx
-        .select({ upheld: sql<number>`count(*)`.mapWith(Number) })
-        .from(flags)
-        .where(and(eq(flags.userId, flagger.id), eq(flags.outcome, "upheld")));
-      if (upheld >= TRUSTED_FLAGGER_UPHELD) weight = 1.5;
-    }
+    const weight = await flaggerWeight(tx, flagger, author);
 
     const inserted = await tx
       .insert(flags)

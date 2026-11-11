@@ -1,0 +1,299 @@
+import "server-only";
+import { and, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import type { Db } from "@/lib/db";
+import {
+  appeals,
+  blocks,
+  bookmarks,
+  collectionItems,
+  collections,
+  comments,
+  domainClaims,
+  entries,
+  entryCollaborators,
+  flags,
+  follows,
+  invites,
+  mutes,
+  nameReviews,
+  notificationPrefs,
+  notifications,
+  projectWatches,
+  rateLimits,
+  signals,
+  spaceMembers,
+  tagFollows,
+  uploads,
+  users,
+  verifications,
+} from "@/lib/db/schema";
+import { ACCOUNT_DELETION_GRACE_DAYS } from "@/lib/env";
+import { UserError } from "@/lib/errors";
+import { audit } from "@/lib/audit";
+
+/**
+ * Account deletion (SPEC §7.3, §9, §11): a member asks, nothing is removed for 30 days, they can cancel by signing in,
+ * then a maintenance job purges the account.
+ *
+ * The users row is NEVER deleted. It becomes a tombstone ("Former member", status deleted) so the invite lineage
+ * stays intact and the inviter's slot stays consumed (their invite row remains `redeemed`). Everything else the member
+ * made or held is removed.
+ */
+
+export const GRACE_MS = ACCOUNT_DELETION_GRACE_DAYS * 86_400_000;
+
+export const deletionDate = (requestedAt: Date) => new Date(requestedAt.getTime() + GRACE_MS);
+
+export type DeletionSource = "member" | "clerk";
+
+// ---------------------------------------------------------------- request / cancel
+/** Start (or report) the grace period. Idempotent. Founders cannot be deleted from the app (SPEC §3). */
+export async function requestAccountDeletion(
+  db: Db,
+  userId: string,
+  opts: { source: DeletionSource; now?: Date } = { source: "member" },
+): Promise<{ requestedAt: Date; deletesOn: Date; alreadyRequested: boolean }> {
+  const now = opts.now ?? new Date();
+  return db.transaction(async (tx) => {
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+    if (!user || user.status === "deleted") throw new UserError("Account not found.", "not_found");
+    if (user.role === "founder") {
+      throw new UserError("Founder accounts are changed from the command line, not from settings.", "founder");
+    }
+    if (user.deletionRequestedAt) {
+      return { requestedAt: user.deletionRequestedAt, deletesOn: deletionDate(user.deletionRequestedAt), alreadyRequested: true };
+    }
+    await tx.update(users).set({ deletionRequestedAt: now }).where(eq(users.id, userId));
+    // Nobody should join under a member who is leaving: open invitations are cancelled now (their slots free up).
+    await tx
+      .update(invites)
+      .set({ status: "revoked", reservedEmail: null, reservedAt: null })
+      .where(and(eq(invites.issuerId, userId), eq(invites.status, "open")));
+    await audit(tx, userId, "account.deletion_requested", { type: "user", id: userId }, { source: opts.source });
+    return { requestedAt: now, deletesOn: deletionDate(now), alreadyRequested: false };
+  });
+}
+
+/** Cancel a pending deletion. Only possible while the member can still sign in. */
+export async function cancelAccountDeletion(db: Db, userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+    if (!user || user.status === "deleted") throw new UserError("Account not found.", "not_found");
+    if (!user.deletionRequestedAt) return;
+    await tx.update(users).set({ deletionRequestedAt: null }).where(eq(users.id, userId));
+    await audit(tx, userId, "account.deletion_cancelled", { type: "user", id: userId });
+  });
+}
+
+// ---------------------------------------------------------------- purge
+export type PurgeDeps = {
+  /** Remove one object from storage. Must succeed when the object is already gone. */
+  deleteObject: (key: string) => Promise<void>;
+  /** Delete the identity provider account (Clerk user id). Must succeed when it is already gone. */
+  deleteIdentity: (identityId: string) => Promise<void>;
+};
+
+const chunks = <T,>(items: T[], size = 500): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+};
+
+/** Handle for the tombstone. `former_` handles are reserved in lib/identity/screening.ts so nobody can take one first. */
+const tombstoneHandle = (memberNo: number) => `former_${memberNo}`;
+
+/**
+ * Purge one account whose grace period is over. One transaction: any failure (storage, identity provider, SQL) rolls
+ * back and the next maintenance run retries, so a half-purged account cannot exist. Returns "skipped" when the account
+ * is already deleted, is a founder, was cancelled in the meantime, or is not yet due.
+ */
+export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now = new Date()): Promise<"purged" | "skipped"> {
+  return db.transaction(async (tx) => {
+    // Locking the row makes "member cancels" and "cron purges" mutually exclusive.
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+    if (!user || user.status === "deleted" || user.role === "founder") return "skipped";
+    if (!user.deletionRequestedAt || user.deletionRequestedAt.getTime() + GRACE_MS > now.getTime()) return "skipped";
+
+    // ---- what is being removed
+    const mine = tx.select({ id: entries.id }).from(entries).where(eq(entries.authorId, userId));
+    // The member's entries, plus updates other members posted under the member's projects (they belong to those timelines).
+    const doomed = tx
+      .select({ id: entries.id })
+      .from(entries)
+      .where(or(eq(entries.authorId, userId), inArray(entries.parentId, mine)));
+    const doomedComments = tx
+      .select({ id: comments.id })
+      .from(comments)
+      .where(or(inArray(comments.entryId, doomed), eq(comments.authorId, userId)));
+
+    const survivingCommentEntries = (
+      await tx
+        .selectDistinct({ id: comments.entryId })
+        .from(comments)
+        .where(and(eq(comments.authorId, userId), notInArray(comments.entryId, doomed)))
+    ).map((r) => r.id);
+    const survivingSignalEntries = (
+      await tx
+        .select({ id: signals.entryId })
+        .from(signals)
+        .where(and(eq(signals.userId, userId), notInArray(signals.entryId, doomed)))
+    ).map((r) => r.id);
+
+    // ---- storage first: a failure here aborts the whole purge and leaves every row in place for the retry
+    const owned = await tx.select({ id: uploads.id }).from(uploads).where(eq(uploads.ownerId, userId));
+    const keys = owned.flatMap(({ id }) => [`${id}/full.webp`, `${id}/thumb.webp`]);
+    for (const batch of chunks(keys, 8)) await Promise.all(batch.map((key) => deps.deleteObject(key)));
+
+    // ---- the identity provider account (already gone is fine)
+    if (user.identityId && !user.identityId.startsWith("dev:")) await deps.deleteIdentity(user.identityId);
+
+    // ---- moderation and notification rows that point at what is going away
+    await tx
+      .delete(notifications)
+      .where(
+        or(
+          eq(notifications.userId, userId),
+          eq(notifications.actorId, userId),
+          inArray(notifications.entryId, doomed),
+          inArray(notifications.commentId, doomedComments),
+        ),
+      );
+    await tx
+      .delete(flags)
+      .where(
+        or(
+          and(eq(flags.targetType, "entry"), inArray(flags.targetId, doomed)),
+          and(eq(flags.targetType, "comment"), inArray(flags.targetId, doomedComments)),
+          and(eq(flags.targetType, "user"), eq(flags.targetId, userId)),
+        ),
+      );
+    // Flags the member raised stay for moderation history, without their free-text.
+    await tx.update(flags).set({ detail: null }).where(and(eq(flags.userId, userId), isNotNull(flags.detail)));
+
+    // ---- comments
+    await tx
+      .update(entries)
+      .set({ acceptedCommentId: null })
+      .where(inArray(entries.acceptedCommentId, tx.select({ id: comments.id }).from(comments).where(eq(comments.authorId, userId))));
+    await tx.delete(comments).where(inArray(comments.entryId, doomed));
+    // A comment that other members replied to keeps its place in the thread, emptied. Others are deleted outright.
+    const hasReplies = sql`exists (select 1 from comments r where r.parent_id = ${comments.id})`;
+    await tx
+      .update(comments)
+      .set({ bodyMd: "", bodyHtml: "", deletedAt: sql`coalesce(${comments.deletedAt}, now())` })
+      .where(and(eq(comments.authorId, userId), hasReplies));
+    await tx.delete(comments).where(and(eq(comments.authorId, userId), sql`not ${hasReplies}`));
+
+    // ---- entries and everything hanging off them
+    await tx.delete(signals).where(inArray(signals.entryId, doomed));
+    await tx.delete(bookmarks).where(inArray(bookmarks.entryId, doomed));
+    await tx.delete(projectWatches).where(inArray(projectWatches.entryId, doomed));
+    await tx.delete(entryCollaborators).where(inArray(entryCollaborators.entryId, doomed));
+    await tx.delete(collectionItems).where(inArray(collectionItems.entryId, doomed));
+    await tx.update(users).set({ currentProjectId: null }).where(inArray(users.currentProjectId, doomed));
+    await tx.delete(entries).where(inArray(entries.id, doomed));
+
+    // ---- the member's own relationships and saved things
+    await tx.delete(signals).where(eq(signals.userId, userId));
+    await tx.delete(bookmarks).where(eq(bookmarks.userId, userId));
+    await tx.delete(follows).where(or(eq(follows.followerId, userId), eq(follows.followeeId, userId)));
+    await tx.delete(projectWatches).where(eq(projectWatches.userId, userId));
+    await tx.delete(blocks).where(or(eq(blocks.userId, userId), eq(blocks.blockedId, userId)));
+    await tx.delete(mutes).where(or(eq(mutes.userId, userId), and(eq(mutes.targetType, "user"), eq(mutes.target, userId))));
+    await tx.delete(tagFollows).where(eq(tagFollows.userId, userId));
+    await tx.delete(spaceMembers).where(eq(spaceMembers.userId, userId));
+    await tx.delete(entryCollaborators).where(eq(entryCollaborators.userId, userId));
+    await tx.update(entryCollaborators).set({ addedById: null }).where(eq(entryCollaborators.addedById, userId));
+    const ownCollections = tx.select({ id: collections.id }).from(collections).where(eq(collections.ownerId, userId));
+    await tx.delete(collectionItems).where(inArray(collectionItems.collectionId, ownCollections));
+    await tx.delete(collections).where(eq(collections.ownerId, userId));
+    await tx.delete(notificationPrefs).where(eq(notificationPrefs.userId, userId));
+    await tx.delete(verifications).where(eq(verifications.userId, userId));
+    await tx.delete(domainClaims).where(eq(domainClaims.userId, userId));
+    await tx.delete(nameReviews).where(eq(nameReviews.userId, userId));
+    await tx.delete(appeals).where(eq(appeals.userId, userId));
+    await tx.delete(rateLimits).where(sql`${rateLimits.key} like ${`%:${userId}`}`);
+
+    // ---- counters that other members' entries show
+    for (const ids of chunks(survivingCommentEntries)) {
+      await tx
+        .update(entries)
+        .set({ commentCount: sql`(select count(*)::int from comments c where c.entry_id = ${entries.id} and c.deleted_at is null)` })
+        .where(inArray(entries.id, ids));
+    }
+    for (const ids of chunks(survivingSignalEntries)) {
+      await tx
+        .update(entries)
+        .set({ signalCount: sql`(select count(*)::int from signals s where s.entry_id = ${entries.id})` })
+        .where(inArray(entries.id, ids));
+    }
+
+    // ---- invitations: open ones are revoked, private notes and mailboxes are cleared, lineage ids stay
+    await tx
+      .update(invites)
+      .set({ status: "revoked", reservedEmail: null, reservedAt: null })
+      .where(and(eq(invites.issuerId, userId), eq(invites.status, "open")));
+    await tx.update(invites).set({ note: null }).where(and(eq(invites.issuerId, userId), isNotNull(invites.note)));
+    await tx.update(invites).set({ boundEmail: null }).where(and(eq(invites.issuerId, userId), eq(invites.status, "revoked")));
+    await tx.update(invites).set({ boundEmail: null, reservedEmail: null }).where(eq(invites.redeemedById, userId));
+
+    // ---- uploads (objects were removed above)
+    await tx.delete(uploads).where(eq(uploads.ownerId, userId));
+
+    // ---- tombstone
+    await tx
+      .update(users)
+      .set({
+        status: "deleted",
+        role: "member",
+        identityId: null,
+        email: `deleted+${userId}@invalid.local`,
+        handle: tombstoneHandle(user.memberNo),
+        legalName: "Former member",
+        nameStatus: "unchecked",
+        nameChangedAt: null,
+        bio: null,
+        location: null,
+        pronouns: null,
+        links: [],
+        avatarUploadId: null,
+        currentProjectId: null,
+        extraSlots: 0,
+        lastSeenAt: null,
+      })
+      .where(eq(users.id, userId));
+    await audit(tx, null, "account.purged", { type: "user", id: userId }, { memberNo: user.memberNo });
+    return "purged";
+  });
+}
+
+/** Accounts whose grace period is over, oldest request first. */
+export async function listDueAccounts(db: Db, now = new Date(), limit = 5): Promise<string[]> {
+  const cutoff = new Date(now.getTime() - GRACE_MS);
+  const rows = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(ne(users.status, "deleted"), ne(users.role, "founder"), isNotNull(users.deletionRequestedAt), lte(users.deletionRequestedAt, cutoff)))
+    .orderBy(users.deletionRequestedAt)
+    .limit(limit);
+  return rows.map((r) => r.id);
+}
+
+/** Maintenance step: purge due accounts, a few per run so one slow account cannot starve the rest of the job. */
+export async function purgeDueAccounts(
+  db: Db,
+  deps: PurgeDeps,
+  opts: { now?: Date; limit?: number } = {},
+): Promise<{ purged: number; failed: number }> {
+  let purged = 0;
+  let failed = 0;
+  for (const id of await listDueAccounts(db, opts.now, opts.limit)) {
+    try {
+      if ((await purgeAccount(db, id, deps, opts.now)) === "purged") purged++;
+    } catch (err) {
+      failed++;
+      console.error("account purge failed", id, err);
+    }
+  }
+  return { purged, failed };
+}

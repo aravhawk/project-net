@@ -15,13 +15,14 @@ export default async function ModLayout({ children }: { children: React.ReactNod
     { href: "/mod", label: "Flags", count: counts.flags, exact: true },
     { href: "/mod/images", label: "Images", count: counts.images },
     { href: "/mod/names", label: "Names", count: counts.names },
+    { href: "/mod/appeals", label: "Appeals", count: counts.appeals },
     { href: "/mod/members", label: "Members" },
   ];
   if (viewer.role === "founder") items.push({ href: "/admin", label: "Admin" });
 
   return (
     <Page wide>
-      <PageHeader title="Moderation" description="Review what members flag, check held images and names, and look after the members behind them. Every action is recorded." />
+      <PageHeader title="Moderation" description="Review what members flag and report, check held images and names, answer appeals, and look after the members behind them. Every action is recorded." />
       <div className="px-4 sm:px-6">
         <ConsoleNav items={items} label="Moderation sections" />
       </div>

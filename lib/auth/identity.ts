@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
-import { clerkEnabled, devAuthEnabled, sessionSecret } from "@/lib/env";
+import { clerkEnabled, devAuthEnabled, getSessionSecret } from "@/lib/env";
 
 /**
  * Identity = "who is authenticated" (Clerk user, or a dev cookie identity).
@@ -13,7 +13,7 @@ export type Identity = { id: string; email: string | null };
 const DEV_COOKIE = "pn_dev_identity";
 
 function sign(value: string) {
-  return createHmac("sha256", sessionSecret).update(value).digest("base64url");
+  return createHmac("sha256", getSessionSecret()).update(value).digest("base64url");
 }
 
 export async function getIdentity(): Promise<Identity | null> {
@@ -40,20 +40,29 @@ export async function getIdentityEmail(identity: Identity): Promise<string | nul
   if (identity.email) return identity.email.toLowerCase();
   if (!clerkEnabled) return null;
   const { clerkClient } = await import("@clerk/nextjs/server");
-  const client = await clerkClient();
-  const user = await client.users.getUser(identity.id);
-  const primary = user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId);
-  if (!primary || primary.verification?.status !== "verified") return null;
-  return primary.emailAddress.toLowerCase();
+  try {
+    const user = await (await clerkClient()).users.getUser(identity.id);
+    const primary = user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId);
+    if (!primary || primary.verification?.status !== "verified") return null;
+    return primary.emailAddress.toLowerCase();
+  } catch (err) {
+    // A session can outlive its Clerk user for up to a minute (the account was deleted). That is "no email", not a crash.
+    if ((err as { status?: number })?.status === 404) return null;
+    throw err;
+  }
 }
 
 /** Clerk public metadata for the identity (invite code is copied here from Clerk invitations). */
 export async function getIdentityMetadata(identity: Identity): Promise<Record<string, unknown>> {
   if (!clerkEnabled) return {};
   const { clerkClient } = await import("@clerk/nextjs/server");
-  const client = await clerkClient();
-  const user = await client.users.getUser(identity.id);
-  return (user.publicMetadata ?? {}) as Record<string, unknown>;
+  try {
+    const user = await (await clerkClient()).users.getUser(identity.id);
+    return (user.publicMetadata ?? {}) as Record<string, unknown>;
+  } catch (err) {
+    if ((err as { status?: number })?.status === 404) return {};
+    throw err;
+  }
 }
 
 /** Development only: start a cookie identity for an email. */

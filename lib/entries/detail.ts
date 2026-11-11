@@ -60,7 +60,15 @@ export async function loadEntryDetail(db: Db, viewer: DetailViewer, id: string):
     if (await isBlockedEitherWay(db, viewer.id, entry.authorId)) return null;
   }
 
-  const collabRows = entry.kind === "project" ? await db.select({ id: entryCollaborators.userId }).from(entryCollaborators).where(eq(entryCollaborators.entryId, entry.id)) : [];
+  // Collaborators who left the network (suspended, banned, deleted) are not listed.
+  const collabRows =
+    entry.kind === "project"
+      ? await db
+          .select({ id: entryCollaborators.userId })
+          .from(entryCollaborators)
+          .innerJoin(users, eq(users.id, entryCollaborators.userId))
+          .where(and(eq(entryCollaborators.entryId, entry.id), eq(users.status, "active")))
+      : [];
 
   const parentRow =
     entry.parentId && entry.kind === "update"
@@ -107,7 +115,7 @@ function visible(viewer: DetailViewer) {
   return and(
     isNull(entries.deletedAt),
     viewer.staff ? undefined : or(isNull(entries.hiddenAt), eq(entries.authorId, viewer.id)),
-    sql`exists (select 1 from ${users} where ${users}.id = ${entries}.author_id and ${users}.status = 'active')`,
+    sql`exists (select 1 from ${users} where ${users}.id = ${entries}.author_id and ${users}.status = 'active' and ${users}.deletion_requested_at is null)`,
     sql`not exists (select 1 from ${blocks} where (${blocks}.user_id = ${viewer.id} and ${blocks}.blocked_id = ${entries}.author_id) or (${blocks}.user_id = ${entries}.author_id and ${blocks}.blocked_id = ${viewer.id}))`,
   );
 }
