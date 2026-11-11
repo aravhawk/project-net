@@ -56,7 +56,7 @@ export function SignalButton({
         <LightningIcon weight={state.active ? "fill" : "regular"} className={size === "sm" ? "size-3.5" : "size-4"} />
       </motion.span>
       <span>{state.count}</span>
-      {size === "md" ? <span className="font-sans">{state.active ? "Signaled" : "Signal"}</span> : null}
+      {size === "md" ? <span className="font-sans max-[420px]:sr-only">{state.active ? "Signaled" : "Signal"}</span> : null}
     </button>
   );
 }

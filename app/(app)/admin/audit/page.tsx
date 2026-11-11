@@ -122,7 +122,7 @@ function AuditEntry({ row: r }: { row: AuditRow }) {
           </details>
         ) : null}
       </div>
-      <p className="grid gap-0.5 text-[13px] text-ink-2 md:justify-items-end md:text-right">
+      <p className="grid min-w-0 gap-0.5 text-[13px] text-ink-2 md:justify-items-end md:text-right">
         <span className="truncate">
           {r.actor && r.actor.status !== "deleted" ? (
             <Link href={`/mod/members/${r.actor.handle}`} className="hover:text-ink hover:underline">
@@ -133,7 +133,7 @@ function AuditEntry({ row: r }: { row: AuditRow }) {
           )}
         </span>
         {r.target ? (
-          <span className="max-w-full truncate text-ink-3">
+          <span className="block max-w-full min-w-0 truncate text-ink-3">
             <span className="sr-only">Target: </span>
             {r.target.href ? (
               <Link href={r.target.href} className="text-signal underline underline-offset-2">

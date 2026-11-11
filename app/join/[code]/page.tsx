@@ -13,7 +13,7 @@ import { allowAttempt, clientKey, JOIN_VIEW_LIMIT } from "@/lib/invites/throttle
 
 export const metadata: Metadata = { title: "Your invitation", robots: { index: false, follow: false } };
 
-const LINE = "Membership is by invitation, and every member is vouched for by someone.";
+const LINE = "Every member here was vouched for by someone.";
 
 export default async function JoinPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;

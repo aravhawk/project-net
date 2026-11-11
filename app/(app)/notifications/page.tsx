@@ -1,3 +1,4 @@
+import { LocalClock } from "@/components/ui/local-time";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BellSimpleIcon, ChecksIcon } from "@phosphor-icons/react/dist/ssr";
@@ -77,7 +78,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
               <ul className="divide-y divide-rule border-y border-rule">
                 {g.items.map((n) => (
                   <li key={n.id}>
-                    <Row n={n} />
+                    <Row n={n} now={now} />
                   </li>
                 ))}
               </ul>
@@ -96,7 +97,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   );
 }
 
-function Row({ n }: { n: NotificationItem }) {
+function Row({ n, now }: { n: NotificationItem; now: Date }) {
   const body = (
     <>
       {n.actor ? (
@@ -111,9 +112,13 @@ function Row({ n }: { n: NotificationItem }) {
         {n.parts.verb}
         {n.parts.object ? <span className="font-medium text-ink"> {n.parts.object}</span> : null}
       </span>
-      <time dateTime={n.createdAt.toISOString()} title={n.createdAt.toLocaleString("en")} className="type-meta shrink-0 self-start pt-0.5">
-        {relativeTime(n.createdAt)}
-      </time>
+      {now.getTime() - n.createdAt.getTime() < 86_400_000 ? (
+        <time dateTime={n.createdAt.toISOString()} className="type-meta shrink-0 self-start pt-0.5">
+          {relativeTime(n.createdAt)}
+        </time>
+      ) : (
+        <LocalClock date={n.createdAt.toISOString()} className="type-meta shrink-0 self-start pt-0.5" />
+      )}
     </>
   );
   const cls = cn(

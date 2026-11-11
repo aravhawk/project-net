@@ -49,14 +49,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
         <PageHeader
           title={<span className="inline-flex items-baseline gap-1"><HashIcon className="size-[0.7em] self-center text-ink-3" aria-hidden />{tag}</span>}
           description={`${plural(total, "entry", "entries")} with this tag.`}
-          actions={
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/search">Back to search</Link>
-            </Button>
-          }
+          actions={<TagActions tag={tag} following={following} muted={muted} />}
         />
         <div className="grid gap-3 px-4 pb-5 sm:px-6">
-          <TagActions tag={tag} following={following} muted={muted} />
           {muted ? (
             <p className="inline-flex max-w-[60ch] items-start gap-2 text-[13px] leading-relaxed text-ink-3">
               <SpeakerSlashIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />

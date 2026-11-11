@@ -133,7 +133,7 @@ function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: st
             const former = m.status === "deleted";
             return (
               <tr key={m.id} role="row" className="grid gap-1.5 py-4 transition-colors hover:bg-paper-2/50 md:table-row md:py-0">
-                <td role="cell" data-label="No." className={`${cell} type-meta md:pl-6`}>
+                <td role="cell" className={`${cell} type-meta md:pl-6`}>
                   {memberNo(m.memberNo)}
                 </td>
                 <td role="cell" className={`${cell} md:max-w-[17rem]`}>

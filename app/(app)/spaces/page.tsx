@@ -13,7 +13,7 @@ export default async function SpacesPage() {
   const spaces = await listSpaces(await getDb(), viewer.id);
 
   return (
-    <Page wide>
+    <Page>
       <PageHeader
         title="Spaces"
         description="Every entry belongs to one space. Joining a space brings its work into your Following feed."
@@ -22,11 +22,8 @@ export default async function SpacesPage() {
         <EmptyState title="No spaces yet" body="Founders create spaces. Once there are some, they will be listed here." />
       ) : (
         <ol className="divide-y divide-rule border-y border-rule">
-          {spaces.map((s, i) => (
-            <li key={s.id} className="group relative grid gap-x-8 gap-y-4 px-4 py-7 transition-colors hover:bg-paper-2/60 sm:px-6 md:grid-cols-[2.5rem_minmax(0,1fr)_14rem] md:items-start">
-              <span aria-hidden className="type-meta hidden pt-2 md:block">
-                {String(i + 1).padStart(2, "0")}
-              </span>
+          {spaces.map((s) => (
+            <li key={s.id} className="group relative grid gap-x-8 gap-y-4 px-4 py-7 transition-colors hover:bg-paper-2/60 sm:px-6 md:grid-cols-[minmax(0,1fr)_14rem] md:items-start">
               <div className="min-w-0">
                 <h2 className="type-display text-[1.75rem] leading-[1.15] text-ink md:text-[2rem]">
                   <Link href={`/s/${s.slug}`} className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-signal">
