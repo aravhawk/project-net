@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import { uploads, users, verifications } from "@/lib/db/schema";
-import { mediaUrl } from "@/lib/media";
+import { approvedMediaUrl } from "@/lib/media-sign";
 import type { MemberRef } from "@/components/member/member-name";
 
 /** Load display refs (name, handle, avatar, verified) for a set of member ids. */
@@ -30,7 +30,7 @@ export async function loadMemberRefs(db: DbOrTx, ids: string[]): Promise<Map<str
         handle: r.handle,
         legalName: r.legalName,
         memberNo: r.memberNo,
-        avatarUrl: r.avatarStatus === "approved" ? mediaUrl(r.avatarUploadId, "thumb") : null,
+        avatarUrl: r.avatarStatus === "approved" ? approvedMediaUrl(r.avatarUploadId, "thumb") : null,
         verified: Boolean(r.verified),
       },
     ]),

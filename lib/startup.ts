@@ -1,4 +1,5 @@
 import { DEV_SESSION_SECRET, isProductionRuntime } from "@/lib/env";
+import { parseMediaBase } from "@/lib/media-config";
 
 /**
  * Production environment validation (SPEC §11). Runs when a production server instance starts (instrumentation.ts)
@@ -70,6 +71,49 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
     } catch {
       errors.push("NEXT_PUBLIC_APP_URL is not a valid URL.");
     }
+  }
+
+  // ---- media host (Cloudflare CSAM scanning)
+  const mediaRaw = env.MEDIA_BASE_URL?.trim();
+  if (mediaRaw) {
+    let valid = true;
+    let u: URL | null = null;
+    try {
+      u = new URL(mediaRaw);
+    } catch {
+      valid = false;
+      errors.push("MEDIA_BASE_URL is not a valid URL (for example https://media.theprojectz.net).");
+    }
+    if (u && u.protocol !== "https:") {
+      valid = false;
+      errors.push("MEDIA_BASE_URL must be an https:// URL.");
+    }
+    if (u && valid) {
+      if (u.pathname !== "/" || u.search || u.hash) errors.push("MEDIA_BASE_URL must be just the origin, with no path (https://media.theprojectz.net).");
+      if (u.hostname === "localhost" || u.hostname.endsWith(".localhost")) errors.push("MEDIA_BASE_URL points at localhost.");
+      try {
+        if (appUrl && new URL(appUrl).host.toLowerCase() === parseMediaBase(mediaRaw)?.host) {
+          errors.push("MEDIA_BASE_URL must be a different hostname from NEXT_PUBLIC_APP_URL (for example media.<your-domain>): the media hostname is the one that sits behind Cloudflare.");
+        }
+      } catch {
+        // an invalid NEXT_PUBLIC_APP_URL is already reported above
+      }
+      if (mediaRaw.endsWith("/")) warnings.push("MEDIA_BASE_URL should not end with a slash.");
+    }
+    const zone = set(env, "CLOUDFLARE_ZONE_ID");
+    const token = set(env, "CLOUDFLARE_API_TOKEN");
+    if (zone !== token) {
+      warnings.push("Cache purge is half configured (needs CLOUDFLARE_ZONE_ID and CLOUDFLARE_API_TOKEN).");
+    } else if (!zone) {
+      warnings.push(
+        "CLOUDFLARE_ZONE_ID and CLOUDFLARE_API_TOKEN are not set: a revoked or deleted image can stay cached at Cloudflare for up to 12 hours.",
+      );
+    }
+    info.push("Media host: approved images are served from MEDIA_BASE_URL through Cloudflare.");
+  } else if (mode === "production") {
+    warnings.push(
+      "MEDIA_BASE_URL is not set: CSAM scanning via Cloudflare is not active (images are served only through the login-gated /media route, which Cloudflare cannot scan). See README, Production setup.",
+    );
   }
 
   // ---- vendors

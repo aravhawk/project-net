@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { rateLimits } from "@/lib/db/schema";
 import { clerkEnabled, cronSecret } from "@/lib/env";
 import { expireInvites } from "@/lib/invites/service";
+import { purgeUploads } from "@/lib/media-purge";
 import { storage } from "@/lib/storage";
 import { retryPendingUploads } from "@/lib/uploads/service";
 
@@ -17,6 +18,7 @@ const RATE_LIMIT_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
 /** Real side effects for the account purge: object storage and (with Clerk configured) the Clerk user. */
 const purgeDeps: PurgeDeps = {
   deleteObject: (key) => storage.del(key),
+  purgeMedia: purgeUploads,
   // Already deleted (the member removed it in Clerk, or an earlier attempt got this far) counts as done.
   deleteIdentity: (identityId) => (clerkEnabled ? deleteClerkUser(identityId) : Promise.resolve()),
 };

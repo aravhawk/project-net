@@ -85,4 +85,13 @@ describe("buildCsp", () => {
     expect(directive(dev, "connect-src")).toContain("ws:");
     expect(dev).not.toContain("upgrade-insecure-requests");
   });
+
+  it("allows the media origin for images only when one is configured", () => {
+    const base = { nonce: "n", clerkPublishableKey: PK };
+    expect(directive(buildCsp(base), "img-src")).not.toContain("https://media.theprojectz.net");
+    const csp = buildCsp({ ...base, mediaOrigin: "https://media.theprojectz.net" });
+    expect(directive(csp, "img-src")).toContain("https://media.theprojectz.net");
+    expect(directive(csp, "script-src")).not.toContain("https://media.theprojectz.net");
+    expect(directive(csp, "connect-src")).not.toContain("https://media.theprojectz.net");
+  });
 });

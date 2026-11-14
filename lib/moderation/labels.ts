@@ -59,6 +59,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "upload.approve": "Image approved",
   "upload.reject": "Image rejected",
   "upload.hold": "Image held",
+  "upload.revoke": "Image approval withdrawn",
   "upload.reject.critical": "Image rejected (critical)",
   "user.warn": "Member warned",
   "user.suspend": "Member suspended",

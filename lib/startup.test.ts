@@ -9,6 +9,9 @@ const good = {
   PN_SESSION_SECRET: "x".repeat(40),
   CRON_SECRET: "c".repeat(24),
   NEXT_PUBLIC_APP_URL: "https://theprojectz.net",
+  MEDIA_BASE_URL: "https://media.theprojectz.net",
+  CLOUDFLARE_ZONE_ID: "zone",
+  CLOUDFLARE_API_TOKEN: "token",
   OPENAI_API_KEY: "sk-openai",
   BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_x",
   RESEND_API_KEY: "re_x",
@@ -85,5 +88,40 @@ describe("validateEnv", () => {
     expect(r.warnings.join(" ")).toContain("GitHub verification is half configured");
     expect(r.warnings.join(" ")).toContain("ORCID verification is half configured");
     expect(r.warnings.join(" ")).toContain("Only domain verification");
+  });
+
+  describe("media host", () => {
+    it("accepts an https media hostname that differs from the app hostname", () => {
+      expect(validateEnv(good).errors).toEqual([]);
+    });
+
+    it("rejects http, a path, localhost, garbage and the app's own hostname", () => {
+      const errors = (MEDIA_BASE_URL: string) => validateEnv({ ...good, MEDIA_BASE_URL }).errors.join(" ");
+      expect(errors("http://media.theprojectz.net")).toContain("https://");
+      expect(errors("https://media.theprojectz.net/images")).toContain("origin");
+      expect(errors("https://media.localhost")).toContain("localhost");
+      expect(errors("not a url")).toContain("valid URL");
+      expect(errors("https://theprojectz.net")).toContain("different hostname");
+      expect(errors("https://THEPROJECTZ.net")).toContain("different hostname");
+    });
+
+    it("warns in production, but not on a preview, when it is not set: Cloudflare scanning is not active", () => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { MEDIA_BASE_URL: _m, ...rest } = good;
+      const prod = validateEnv(rest, "production");
+      expect(prod.errors).toEqual([]);
+      expect(prod.warnings.join(" ")).toContain("CSAM scanning via Cloudflare is not active");
+      expect(validateEnv(rest, "preview").warnings.join(" ")).not.toContain("CSAM");
+    });
+
+    it("warns when set without purge credentials, or with only one of them", () => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { CLOUDFLARE_ZONE_ID: _z, CLOUDFLARE_API_TOKEN: _t, ...none } = good;
+      const without = validateEnv(none);
+      expect(without.errors).toEqual([]);
+      expect(without.warnings.join(" ")).toContain("up to 12 hours");
+      const half = validateEnv({ ...none, CLOUDFLARE_ZONE_ID: "zone" });
+      expect(half.warnings.join(" ")).toContain("half configured");
+    });
   });
 });

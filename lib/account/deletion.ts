@@ -91,6 +91,11 @@ export type PurgeDeps = {
   deleteObject: (key: string) => Promise<void>;
   /** Delete the identity provider account (Clerk user id). Must succeed when it is already gone. */
   deleteIdentity: (identityId: string) => Promise<void>;
+  /**
+   * Drop the Cloudflare-cached copies of these (approved) uploads once the purge has committed. Best effort: it must not
+   * throw, and a failure never undoes the purge (lib/media-purge.ts).
+   */
+  purgeMedia?: (uploadIds: string[]) => Promise<unknown>;
 };
 
 const chunks = <T,>(items: T[], size = 500): T[][] => {
@@ -108,11 +113,13 @@ const tombstoneHandle = (memberNo: number) => `former_${memberNo}`;
  * is already deleted, is a founder, was cancelled in the meantime, or is not yet due.
  */
 export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now = new Date()): Promise<"purged" | "skipped"> {
-  return db.transaction(async (tx) => {
+  // Approved uploads may be cached at Cloudflare. They are purged from the cache after the transaction commits.
+  let approvedUploadIds: string[] = [];
+  const result = await db.transaction(async (tx) => {
     // Locking the row makes "member cancels" and "cron purges" mutually exclusive.
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
-    if (!user || user.status === "deleted" || user.role === "founder") return "skipped";
-    if (!user.deletionRequestedAt || user.deletionRequestedAt.getTime() + GRACE_MS > now.getTime()) return "skipped";
+    if (!user || user.status === "deleted" || user.role === "founder") return "skipped" as const;
+    if (!user.deletionRequestedAt || user.deletionRequestedAt.getTime() + GRACE_MS > now.getTime()) return "skipped" as const;
 
     // ---- what is being removed
     const mine = tx.select({ id: entries.id }).from(entries).where(eq(entries.authorId, userId));
@@ -140,7 +147,8 @@ export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now 
     ).map((r) => r.id);
 
     // ---- storage first: a failure here aborts the whole purge and leaves every row in place for the retry
-    const owned = await tx.select({ id: uploads.id }).from(uploads).where(eq(uploads.ownerId, userId));
+    const owned = await tx.select({ id: uploads.id, status: uploads.status }).from(uploads).where(eq(uploads.ownerId, userId));
+    approvedUploadIds = owned.filter((u) => u.status === "approved").map((u) => u.id);
     const keys = owned.flatMap(({ id }) => [`${id}/full.webp`, `${id}/thumb.webp`]);
     for (const batch of chunks(keys, 8)) await Promise.all(batch.map((key) => deps.deleteObject(key)));
 
@@ -263,8 +271,16 @@ export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now 
       })
       .where(eq(users.id, userId));
     await audit(tx, null, "account.purged", { type: "user", id: userId }, { memberNo: user.memberNo });
-    return "purged";
+    return "purged" as const;
   });
+  if (result === "purged" && approvedUploadIds.length > 0) {
+    try {
+      await deps.purgeMedia?.(approvedUploadIds);
+    } catch (err) {
+      console.error("media cache purge failed", err);
+    }
+  }
+  return result;
 }
 
 /** Accounts whose grace period is over, oldest request first. */

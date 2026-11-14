@@ -2,12 +2,14 @@ import "server-only";
 import { isProductionEnv } from "./provider";
 
 /**
- * Known-abuse hash matching (SPEC 5.2 step 3). This is the integration point for a CSAM hash-matching vendor such as
- * Thorn Safer, PhotoDNA or Cloudflare's CSAM Scanning Tool.
+ * Upload-time known-abuse hash matching (SPEC 5.2 step 3). This is the integration point for a vendor that can check an
+ * image before it is stored, such as Thorn Safer or PhotoDNA.
  *
- * STATUS: NOT CONNECTED. No vendor account exists yet, so the only implementation shipped is a no-op that never
- * matches anything. Until a real provider is registered, uploads are scored by the model-based ModerationProvider
- * only, and that is not a substitute for hash matching. Connecting a vendor is a launch blocker (SPEC 5.2, M4).
+ * STATUS: NOT CONNECTED. The only implementation shipped is a no-op that never matches anything. Cloudflare's CSAM
+ * Scanning Tool is NOT wired in here: it cannot be, because it hashes images only as they enter Cloudflare's cache,
+ * i.e. on first view of an approved image through the media host (MEDIA_BASE_URL, lib/media-sign.ts), never at upload.
+ * Matches there are blocked at Cloudflare's edge and the operator is emailed; nothing reaches this code. A provider
+ * registered here would add checking at upload time, before anything is stored.
  *
  * Where it runs: `createUpload` in lib/uploads/service.ts calls `getHashMatchProvider().check(...)` right after the
  * image has been validated and re-encoded, BEFORE anything is written to storage and BEFORE the OpenAI scan. On a match:

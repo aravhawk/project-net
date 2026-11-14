@@ -20,7 +20,7 @@ Product spec: `docs/SPEC.md` (v1.2 plus the owner decisions at the bottom). This
 - `lib/members/refs.ts` `loadMemberRefs` / `loadMemberRef` → `MemberRef`.
 - `lib/entries/cards.ts` `hydrateEntryCards(db, ids, viewerId)` → `EntryCard[]`; render with `components/entry/entry-row.tsx` (`EntryRow`, `EntryList`).
 - `lib/entries/social.ts` + `app/actions/social.ts` + `components/entry/entry-actions.tsx` (SignalButton, BookmarkButton, CommentCount).
-- `lib/format.ts` (memberNo, shortTime, relativeTime, longDate, excerpt, labels). `lib/media.ts` `mediaUrl(uploadId, "thumb"?)`.
+- `lib/format.ts` (memberNo, shortTime, relativeTime, longDate, excerpt, labels). `lib/media.ts` `mediaUrl(uploadId, "thumb"?)` (client-safe, login-gated path). Server code that hands out the URL of an APPROVED upload uses `approvedMediaUrl` from `lib/media-sign.ts` (signed Cloudflare media host URL when `MEDIA_BASE_URL` is set, else `mediaUrl`); never for held, pending or rejected uploads.
 - UI: `components/shell/page.tsx` (`Page`, `PageHeader`, `RailSection`, `EmptyState`), `components/member/avatar.tsx`, `components/member/member-name.tsx`, `components/entry/kind-mark.tsx` (`KindMark`, `KindIcon`, `ProjectStatusTrack`), `components/ui/field.tsx` (`Field`, `Input`, `Textarea`, `Select`).
 - The authenticated shell is `app/(app)/layout.tsx` (rail + mobile tab bar). All member pages live under `app/(app)/`.
 

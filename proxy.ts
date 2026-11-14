@@ -1,6 +1,7 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { buildCsp, generateNonce } from "@/lib/security/csp";
+import { getMediaBase, isMediaHost } from "@/lib/media-config";
 
 const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 const clerkOn = Boolean(publishableKey && process.env.CLERK_SECRET_KEY);
@@ -25,7 +26,7 @@ function withCsp(req: NextRequest): NextResponse {
   if (NON_DOCUMENT.some((p) => pathname.startsWith(p))) return NextResponse.next();
 
   const nonce = generateNonce();
-  const csp = buildCsp({ nonce, dev, clerkPublishableKey: clerkOn ? publishableKey : null });
+  const csp = buildCsp({ nonce, dev, clerkPublishableKey: clerkOn ? publishableKey : null, mediaOrigin: getMediaBase()?.origin });
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
@@ -36,8 +37,24 @@ function withCsp(req: NextRequest): NextResponse {
 
 const clerk = clerkMiddleware((_auth, req) => withCsp(req));
 
-/** Optimistic layer only: attaches Clerk auth state. Authorization happens in lib/auth/viewer.ts and services. */
+const isMediaPath = (pathname: string) => pathname === "/m" || pathname.startsWith("/m/");
+const notFound = () => new NextResponse("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+
+/**
+ * Optimistic layer only: attaches Clerk auth state. Authorization happens in lib/auth/viewer.ts and services.
+ *
+ * Media host (MEDIA_BASE_URL, behind Cloudflare): it may only reach /m/* (signed image URLs), and it skips Clerk and
+ * the CSP entirely: no session, no cookies, nothing but an image. /m/* on any other host does not exist. (The
+ * matcher below already skips paths ending in .webp, so the image URLs themselves never get here; the route
+ * handler repeats the host check, this covers every other path on the media host.)
+ */
 export default function proxy(req: NextRequest, ev: NextFetchEvent) {
+  const media = getMediaBase();
+  if (media) {
+    const { pathname } = req.nextUrl;
+    if (isMediaHost(req.headers.get("host"), media)) return isMediaPath(pathname) ? NextResponse.next() : notFound();
+    if (isMediaPath(pathname)) return notFound();
+  }
   if (BYPASS.some((p) => req.nextUrl.pathname.startsWith(p))) return NextResponse.next();
   if (clerkOn) return clerk(req, ev);
   return withCsp(req);

@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import { entries, uploads } from "@/lib/db/schema";
-import { mediaUrl } from "@/lib/media";
+import { approvedMediaUrl } from "@/lib/media-sign";
 
 /** Projects the member authored (candidates for "Currently working on"). */
 export async function listOwnProjects(db: DbOrTx, userId: string) {
@@ -19,5 +19,5 @@ export async function currentAvatar(db: DbOrTx, avatarUploadId: string | null): 
   if (!avatarUploadId) return null;
   const [row] = await db.select({ status: uploads.status }).from(uploads).where(eq(uploads.id, avatarUploadId));
   if (!row) return null;
-  return { id: avatarUploadId, url: row.status === "approved" ? mediaUrl(avatarUploadId, "thumb") : null, status: row.status };
+  return { id: avatarUploadId, url: row.status === "approved" ? approvedMediaUrl(avatarUploadId, "thumb") : null, status: row.status };
 }

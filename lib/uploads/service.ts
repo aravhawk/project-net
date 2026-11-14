@@ -7,6 +7,7 @@ import { UserError } from "@/lib/errors";
 import { audit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import { mediaUrl } from "@/lib/media";
+import { approvedMediaUrl } from "@/lib/media-sign";
 import { getStorage, fullKey, thumbKey, type Storage } from "@/lib/storage";
 import { getModerationProvider, type ModerationProvider } from "@/lib/moderation/provider";
 import { getHashMatchProvider, type HashMatchProvider, type HashMatchResult } from "@/lib/moderation/hash-match";
@@ -22,9 +23,13 @@ export const MAX_MODERATION_ATTEMPTS = 5;
 /** Repeated rejections within a day lock further uploads for that member (SPEC 5.2.5). */
 const REJECTION_STRIKE_LIMIT = 5;
 
-/** Owner-visible URL. Rejected uploads have none. Served by app/media/[id]/route.ts, which enforces visibility. */
+/**
+ * Owner-visible URL. Rejected uploads have none. Approved ones use the signed media host URL when it is configured;
+ * pending and held ones stay on the login-gated /media route (app/media/[id]/route.ts), which enforces visibility.
+ */
 export function uploadUrl(id: string, status: UploadStatus) {
-  return status === "rejected" ? null : mediaUrl(id);
+  if (status === "rejected") return null;
+  return status === "approved" ? approvedMediaUrl(id) : mediaUrl(id);
 }
 
 /** Who may fetch the bytes: anyone active for approved; only the owner and staff for pending/held; nobody for rejected. */

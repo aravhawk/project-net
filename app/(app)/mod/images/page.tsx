@@ -5,6 +5,7 @@ import { requireStaff } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { listHeldUploads } from "@/lib/moderation/queries";
 import { getHashMatchProvider } from "@/lib/moderation/hash-match";
+import { getMediaBase } from "@/lib/media-config";
 import { UPLOAD_PURPOSE_LABEL } from "@/lib/moderation/labels";
 import { relativeTime } from "@/lib/format";
 import { ConsoleSection } from "@/components/admin/section";
@@ -18,6 +19,7 @@ export default async function ImagesPage() {
   await requireStaff();
   const held = await listHeldUploads(await getDb());
   const matching = getHashMatchProvider().configured;
+  const cloudflare = Boolean(getMediaBase());
 
   return (
     <ConsoleSection
@@ -69,9 +71,11 @@ export default async function ImagesPage() {
           ))}
         </ol>
       )}
-      {!matching ? (
+      {cloudflare || !matching ? (
         <p className="mt-6 max-w-[62ch] px-4 text-[13px] leading-relaxed text-ink-3 sm:px-6">
-          Matching against known abuse imagery is not connected yet. Uploads are checked by the scanner only.
+          {cloudflare
+            ? "Approved images are served through Cloudflare, whose scanner checks them against known abuse imagery the first time each one is viewed (not when it is uploaded). A match is blocked at Cloudflare and the site operator is emailed. The upload scanner still checks every image before it is approved."
+            : "Matching against known abuse imagery is not connected. Uploads are checked by the scanner only."}
         </p>
       ) : null}
     </ConsoleSection>

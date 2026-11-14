@@ -6,6 +6,7 @@ import { uploads } from "@/lib/db/schema";
 import { getActiveApiViewer } from "@/lib/auth/api";
 import { getStorage, fullKey, thumbKey } from "@/lib/storage";
 import { canViewUpload } from "@/lib/uploads/service";
+import { signedMediaUrl } from "@/lib/media-sign";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,8 @@ const notFound = () => plain("Not found", 404);
  * Visibility: approved: any active member; pending/held: owner and staff only; rejected or missing: 404 (no existence leak).
  * The status check happens on every request, before storage is touched. Approved bytes never change, so they carry an
  * ETag and a long private cache lifetime; a revalidation answers 304 after the same checks, without reading storage.
- * Bodies are streamed straight from storage, never buffered here.
+ * Bodies are streamed straight from storage, never buffered here. When MEDIA_BASE_URL is set, approved images are not
+ * streamed from here at all: after the same checks this answers 302 to the signed media host URL (app/m/[id]/[file]).
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const viewer = await getActiveApiViewer();
@@ -49,6 +51,13 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 
   const thumb = req.nextUrl.searchParams.get("v") === "thumb";
   const approved = upload.status === "approved";
+  // With a Cloudflare-proxied media host configured, approved images (including inline markdown images, which store
+  // /media/<id>) are served from there so Cloudflare can scan them. Owners and staff still stream non-approved ones here.
+  if (approved) {
+    const signed = signedMediaUrl(upload.id, thumb ? "thumb" : "full");
+    if (signed) return new Response(null, { status: 302, headers: { ...baseHeaders, "Cache-Control": "private, no-store", Location: signed } });
+  }
+
   const etag = `"${upload.id}-${thumb ? "thumb" : "full"}"`;
   const cache = approved ? "private, max-age=31536000, immutable" : "private, no-store";
 

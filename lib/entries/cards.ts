@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import { bookmarks, entries, signals, spaces, uploads } from "@/lib/db/schema";
 import { excerpt } from "@/lib/format";
-import { mediaUrl } from "@/lib/media";
+import { approvedMediaUrl } from "@/lib/media-sign";
 import { loadMemberRefs } from "@/lib/members/refs";
 import type { MemberRef } from "@/components/member/member-name";
 import type { EntryKind, ProjectStatus } from "@/components/entry/kind-mark";
@@ -90,7 +90,7 @@ export async function hydrateEntryCards(db: DbOrTx, ids: string[], viewerId: str
       viewerBookmarked: saved.has(e.id),
       hidden: Boolean(e.hiddenAt),
       resolved: Boolean(e.acceptedCommentId),
-      coverUrl: coverStatus === "approved" ? mediaUrl(e.coverUploadId, "thumb") : null,
+      coverUrl: coverStatus === "approved" ? approvedMediaUrl(e.coverUploadId, "thumb") : null,
       author,
       space: { slug: spaceSlug, name: spaceName },
       parent: e.parentId ? (parentMap.get(e.parentId) ?? { id: e.parentId, title: null }) : null,

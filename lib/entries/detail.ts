@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
 import { blocks, bookmarks, comments, entries, entryCollaborators, projectWatches, signals, spaces, uploads, users } from "@/lib/db/schema";
 import type { Entry } from "@/lib/db/schema";
-import { mediaUrl } from "@/lib/media";
+import { approvedMediaUrl } from "@/lib/media-sign";
 import { loadMemberRefs } from "@/lib/members/refs";
 import type { MemberRef } from "@/components/member/member-name";
 import { COMMENT_EDIT_WINDOW_MS } from "./validation";
@@ -97,7 +97,7 @@ export async function loadEntryDetail(db: Db, viewer: DetailViewer, id: string):
     author,
     space: { slug: row.spaceSlug, name: row.spaceName },
     parent: parentRow && !parentRow.deletedAt && (!parentRow.hiddenAt || privileged) ? { id: parentRow.id, title: parentRow.title, status: parentRow.status } : null,
-    coverUrl: row.coverStatus === "approved" ? mediaUrl(entry.coverUploadId) : null,
+    coverUrl: row.coverStatus === "approved" ? approvedMediaUrl(entry.coverUploadId) : null,
     collaborators: collabRows.map((c) => refs.get(c.id)).filter((m): m is MemberRef => Boolean(m)),
     flags: {
       isAuthor,
