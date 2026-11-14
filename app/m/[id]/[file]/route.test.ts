@@ -83,6 +83,8 @@ describe("GET /m/<id>/<variant>.webp", () => {
     expect(ttl).toBeGreaterThan(6 * 3600 - 5);
     expect(ttl).toBeLessThanOrEqual(12 * 3600);
     expect(res.headers.get("set-cookie")).toBeNull();
+    // Vercel's CDN must not cache it (it would skip the approval check and ignore Cloudflare purges).
+    expect(res.headers.get("vercel-cdn-cache-control")).toBe("no-store");
   });
 
   it("serves the thumbnail variant", async () => {
@@ -153,6 +155,9 @@ describe("GET /m/<id>/<variant>.webp", () => {
     expect404(await call(path, { host: "media.example.org.evil.test" }));
     expect404(await call(path, {}));
     expect((await call(path, { host: "MEDIA.example.org" })).status).toBe(200);
+    expect((await call(path, { host: "media.example.org." })).status).toBe(200);
+    expect((await call(path, { host: "media.example.org:443" })).status).toBe(200);
+    expect404(await call(path, { host: "media.example.org:8443" }));
   });
 
   it("does not exist without MEDIA_BASE_URL", async () => {

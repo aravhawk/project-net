@@ -36,5 +36,13 @@ export function getMediaBase(env: Env = process.env): MediaBase | null {
 
 /** Does this request's Host header name the media host? */
 export function isMediaHost(hostHeader: string | null | undefined, base: MediaBase | null = getMediaBase()): boolean {
-  return Boolean(base && hostHeader && hostHeader.trim().toLowerCase() === base.host);
+  if (!base || !hostHeader) return false;
+  return normalizeHost(hostHeader, base.origin.startsWith("https:") ? "443" : "80") === base.host;
+}
+
+/** Lowercase, drop a trailing root dot ("media.example.org.") and the scheme's default port. Only the Host header is used, never x-forwarded-host. */
+function normalizeHost(value: string, defaultPort: string): string {
+  let host = value.trim().toLowerCase();
+  if (host.endsWith(`:${defaultPort}`)) host = host.slice(0, -(defaultPort.length + 1));
+  return host.replace(/\.(?=:\d+$|$)/, "");
 }
