@@ -2,7 +2,7 @@
  * Media host configuration. No secrets and no Node-only imports, so proxy.ts, the CSP builder, startup validation and
  * the signing module can all share it.
  *
- * MEDIA_BASE_URL (for example https://media.theprojectz.net) is a second hostname of this same deployment that sits
+ * MEDIA_BASE_URL (for example https://media.joinpn.com) is a second hostname of this same deployment that sits
  * behind Cloudflare's proxy. Approved images are served from it under signed, expiring, cacheable URLs so Cloudflare's
  * CSAM Scanning Tool (which only looks at images entering its cache) can see them. Unset, the app behaves exactly as
  * before: every image goes through the login-gated /media/<id> route.

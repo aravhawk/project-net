@@ -133,7 +133,7 @@ describe("domain claims", () => {
     const { member } = await pendingMember();
     const view = await createDomainClaim(db, member.id, " HTTPS://Ada.Dev/about ");
     expect(view.domain).toBe("ada.dev");
-    expect(view.instructions.dnsName).toBe("_theprojectz.ada.dev");
+    expect(view.instructions.dnsName).toBe("_joinpn.ada.dev");
     expect(view.instructions.dnsValue).toMatch(/^pn-verify=[0-9a-f]{32}$/);
     expect(await listDomainClaims(db, member.id)).toHaveLength(1);
   });

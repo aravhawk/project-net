@@ -8,15 +8,15 @@ const good = {
   CLERK_WEBHOOK_SIGNING_SECRET: "whsec_x",
   PN_SESSION_SECRET: "x".repeat(40),
   CRON_SECRET: "c".repeat(24),
-  NEXT_PUBLIC_APP_URL: "https://theprojectz.net",
-  MEDIA_BASE_URL: "https://media.theprojectz.net",
+  NEXT_PUBLIC_APP_URL: "https://joinpn.com",
+  MEDIA_BASE_URL: "https://media.joinpn.com",
   CLOUDFLARE_ZONE_ID: "zone",
   CLOUDFLARE_API_TOKEN: "token",
   OPENAI_API_KEY: "sk-openai",
   BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_x",
   RESEND_API_KEY: "re_x",
-  MAIL_FROM: "The Project Network <hello@theprojectz.net>",
-  SUPPORT_EMAIL: "support@theprojectz.net",
+  MAIL_FROM: "The Project Network <hello@joinpn.com>",
+  SUPPORT_EMAIL: "support@joinpn.com",
   GITHUB_CLIENT_ID: "gh",
   GITHUB_CLIENT_SECRET: "ghs",
 };
@@ -56,7 +56,7 @@ describe("validateEnv", () => {
   });
 
   it("requires an https, non-local app URL", () => {
-    expect(validateEnv({ ...good, NEXT_PUBLIC_APP_URL: "http://theprojectz.net" }).errors.join()).toContain("https");
+    expect(validateEnv({ ...good, NEXT_PUBLIC_APP_URL: "http://joinpn.com" }).errors.join()).toContain("https");
     expect(validateEnv({ ...good, NEXT_PUBLIC_APP_URL: "https://localhost:3000" }).errors.join()).toContain("localhost");
     expect(validateEnv({ ...good, NEXT_PUBLIC_APP_URL: "not a url" }).errors.join()).toContain("valid URL");
   });
@@ -97,12 +97,12 @@ describe("validateEnv", () => {
 
     it("rejects http, a path, localhost, garbage and the app's own hostname", () => {
       const errors = (MEDIA_BASE_URL: string) => validateEnv({ ...good, MEDIA_BASE_URL }).errors.join(" ");
-      expect(errors("http://media.theprojectz.net")).toContain("https://");
-      expect(errors("https://media.theprojectz.net/images")).toContain("origin");
+      expect(errors("http://media.joinpn.com")).toContain("https://");
+      expect(errors("https://media.joinpn.com/images")).toContain("origin");
       expect(errors("https://media.localhost")).toContain("localhost");
       expect(errors("not a url")).toContain("valid URL");
-      expect(errors("https://theprojectz.net")).toContain("different hostname");
-      expect(errors("https://THEPROJECTZ.net")).toContain("different hostname");
+      expect(errors("https://joinpn.com")).toContain("different hostname");
+      expect(errors("https://JOINPN.com")).toContain("different hostname");
     });
 
     it("warns in production, but not on a preview, when it is not set: Cloudflare scanning is not active", () => {

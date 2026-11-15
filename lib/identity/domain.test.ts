@@ -14,10 +14,10 @@ describe("claims", () => {
     expect(a).toMatch(/^[0-9a-f]{32}$/);
     expect(a).not.toBe(b);
     expect(claimInstructions("ada.dev", a)).toEqual({
-      dnsName: "_theprojectz.ada.dev",
+      dnsName: "_joinpn.ada.dev",
       dnsType: "TXT",
       dnsValue: `pn-verify=${a}`,
-      fileUrl: "https://ada.dev/.well-known/theprojectz-verify.txt",
+      fileUrl: "https://ada.dev/.well-known/joinpn-verify.txt",
       fileBody: `pn-verify=${a}`,
     });
   });
@@ -26,7 +26,7 @@ describe("claims", () => {
 describe("checkDomainOwnership via DNS", () => {
   it("accepts the exact TXT record", async () => {
     __setTxtForTests(async (name) => {
-      expect(name).toBe("_theprojectz.ada.dev");
+      expect(name).toBe("_joinpn.ada.dev");
       return [["v=spf1 -all"], ["pn-verify=abc123"]];
     });
     expect(await checkDomainOwnership("ada.dev", "abc123")).toEqual({ ok: true, method: "dns" });

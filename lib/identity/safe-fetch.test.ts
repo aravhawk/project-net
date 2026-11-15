@@ -111,13 +111,13 @@ describe("safeFetchText refuses unsafe targets before connecting", () => {
 describe("resolveTxtRecords", () => {
   it("joins chunks, swallows resolver errors, and refuses invalid names", async () => {
     __setTxtForTests(async () => [["pn-verify=", "abc"], ["v=spf1"]]);
-    expect(await resolveTxtRecords("_theprojectz.ada.dev")).toEqual(["pn-verify=abc", "v=spf1"]);
+    expect(await resolveTxtRecords("_joinpn.ada.dev")).toEqual(["pn-verify=abc", "v=spf1"]);
     __setTxtForTests(async () => {
       throw new Error("ENODATA");
     });
-    expect(await resolveTxtRecords("_theprojectz.ada.dev")).toEqual([]);
+    expect(await resolveTxtRecords("_joinpn.ada.dev")).toEqual([]);
     __setTxtForTests(async () => [["x"]]);
-    expect(await resolveTxtRecords("_theprojectz.localhost")).toEqual([]);
-    expect(await resolveTxtRecords("_theprojectz.127.0.0.1")).toEqual([]);
+    expect(await resolveTxtRecords("_joinpn.localhost")).toEqual([]);
+    expect(await resolveTxtRecords("_joinpn.127.0.0.1")).toEqual([]);
   });
 });

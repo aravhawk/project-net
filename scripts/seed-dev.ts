@@ -30,9 +30,9 @@ import { ASKS, COMMENTS, MEMBERS, NOTES, PROJECTS, RESEARCH, SIGNALS, type Space
  */
 
 const DEFAULT_FOUNDERS: FounderSpec[] = [
-  { email: "founder.one@theprojectz.net", name: "Founder One", handle: "founderone", memberNo: 0 },
-  { email: "founder.two@theprojectz.net", name: "Founder Two", handle: "foundertwo", memberNo: 1 },
-  { email: "founder.three@theprojectz.net", name: "Founder Three", handle: "founderthree", memberNo: 2 },
+  { email: "founder.one@joinpn.com", name: "Founder One", handle: "founderone", memberNo: 0 },
+  { email: "founder.two@joinpn.com", name: "Founder Two", handle: "foundertwo", memberNo: 1 },
+  { email: "founder.three@joinpn.com", name: "Founder Three", handle: "founderthree", memberNo: 2 },
 ];
 
 const at = (daysAgo: number, hour = 10, minute = 0) => {

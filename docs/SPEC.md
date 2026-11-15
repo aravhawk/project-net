@@ -327,6 +327,6 @@ Working name **The Project Network** (short: **PN**). Fully custom branding: wor
 ## 16. Open questions
 Resolved by owner: name (The Project Network), no probation, public signal counts, all four entry kinds, Vercel + Neon, warm-paper editorial look, GitHub/ORCID/domain verification (at least one required), real names mandatory, two equal co-founders, OpenAI moderation, Resend email, topic spaces (founder-curated), fully private content, Clerk with passkeys/magic links/Google (no passwords), community flagging with auto-hide.
 
-Also resolved: domain **theprojectz.net** (availability to be confirmed at registrar), launch spaces **Software & Systems, AI & Machine Learning, Hardware & Robotics, Science & Research**, auto-hide flag threshold **3**, founders seeded from env vars (`FOUNDER_1_EMAIL/NAME`, `FOUNDER_2_EMAIL/NAME`).
+Also resolved: domain **joinpn.com** (availability to be confirmed at registrar), launch spaces **Software & Systems, AI & Machine Learning, Hardware & Robotics, Science & Research**, auto-hide flag threshold **3**, founders seeded from env vars (`FOUNDER_1_EMAIL/NAME`, `FOUNDER_2_EMAIL/NAME`).
 
-Still open: none blocking M0. Brand display name stays "The Project Network" while the domain is theprojectz.net.
+Still open: none blocking M0. Brand display name stays "The Project Network" while the domain is joinpn.com.

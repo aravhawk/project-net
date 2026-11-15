@@ -3,8 +3,8 @@ import { randomBytes } from "node:crypto";
 import { resolveTxtRecords, safeFetchText, SafeFetchError } from "./safe-fetch";
 
 /** Domain ownership proof (SPEC §3.1): a DNS TXT record, or a file under /.well-known. */
-export const DNS_LABEL = "_theprojectz";
-export const WELL_KNOWN_PATH = "/.well-known/theprojectz-verify.txt";
+export const DNS_LABEL = "_joinpn";
+export const WELL_KNOWN_PATH = "/.well-known/joinpn-verify.txt";
 
 export function newClaimToken(): string {
   return randomBytes(16).toString("hex");

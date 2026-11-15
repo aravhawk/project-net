@@ -10,7 +10,7 @@ export const RESERVED_HANDLES = new Set([
   "mods", "moderator", "moderators", "staff", "team", "root", "system", "sysadmin", "superuser", "owner", "ceo",
   "official", "security", "abuse", "trust", "safety", "legal", "privacy", "terms", "billing", "press", "contact",
   "postmaster", "webmaster", "hostmaster", "noreply", "no_reply", "bot", "bots", "service", "services",
-  "theprojectnetwork", "theprojectz", "projectnetwork", "theproject", "pn", "projectz",
+  "theprojectnetwork", "theprojectz", "joinpn", "projectnetwork", "theproject", "pn", "projectz",
   // app routes and URL space
   "api", "app", "invites", "invite", "settings", "about", "home", "spaces", "space", "s", "u", "e", "p", "search",
   "notifications", "saved", "new", "compose", "join", "onboarding", "signin", "sign_in", "signup", "sign_up",

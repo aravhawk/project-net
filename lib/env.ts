@@ -65,7 +65,7 @@ export const orcid = {
 
 export const openaiApiKey = process.env.OPENAI_API_KEY;
 export const resendApiKey = process.env.RESEND_API_KEY;
-export const mailFrom = process.env.MAIL_FROM ?? "The Project Network <hello@theprojectz.net>";
+export const mailFrom = process.env.MAIL_FROM ?? "The Project Network <hello@joinpn.com>";
 export const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
 export const cronSecret = process.env.CRON_SECRET;
 export const clerkWebhookSecret = process.env.CLERK_WEBHOOK_SIGNING_SECRET;

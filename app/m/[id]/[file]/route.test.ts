@@ -151,7 +151,7 @@ describe("GET /m/<id>/<variant>.webp", () => {
   it("answers only on the media host", async () => {
     const { upload } = await setup();
     const path = await signed(upload.id);
-    expect404(await call(path, { host: "theprojectz.net" }));
+    expect404(await call(path, { host: "joinpn.com" }));
     expect404(await call(path, { host: "media.example.org.evil.test" }));
     expect404(await call(path, {}));
     expect((await call(path, { host: "MEDIA.example.org" })).status).toBe(200);

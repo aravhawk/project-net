@@ -82,14 +82,14 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
       u = new URL(mediaRaw);
     } catch {
       valid = false;
-      errors.push("MEDIA_BASE_URL is not a valid URL (for example https://media.theprojectz.net).");
+      errors.push("MEDIA_BASE_URL is not a valid URL (for example https://media.joinpn.com).");
     }
     if (u && u.protocol !== "https:") {
       valid = false;
       errors.push("MEDIA_BASE_URL must be an https:// URL.");
     }
     if (u && valid) {
-      if (u.pathname !== "/" || u.search || u.hash) errors.push("MEDIA_BASE_URL must be just the origin, with no path (https://media.theprojectz.net).");
+      if (u.pathname !== "/" || u.search || u.hash) errors.push("MEDIA_BASE_URL must be just the origin, with no path (https://media.joinpn.com).");
       if (u.hostname === "localhost" || u.hostname.endsWith(".localhost")) errors.push("MEDIA_BASE_URL points at localhost.");
       try {
         if (appUrl && new URL(appUrl).host.toLowerCase() === parseMediaBase(mediaRaw)?.host) {
