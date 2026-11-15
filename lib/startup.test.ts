@@ -8,7 +8,7 @@ const good = {
   CLERK_WEBHOOK_SIGNING_SECRET: "whsec_x",
   PN_SESSION_SECRET: "x".repeat(40),
   CRON_SECRET: "c".repeat(24),
-  NEXT_PUBLIC_APP_URL: "https://joinpn.com",
+  NEXT_PUBLIC_APP_URL: "https://theprojectnet.com",
   MEDIA_BASE_URL: "https://media.joinpn.com",
   CLOUDFLARE_ZONE_ID: "zone",
   CLOUDFLARE_API_TOKEN: "token",
@@ -54,7 +54,7 @@ describe("validateEnv", () => {
   });
 
   it("requires an https, non-local app URL", () => {
-    expect(validateEnv({ ...good, NEXT_PUBLIC_APP_URL: "http://joinpn.com" }).errors.join()).toContain("https");
+    expect(validateEnv({ ...good, NEXT_PUBLIC_APP_URL: "http://theprojectnet.com" }).errors.join()).toContain("https");
     expect(validateEnv({ ...good, NEXT_PUBLIC_APP_URL: "https://localhost:3000" }).errors.join()).toContain("localhost");
     expect(validateEnv({ ...good, NEXT_PUBLIC_APP_URL: "not a url" }).errors.join()).toContain("valid URL");
   });
@@ -99,8 +99,8 @@ describe("validateEnv", () => {
       expect(errors("https://media.joinpn.com/images")).toContain("origin");
       expect(errors("https://media.localhost")).toContain("localhost");
       expect(errors("not a url")).toContain("valid URL");
-      expect(errors("https://joinpn.com")).toContain("different hostname");
-      expect(errors("https://JOINPN.com")).toContain("different hostname");
+      expect(errors("https://theprojectnet.com")).toContain("different hostname");
+      expect(errors("https://THEPROJECTNET.com")).toContain("different hostname");
     });
 
     it("warns in production, but not on a preview, when it is not set: Cloudflare scanning is not active", () => {

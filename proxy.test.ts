@@ -12,7 +12,7 @@ describe("proxy and the media host", () => {
   const run = async (path: string, host: string) => (await import("./proxy")).default(req(path, host), ev) as Promise<Response> | Response;
 
   it("without MEDIA_BASE_URL nothing changes: pages get the CSP, /m is not special", async () => {
-    const page = await run("/home", "joinpn.com");
+    const page = await run("/home", "theprojectnet.com");
     expect(page.status).toBe(200);
     expect(page.headers.get("content-security-policy")).toContain("img-src 'self'");
   });
@@ -31,14 +31,14 @@ describe("proxy and the media host", () => {
 
   it("/m/* does not exist on the main host", async () => {
     vi.stubEnv("MEDIA_BASE_URL", "https://media.joinpn.com");
-    expect((await run("/m/abc/full", "joinpn.com")).status).toBe(404);
-    expect((await run("/m", "joinpn.com")).status).toBe(404);
-    expect((await run("/home", "joinpn.com")).status).toBe(200);
+    expect((await run("/m/abc/full", "theprojectnet.com")).status).toBe(404);
+    expect((await run("/m", "theprojectnet.com")).status).toBe(404);
+    expect((await run("/home", "theprojectnet.com")).status).toBe(200);
   });
 
   it("the CSP on the main host allows images from the media origin", async () => {
     vi.stubEnv("MEDIA_BASE_URL", "https://media.joinpn.com");
-    const page = await run("/home", "joinpn.com");
+    const page = await run("/home", "theprojectnet.com");
     expect(page.headers.get("content-security-policy")).toContain("img-src 'self' data: blob: https://media.joinpn.com");
   });
 });

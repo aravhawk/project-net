@@ -14,10 +14,10 @@ describe("parseCodeInput", () => {
   });
 
   it("extracts the code from a join link", () => {
-    expect(parseCodeInput("https://joinpn.com/join/PN-7K2M-QX9D")).toBe("7K2MQX9D");
+    expect(parseCodeInput("https://theprojectnet.com/join/PN-7K2M-QX9D")).toBe("7K2MQX9D");
     expect(parseCodeInput("  http://localhost:3000/join/pn-7k2m-qx9d?ref=email#top ")).toBe("7K2MQX9D");
     expect(parseCodeInput("/join/PN-7K2M-QX9D/")).toBe("7K2MQX9D");
-    expect(parseCodeInput("https://joinpn.com/join/PN-7K2M-QX9D%20")).toBe("7K2MQX9D");
+    expect(parseCodeInput("https://theprojectnet.com/join/PN-7K2M-QX9D%20")).toBe("7K2MQX9D");
   });
 
   it("keeps a body that starts with PN when it is a complete code", () => {
@@ -42,7 +42,7 @@ describe("parseCodeInput", () => {
 
   it("truncates extra characters and ignores malformed links", () => {
     expect(parseCodeInput("7K2MQX9DZZZ")).toBe("7K2MQX9D");
-    expect(() => parseCodeInput("https://joinpn.com/join/%E0%A4%A")).not.toThrow();
+    expect(() => parseCodeInput("https://theprojectnet.com/join/%E0%A4%A")).not.toThrow();
     expect(parseCodeInput("!!!")).toBe("");
   });
 });

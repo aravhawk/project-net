@@ -3,7 +3,7 @@
  *
  * A code looks like `PN-7K2M-QX9D`: the fixed prefix `PN`, then eight characters in two groups of four.
  * `parseCodeInput` accepts whatever a person might type or paste: lower case, missing hyphens, a
- * missing prefix, or a full invitation link such as `https://joinpn.com/join/PN-7K2M-QX9D`.
+ * missing prefix, or a full invitation link such as `https://theprojectnet.com/join/PN-7K2M-QX9D`.
  */
 
 export const CODE_PREFIX = "PN";

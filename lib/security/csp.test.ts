@@ -9,7 +9,7 @@ const directive = (csp: string, name: string) => csp.split("; ").find((d) => d.s
 describe("clerkFrontendApi", () => {
   it("decodes the Frontend API host from a publishable key", () => {
     expect(clerkFrontendApi(PK)).toBe("artistic-owl-5888.clerk.accounts.dev");
-    expect(clerkFrontendApi(`pk_live_${Buffer.from("clerk.joinpn.com$").toString("base64")}`)).toBe("clerk.joinpn.com");
+    expect(clerkFrontendApi(`pk_live_${Buffer.from("clerk.theprojectnet.com$").toString("base64")}`)).toBe("clerk.theprojectnet.com");
   });
   it("refuses anything that is not a plain host, so nothing can be injected into the header", () => {
     expect(clerkFrontendApi(undefined)).toBeNull();
