@@ -22,29 +22,26 @@ export type DbOrTx = Db | Tx;
 const g = globalThis as unknown as { __pnDb?: Promise<Db> };
 
 /**
- * Neon pool sizing for Vercel Fluid compute.
+ * Neon pool sizing for Netlify Functions.
  *
- * Fluid compute reuses one function instance for many concurrent requests, so this module-level pool is shared by
- * every request that instance serves (globalThis below survives hot reloads and warm invocations). That is why
- * connections are capped per instance rather than per request: at most POOL_MAX sockets open to Neon from one
- * instance, and the number of instances is bounded by Vercel concurrency. Use Neon's pooled connection string (the
- * "-pooler" host, PgBouncer in transaction mode) so many instances can share a small number of real Postgres
- * connections. Interactive transactions and SELECT ... FOR UPDATE (invite slots) pin a pooled connection for their
- * duration, which this setup supports.
+ * Netlify Functions run on AWS Lambda: one function instance serves one request at a time, and Netlify adds instances
+ * for concurrency. This module-level pool (kept on globalThis, so it survives warm invocations and hot reloads) is
+ * therefore used by one request at a time, and its size only bounds how many queries that request runs in parallel
+ * (Promise.all over a page's data). The default of 5 covers the widest pages; total connections are roughly
+ * instances x POOL_MAX, so use Neon's pooled connection string (the "-pooler" host, PgBouncer in transaction mode) and
+ * let it share a small number of real Postgres connections. Interactive transactions and SELECT ... FOR UPDATE (invite
+ * slots) pin a pooled connection for their duration, which this setup supports.
  *
- * - idleTimeoutMillis: an instance can be frozen between bursts. Short idle timeouts mean it holds few or no idle
+ * - idleTimeoutMillis: an instance is frozen between requests. Short idle timeouts mean it holds few or no idle
  *   sockets when that happens, so a thawed instance rarely finds half-dead connections.
  * - maxLifetimeSeconds: recycles long-lived sockets so a server-side restart or a pooler rotation cannot leave
- *   stale connections in a busy instance forever.
+ *   stale connections in a warm instance forever.
  * - connectionTimeoutMillis: fail a request in a bounded time when Neon is unreachable or the pool is exhausted,
  *   instead of queueing until the function times out.
  * - An 'error' listener is required: without one, a connection that dies while idle emits an unhandled error event
  *   and crashes the whole instance, taking in-flight requests with it.
- *
- * (Vercel also offers `attachDatabasePool` in @vercel/functions to release idle connections right before an
- * instance is suspended. It is not installed; the short idle timeout gives most of the benefit without a dependency.)
  */
-const POOL_MAX = Math.min(Math.max(Number.parseInt(process.env.DATABASE_POOL_MAX ?? "", 10) || 10, 1), 50);
+const POOL_MAX = Math.min(Math.max(Number.parseInt(process.env.DATABASE_POOL_MAX ?? "", 10) || 5, 1), 50);
 
 async function create(): Promise<Db> {
   const url = process.env.DATABASE_URL;

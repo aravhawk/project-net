@@ -12,7 +12,7 @@ type Value = { id: string; url: string | null };
 type Outcome = "approved" | "held" | "pending" | "rejected";
 
 /** Mirrors MAX_UPLOAD_BYTES in lib/uploads/image.ts (that module imports sharp, so it can't be used here). */
-const MAX_BYTES = Math.floor(4.5 * 1024 * 1024);
+const MAX_BYTES = 4 * 1024 * 1024;
 const ACCEPT = "image/jpeg,image/png,image/webp,image/gif,image/avif";
 const ACCEPTED = new Set(ACCEPT.split(","));
 
@@ -143,7 +143,7 @@ export function ImageUpload({
         return;
       }
       if (file.size > MAX_BYTES) {
-        setPhase({ kind: "error", message: "That image is larger than 4.5 MB. Choose a smaller one." });
+        setPhase({ kind: "error", message: "That image is larger than 4 MB. Choose a smaller one." });
         return;
       }
       releasePreview();
@@ -397,11 +397,11 @@ export function ImageUpload({
         ) : null}
         {empty && !problem ? (
           <p id={`${uid}-hint`} className="text-[13px] leading-snug text-ink-3">
-            Up to 4.5 MB. Drop or paste works too.
+            Up to 4 MB. Drop or paste works too.
           </p>
         ) : (
           <span id={`${uid}-hint`} className="sr-only">
-            JPEG, PNG, WebP, GIF or AVIF, up to 4.5 MB.
+            JPEG, PNG, WebP, GIF or AVIF, up to 4 MB.
           </span>
         )}
       </div>

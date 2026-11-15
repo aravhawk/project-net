@@ -27,7 +27,7 @@ const copy = "max-w-[46ch] text-[15px] leading-relaxed text-ink-2";
 /**
  * The ways to verify an account: GitHub, ORCID, a domain. Providers that are not configured are not shown.
  * `next` is where OAuth returns (a fixed allowlist, see lib/identity/oauth.ts). The development skip renders only
- * under development auth, which is never active with Clerk or on a Vercel production deployment.
+ * under development auth, which is never active with Clerk or on a Netlify deploy.
  */
 export function VerificationPanel({
   next,

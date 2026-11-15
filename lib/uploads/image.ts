@@ -2,18 +2,22 @@ import sharp from "sharp";
 import { UserError } from "@/lib/errors";
 
 /**
- * Serverless sizing. libvips keeps an operation cache and spreads each pipeline over every core; on a small Vercel
+ * Serverless sizing. libvips keeps an operation cache and spreads each pipeline over every core; on a small Netlify
  * instance that only costs memory. Keep the cache tiny (no file handles, a few items) and run one libvips thread per
  * pipeline unless SHARP_CONCURRENCY says otherwise. Uploads are rare and small enough that latency is unaffected.
  */
 sharp.cache({ memory: 32, files: 0, items: 16 });
-sharp.concurrency(Number(process.env.SHARP_CONCURRENCY) || (process.env.VERCEL ? 1 : 2));
+// Netlify Functions run on AWS Lambda, which sets AWS_LAMBDA_FUNCTION_NAME in every function instance.
+sharp.concurrency(Number(process.env.SHARP_CONCURRENCY) || (process.env.AWS_LAMBDA_FUNCTION_NAME ? 1 : 2));
 
 export type UploadPurpose = "avatar" | "cover" | "inline";
 export type ImageFormat = "jpeg" | "png" | "gif" | "webp" | "avif";
 
-/** Vercel's request body limit for functions. Uploads go through our route, so this is the hard ceiling. */
-export const MAX_UPLOAD_BYTES = Math.floor(4.5 * 1024 * 1024);
+/**
+ * Upload ceiling. Uploads go through our route, and Netlify Functions (AWS Lambda) cap a request at 6 MB, with binary
+ * bodies base64-encoded: about 4.5 MB of binary in practice. 4 MB of image plus multipart overhead stays under it.
+ */
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 /** Decoded pixel ceiling (about 40 megapixels). Blocks decompression bombs before any pixel is decoded. */
 export const MAX_INPUT_PIXELS = 40_000_000;
 const MAX_ORIGINAL_EDGE = 2400;

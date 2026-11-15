@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { openaiApiKey } from "@/lib/env";
+import { deployContext, openaiApiKey } from "@/lib/env";
 
 /**
  * Moderation provider abstraction (SPEC 5.2). OpenAI is the first implementation; Hive, Sightengine or
@@ -90,7 +90,7 @@ export function createUnconfiguredProvider(mode: "approve" | "hold"): Moderation
 
 /** No OPENAI_API_KEY: development auto-approves; any production deployment holds everything for human review. */
 export function isProductionEnv() {
-  return process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+  return process.env.NODE_ENV === "production" || deployContext === "production";
 }
 
 let cached: ModerationProvider | undefined;

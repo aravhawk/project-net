@@ -12,30 +12,40 @@ export const clerkEnabled = Boolean(
 );
 
 /**
- * A Vercel production or preview deployment: the only places real members' data can live. `vercel dev` reports
- * VERCEL_ENV=development and is treated as local.
+ * Netlify deploy context of this build: "production" (the published site), "deploy-preview" (a pull request),
+ * "branch-deploy" (another branch), "dev" (`netlify dev`), or "" (not built on Netlify).
+ *
+ * Netlify only exposes CONTEXT at build time (functions don't receive it at runtime), so next.config.ts copies it into
+ * PN_DEPLOY_CONTEXT and Next inlines this exact `process.env.PN_DEPLOY_CONTEXT` reference into the build. Read it only
+ * through this export: a dynamic `process.env[...]` lookup would not be inlined.
  */
-export const onVercelDeployment = process.env.VERCEL_ENV === "production" || process.env.VERCEL_ENV === "preview";
+export const deployContext = process.env.PN_DEPLOY_CONTEXT ?? "";
+
+/** A deploy preview or branch deploy: real infrastructure, but vendor integrations may be missing. */
+export const onPreviewDeployment = deployContext === "deploy-preview" || deployContext === "branch-deploy";
+
+/** A Netlify production deploy, deploy preview or branch deploy: the only places real members' data can live. */
+export const onNetlifyDeployment = deployContext === "production" || onPreviewDeployment;
 
 /**
- * "Production runtime": a production build running on Vercel, or anywhere with PN_PRODUCTION=1. Local `next build` and
+ * "Production runtime": a production build running on a Netlify deploy, or anywhere with PN_PRODUCTION=1. Local `next build` and
  * `next start` (and CI builds without secrets) are NOT production runtime, so they keep working without the full set
  * of secrets. In production runtime the app refuses to start on a misconfiguration (lib/startup.ts) and never falls
  * back to the local PGlite database (lib/db/core.ts).
  */
 export const isProductionRuntime =
-  process.env.NODE_ENV === "production" && (onVercelDeployment || process.env.PN_PRODUCTION === "1");
+  process.env.NODE_ENV === "production" && (onNetlifyDeployment || process.env.PN_PRODUCTION === "1");
 
 /**
  * Development auth: a local cookie identity for building and testing without Clerk.
- * Hard-disabled whenever Clerk is configured, on any Vercel deployment (production or preview), and in a production
+ * Hard-disabled whenever Clerk is configured, on any Netlify deploy (production, preview or branch), and in a production
  * build with a DATABASE_URL (a real database must never sit behind a forgeable local sign-in). In a local production
  * build it additionally needs PN_ALLOW_DEV_AUTH=1.
  */
 export const devAuthEnabled =
   !clerkEnabled &&
   !isProductionRuntime &&
-  !onVercelDeployment &&
+  !onNetlifyDeployment &&
   (process.env.NODE_ENV !== "production" || (process.env.PN_ALLOW_DEV_AUTH === "1" && !process.env.DATABASE_URL));
 
 export const INVITE_SLOTS = 10;
@@ -66,7 +76,6 @@ export const orcid = {
 export const openaiApiKey = process.env.OPENAI_API_KEY;
 export const resendApiKey = process.env.RESEND_API_KEY;
 export const mailFrom = process.env.MAIL_FROM ?? "The Project Network <hello@joinpn.com>";
-export const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
 export const cronSecret = process.env.CRON_SECRET;
 export const clerkWebhookSecret = process.env.CLERK_WEBHOOK_SIGNING_SECRET;
 

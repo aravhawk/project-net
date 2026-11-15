@@ -39,8 +39,10 @@ export async function lookupMemberAction(handle: string) {
       handle: found.user.handle,
       legalName: found.user.legalName,
       status: found.user.status,
-      available: found.slots.available,
-      cap: found.slots.cap,
+      unlimited: found.slots.unlimited,
+      // Founders are uncapped (Infinity server side); send plain zeros so the client never formats Infinity.
+      available: found.slots.unlimited ? 0 : found.slots.available,
+      cap: found.slots.unlimited ? 0 : found.slots.cap,
     };
   });
 }

@@ -63,7 +63,7 @@ export async function createUpload(
   const storage = deps.storage ?? getStorage();
   const { purpose, bytes } = input;
   if (bytes.length === 0) throw new UserError("That file is empty.", "invalid_image");
-  if (bytes.length > MAX_UPLOAD_BYTES) throw new UserError("That image is larger than 4.5 MB. Choose a smaller one.", "too_large");
+  if (bytes.length > MAX_UPLOAD_BYTES) throw new UserError("That image is larger than 4 MB. Choose a smaller one.", "too_large");
 
   const [owner] = await db.select({ status: users.status }).from(users).where(eq(users.id, ownerId)).limit(1);
   if (!owner || owner.status !== "active") throw new UserError("Your account can’t upload images right now.", "forbidden");

@@ -1,6 +1,6 @@
 # The Project Network — Product & Engineering Spec
 
-Status: v1.2 (owner decisions applied: Clerk passwordless auth, topic spaces, community flagging,  Vercel+Neon hosting, real-name verification, content safety, no probation, public signal counts, two co-founders). Decisions marked **[DECIDED]** are final unless reopened; **[DEFAULT]** are sensible defaults open to change.
+Status: v1.2 (owner decisions applied: Clerk passwordless auth, topic spaces, community flagging, Netlify+Neon hosting, real-name verification, content safety, no probation, public signal counts, two co-founders). Decisions marked **[DECIDED]** are final unless reopened; **[DEFAULT]** are sensible defaults open to change.
 
 ---
 
@@ -37,12 +37,12 @@ Federation/ActivityPub, native mobile apps, DMs, video hosting, paid tiers, publ
 
 **[DECIDED]**
 - Signup requires a valid invite code. No public signup, no waitlist. The login page is the only public page (plus a minimal landing page with no content preview).
-- Each member has **10 invite slots total, lifetime**. Slot accounting:
+- Each member has **10 invite slots total, lifetime** (founders are uncapped, see below). Slot accounting:
   - Issuing an invite reserves a slot.
   - Accepted invite: slot consumed permanently.
   - Expired (14 days) or revoked unused invite: slot returned.
 - Invites are single-use codes, e.g. `PN-7K2M-QX9D`, optionally bound to an email address (bound invites only work for that email, verified at signup). Unbound links are allowed but expire after 7 days.
-- **Founders**: three co-founders (members No. 0000, 0001 and 0002), created via CLI seed (`pnpm founder:create`), with **equal, top-level `founder` role**. Founders have 10 slots like everyone plus full admin. Founders cannot be demoted, suspended or banned through the UI; changing a founder requires the CLI. Admin/founder may grant extra slots (`slot_grants`), audited.
+- **Founders**: three co-founders (members No. 0000, 0001 and 0002), created via CLI seed (`pnpm founder:create`), with **equal, top-level `founder` role**. Founders have **unlimited invitations** (no slot cap and no daily limit, enforced in the service layer and the database trigger) plus full admin. Founders cannot be demoted, suspended or banned through the UI; changing a founder requires the CLI. Admin/founder may grant extra slots (`slot_grants`), audited.
 - **Invite tree**: every user has `invited_by`. Profile displays "Invited by @handle". Tree visible to admins; a member sees only their direct inviter and invitees.
 - **Accountability**: strikes against a member (confirmed severe violation) cascade as a warning to their inviter; a banned member's unaccepted invites are revoked and their inviter loses one slot permanently on a spam/abuse ban (admin discretion, audited). Inviter may be notified a guest was removed.
 - **No probation period [DECIDED by owner].** New members can invite immediately once verified (§3.1). Abuse is contained by invite rate limits, verification, and lineage accountability instead.
@@ -171,20 +171,20 @@ Landing/Login, Join (invite redemption), Onboarding (profile, interests, follow 
 | Database | **Neon Postgres (serverless, pooled)** | Relational integrity for invite tree, FTS, JSONB; branching for previews. Use `@neondatabase/serverless` Pool (WebSocket) where transactions are needed |
 | ORM / migrations | **Drizzle ORM + drizzle-kit** | Type-safe SQL, plain migrations |
 | Dev/test DB | **PGlite** (in-process Postgres) when `DATABASE_URL` absent | Zero-install local dev & fast tests, same dialect |
-| Jobs / queues | **Postgres `jobs` table (SKIP LOCKED) drained by Vercel Cron (every minute) + `after()` for immediate work**; interface allows swapping to Inngest/QStash | Vercel has no long-running worker, so pg-boss is out; no Redis needed |
+| Jobs / queues | **Netlify scheduled functions** (`netlify/functions/cron-*.mts`) call the `/api/cron/*` routes (maintenance every 10 minutes, digest daily) + `after()` for immediate work | Serverless functions have no long-running workers |
 | Search | **Postgres full-text (tsvector + GIN) + pg_trgm** | Enough for scale; revisit Meilisearch if needed |
 | Auth | **Clerk** (passwordless; **no passwords anywhere**): passkeys, email magic links, Google sign-in. Sign-up restricted so only a redeemed invite can create an account (see §3.2). Clerk handles sessions/MFA UI; our `users` table is keyed by `clerk_user_id` and synced by signed webhooks | Owner decision; less auth surface to secure |
 | Validation | **Zod** at every boundary | Shared types |
 | Markdown | `unified` (remark/rehype), `rehype-sanitize`, `shiki`, KaTeX | Safe rich content |
-| Object storage | **Vercel Blob** (or Cloudflare R2 via S3 API) with private quarantine + public stores; local disk adapter in dev | Client uploads direct to storage, CDN delivery |
+| Object storage | **Netlify Blobs** (site-wide store, strong consistency, no public URLs; every byte streamed through our routes); local disk adapter in dev | Native to the host, nothing to configure |
 | Image pipeline | **sharp** in a job function: re-encode, strip EXIF, resize variants, WebP/AVIF, then moderation scan (§5.2) | Privacy + safety + perf |
 | Email | **Resend** (SMTP adapter fallback); React Email templates | Transactional + digests |
-| Realtime | **Short polling (30s, conditional requests) for notification counts**, refetch on focus; no SSE/WebSockets on serverless | Fits Vercel function limits; upgrade to a realtime provider later |
+| Realtime | **Short polling (30s, conditional requests) for notification counts**, refetch on focus; no SSE/WebSockets on serverless | Fits serverless function limits; upgrade to a realtime provider later |
 | Rate limiting | Postgres-backed token bucket behind an interface (Upstash Redis swap-in available) | No extra infra initially |
 | Observability | `pino` logs, OpenTelemetry traces, Sentry (optional), health endpoint | |
 | Testing | **Vitest** (unit/integration on PGlite), **Playwright** (e2e + visual at 3 breakpoints), axe-core a11y | |
 | Tooling | pnpm, ESLint, Prettier, Husky + lint-staged, GitHub Actions CI | |
-| Deploy | **Vercel** (Fluid compute) + **Neon**; preview deployments with Neon branches; Vercel Cron for jobs/digests/cleanup; env via Vercel project settings. No Docker required | Owner decision |
+| Deploy | **Netlify** (Next.js via Netlify's OpenNext adapter: functions plus edge middleware) + **Neon**; deploy previews (ideally with Neon branches); scheduled functions for jobs, digests and cleanup; env via Netlify site settings (Functions scope). No Docker required | Owner decision: one flat team price, previews for every collaborator |
 | Safety | `obscenity` (names/text), OpenAI moderation (images/text), hash-matching for CSAM | See §5 |
 | Verification | GitHub OAuth, ORCID OAuth, domain DNS TXT/meta/`.well-known` check | See §3.1 |
 
@@ -292,7 +292,7 @@ Mutations via **server actions** (typed). Read via RSC. Route handlers only for:
 ---
 
 ## 12. Performance & scale targets
-Designed for 1k–50k members (invite cap makes growth organic). p95 page render < 300 ms server; feeds via indexed keyset queries; images lazy-loaded with responsive variants; RSC streaming; cache tag-based revalidation for entry pages. Vercel functions plus one Neon database suffice for v1; use pooled connections and avoid long transactions.
+Designed for 1k–50k members (invite cap makes growth organic). p95 page render < 300 ms server; feeds via indexed keyset queries; images lazy-loaded with responsive variants; RSC streaming; cache tag-based revalidation for entry pages. Netlify Functions plus one Neon database suffice for v1; use pooled connections and avoid long transactions.
 
 ---
 
@@ -315,7 +315,7 @@ Designed for 1k–50k members (invite cap makes growth organic). p95 page render
 | **M2 Content** | Entries (all kinds), markdown pipeline, quarantined uploads + image moderation pipeline, comments, signals, bookmarks/collections, project pages with updates |
 | **M3 Discovery** | Follows, Following + Discover feeds, tags, search, notifications (in-app polling + email digests) |
 | **M4 Trust & polish** | Reports/mod console, blocks/mutes, admin console + audit, CSAM hash-matching integration (launch blocker), data export/deletion, a11y + visual QA |
-| **M5 Launch** | Vercel + Neon production setup, backups (Neon PITR + exports), observability, seeded founding cohort, content guidelines, load check |
+| **M5 Launch** | Netlify + Neon production setup, backups (Neon PITR + exports), observability, seeded founding cohort, content guidelines, load check |
 
 ---
 
@@ -325,7 +325,7 @@ Working name **The Project Network** (short: **PN**). Fully custom branding: wor
 ---
 
 ## 16. Open questions
-Resolved by owner: name (The Project Network), no probation, public signal counts, all four entry kinds, Vercel + Neon, warm-paper editorial look, GitHub/ORCID/domain verification (at least one required), real names mandatory, two equal co-founders, OpenAI moderation, Resend email, topic spaces (founder-curated), fully private content, Clerk with passkeys/magic links/Google (no passwords), community flagging with auto-hide.
+Resolved by owner: name (The Project Network), no probation, public signal counts, all four entry kinds, Netlify + Neon (moved from Vercel), warm-paper editorial look, GitHub/ORCID/domain verification (at least one required), real names mandatory, two equal co-founders, OpenAI moderation, Resend email, topic spaces (founder-curated), fully private content, Clerk with passkeys/magic links/Google (no passwords), community flagging with auto-hide.
 
 Also resolved: domain **joinpn.com** (availability to be confirmed at registrar), launch spaces **Software & Systems, AI & Machine Learning, Hardware & Robotics, Science & Research**, auto-hide flag threshold **3**, founders seeded from env vars (`FOUNDER_1_EMAIL/NAME`, `FOUNDER_2_EMAIL/NAME`).
 

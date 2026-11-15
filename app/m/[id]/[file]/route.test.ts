@@ -83,8 +83,8 @@ describe("GET /m/<id>/<variant>.webp", () => {
     expect(ttl).toBeGreaterThan(6 * 3600 - 5);
     expect(ttl).toBeLessThanOrEqual(12 * 3600);
     expect(res.headers.get("set-cookie")).toBeNull();
-    // Vercel's CDN must not cache it (it would skip the approval check and ignore Cloudflare purges).
-    expect(res.headers.get("vercel-cdn-cache-control")).toBe("no-store");
+    // Netlify's CDN must not cache it (it would skip the approval check and ignore Cloudflare purges).
+    expect(res.headers.get("netlify-cdn-cache-control")).toBe("no-store");
   });
 
   it("serves the thumbnail variant", async () => {

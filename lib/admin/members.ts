@@ -6,7 +6,7 @@ import { UserError } from "@/lib/errors";
 import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notify";
 import { loadActor } from "@/lib/moderation/authz";
-import { getSlotSummary } from "@/lib/invites/slots";
+import { getSlotSummary, hasUnlimitedInvites } from "@/lib/invites/slots";
 
 export const MEMBERS_PAGE_SIZE = 50;
 export const MAX_SLOT_DELTA = 10;
@@ -31,7 +31,8 @@ export type AdminMemberRow = {
   status: User["status"];
   createdAt: Date;
   inviter: { handle: string; legalName: string } | null;
-  slots: { cap: number; used: number };
+  /** `cap` is null for founders, who have unlimited invitations. */
+  slots: { cap: number | null; used: number };
 };
 
 const inviter = sql`(select jsonb_build_object('handle', i.handle, 'legalName', i.legal_name) from users i where i.id = ${users.invitedById})`;
@@ -79,7 +80,7 @@ export async function listMembers(db: DbOrTx, f: MemberFilters): Promise<{ rows:
     rows: rows.map(({ extraSlots, used, ...r }) => ({
       ...r,
       ...(r.status === "deleted" ? { legalName: "Former member", email: "", inviter: r.inviter } : {}),
-      slots: { cap: Math.max(0, 10 + extraSlots), used },
+      slots: { cap: hasUnlimitedInvites(r.role) ? null : Math.max(0, 10 + extraSlots), used },
     })),
   };
 }
@@ -117,6 +118,7 @@ export async function grantSlots(db: Db, actorId: string, targetId: string, delt
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
     if (!target) throw new UserError("That member doesn’t exist.", "not_found");
     if (target.status === "banned" || target.status === "deleted") throw new UserError("Banned or deleted members can’t receive slots.", "invalid");
+    if (hasUnlimitedInvites(target.role)) throw new UserError("Founders already have unlimited invitations.", "invalid");
     await tx.insert(slotGrants).values({ userId: target.id, delta, reason, grantedById: actor.id });
     const [updated] = await tx
       .update(users)

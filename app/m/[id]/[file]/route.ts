@@ -12,6 +12,11 @@ export const runtime = "nodejs";
 const idSchema = z.uuid();
 
 const baseHeaders = {
+  // Netlify's own CDN sits between Cloudflare and this function. It must never cache these responses: it would keep
+  // answering without the database check below and beyond any Cloudflare purge. Netlify-CDN-Cache-Control applies to
+  // Netlify's CDN only and is not forwarded, so Cloudflare still sees Cache-Control. Setting it on every response
+  // (including 404s and 503s) also tells the Next.js adapter to leave our Cache-Control alone.
+  "Netlify-CDN-Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
   "Content-Disposition": "inline",
   // An image response has no business running anything, even if a browser were tricked into rendering it as a page.
@@ -60,13 +65,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string;
   // Seconds until the URL stops being valid. Cloudflare and browsers may keep the image exactly that long.
   const ttl = Math.max(1, expiry - Math.floor(now / 1000));
   const cache = `public, max-age=${ttl}, s-maxage=${ttl}, immutable`;
-  // Vercel's own CDN sits between Cloudflare and this function and would honour s-maxage too, then keep answering without
-  // the database check below and beyond any Cloudflare purge. Vercel-CDN-Cache-Control takes precedence over
-  // Cache-Control for Vercel's CDN only (it is not forwarded), so Cloudflare still sees the headers above.
-  const vercelCache = "no-store";
   const etag = `"${parsedId.data}-${variant}"`;
   if (req.headers.get("if-none-match")?.split(",").some((t) => t.trim().replace(/^W\//, "") === etag)) {
-    return new Response(null, { status: 304, headers: { ...baseHeaders, "Cache-Control": cache, "Vercel-CDN-Cache-Control": vercelCache, ETag: etag } });
+    return new Response(null, { status: 304, headers: { ...baseHeaders, "Cache-Control": cache, ETag: etag } });
   }
 
   let object;
@@ -86,7 +87,6 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string;
       // We only ever write WebP; never echo whatever content type the store reports.
       "Content-Type": "image/webp",
       "Cache-Control": cache,
-      "Vercel-CDN-Cache-Control": vercelCache,
       ETag: etag,
       ...(object.size ? { "Content-Length": String(object.size) } : {}),
     },

@@ -103,6 +103,22 @@ describe("issueInvite", () => {
     await expect(issueInvite(db, issuer.id)).resolves.toBeTruthy();
   });
 
+  it("founders have no slot cap and no daily limit", async () => {
+    const founder = await makeUser(db, { role: "founder" });
+    for (let i = 0; i < 15; i++) await issueInvite(db, founder.id); // well past 3 a day and 10 total
+    const slots = await getSlotSummary(db, founder.id);
+    expect(slots).toMatchObject({ unlimited: true, cap: Infinity, available: Infinity, pending: 15 });
+
+    // The database backstop agrees: a direct insert past 10 still succeeds for a founder.
+    await expect(
+      db.insert(invites).values({ code: "PN-FFFF-0001", issuerId: founder.id, expiresAt: new Date(Date.now() + 86_400_000) }),
+    ).resolves.toBeTruthy();
+
+    // A moderator is still capped like any member.
+    const mod = await makeUser(db, { role: "moderator" });
+    expect(await getSlotSummary(db, mod.id)).toMatchObject({ unlimited: false, cap: 10 });
+  });
+
   it("the database trigger blocks inserts past the cap even if the service is bypassed", async () => {
     const issuer = await makeUser(db);
     const insert = (i: number) =>

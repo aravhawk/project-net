@@ -48,7 +48,7 @@ export async function removeDomainClaimAction(claimId: string): Promise<FormStat
   return result;
 }
 
-/** Development auth only. Never reachable with Clerk configured or on a Vercel production deployment. */
+/** Development auth only. Never reachable with Clerk configured or on a Netlify deploy. */
 export async function devSkipVerificationAction(): Promise<FormState> {
   const viewer = await requireMember();
   const result = await runForm(async () => {

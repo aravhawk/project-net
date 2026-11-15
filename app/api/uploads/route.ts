@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   // Cheap rejection before buffering the body. The multipart envelope adds a little over the file size.
   const declared = Number(req.headers.get("content-length") ?? 0);
   if (declared > MAX_UPLOAD_BYTES + 64 * 1024) {
-    return json({ error: "That image is larger than 4.5 MB. Choose a smaller one.", code: "too_large" }, 413);
+    return json({ error: "That image is larger than 4 MB. Choose a smaller one.", code: "too_large" }, 413);
   }
 
   let form: FormData;
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
   const purpose = purposeSchema.safeParse(form.get("purpose"));
   if (!(file instanceof File) || !purpose.success) return json({ error: "Choose an image to upload.", code: "invalid" }, 400);
   if (file.size > MAX_UPLOAD_BYTES) {
-    return json({ error: "That image is larger than 4.5 MB. Choose a smaller one.", code: "too_large" }, 413);
+    return json({ error: "That image is larger than 4 MB. Choose a smaller one.", code: "too_large" }, 413);
   }
 
   try {

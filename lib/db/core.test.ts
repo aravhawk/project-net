@@ -11,7 +11,7 @@ describe("getDb in production runtime", () => {
     vi.resetModules();
     delete (globalThis as { __pnDb?: unknown }).__pnDb;
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("PN_DEPLOY_CONTEXT", "production");
     vi.stubEnv("DATABASE_URL", "");
     const { getDb } = await import("./core");
     await expect(getDb()).rejects.toThrow(/DATABASE_URL is not set/);
@@ -23,7 +23,7 @@ describe("getDb in production runtime", () => {
     vi.resetModules();
     delete (globalThis as { __pnDb?: unknown }).__pnDb;
     vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("PN_DEPLOY_CONTEXT", "");
     vi.stubEnv("DATABASE_URL", "");
     const { getDb } = await import("./core");
     const db = await getDb();

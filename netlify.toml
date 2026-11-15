@@ -1,0 +1,16 @@
+# Netlify build and runtime configuration. Next.js runs through Netlify's OpenNext adapter (@netlify/plugin-nextjs),
+# which Netlify installs and keeps current automatically: server rendering, route handlers and server actions run as
+# Netlify Functions, and proxy.ts (Node middleware) runs on Netlify Edge Functions.
+
+[build]
+  command = "pnpm build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "24"
+  PNPM_VERSION = "11.3.0"
+  # Next.js telemetry off in CI builds.
+  NEXT_TELEMETRY_DISABLED = "1"
+
+# Scheduled jobs live in netlify/functions (cron-maintenance.mts, cron-digest.mts). Their schedules are declared in
+# each file's `config` export. They run only for the published production deploy, never for deploy previews.

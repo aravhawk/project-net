@@ -11,7 +11,7 @@ function authorized(req: Request) {
   return given.length === want.length && timingSafeEqual(given, want);
 }
 
-/** Vercel Cron, daily. Sends one digest per member with unread, un-emailed notifications. */
+/** Daily (netlify/functions/cron-digest.mts). Sends one digest per member with unread, un-emailed notifications. */
 export async function GET(req: Request) {
   if (!authorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
   const result = await runDigest(await getDb(), sendMail);

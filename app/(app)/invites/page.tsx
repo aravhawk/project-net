@@ -65,7 +65,11 @@ export default async function InvitesPage() {
     >
       <PageHeader
         title="Invitations"
-        description="Ten for life. An accepted invitation is spent; an unused one comes back."
+        description={
+          slots.unlimited
+            ? "As a founder you can invite without limit."
+            : "Ten for life. An accepted invitation is spent; an unused one comes back."
+        }
       />
 
       <section aria-labelledby="slots-title" className="px-4 pb-10 sm:px-6">
@@ -74,19 +78,27 @@ export default async function InvitesPage() {
             Your invitations
           </h2>
           <p className="font-mono text-sm text-ink">
-            {slots.available} <span className="text-ink-3">of {slots.cap} available</span>
+            {slots.unlimited ? (
+              <>
+                Unlimited <span className="text-ink-3">· {slots.redeemed} accepted, {slots.pending} waiting</span>
+              </>
+            ) : (
+              <>
+                {slots.available} <span className="text-ink-3">of {slots.cap} available</span>
+              </>
+            )}
           </p>
         </div>
-        <StubRow accepted={slots.redeemed} waiting={slots.pending} cap={slots.cap} />
+        {slots.unlimited ? null : <StubRow accepted={slots.redeemed} waiting={slots.pending} cap={slots.cap} />}
       </section>
 
       <section aria-labelledby="issue-title" className="border-t border-rule px-4 py-8 sm:px-6">
         <h2 id="issue-title" className="mb-5 text-sm font-semibold text-ink">
           Invite someone
         </h2>
-        <InviteIssueForm available={slots.available} baseUrl={APP_URL} ttlDays={{ bound: INVITE_TTL_DAYS_BOUND, open: INVITE_TTL_DAYS_OPEN }} />
+        <InviteIssueForm available={slots.unlimited ? 1 : slots.available} baseUrl={APP_URL} ttlDays={{ bound: INVITE_TTL_DAYS_BOUND, open: INVITE_TTL_DAYS_OPEN }} />
         <p className="mt-5 max-w-[56ch] text-[13px] leading-relaxed text-ink-3">
-          Invite people you’d vouch for. Up to {INVITE_DAILY_LIMIT} a day.
+          Invite people you’d vouch for.{slots.unlimited ? null : ` Up to ${INVITE_DAILY_LIMIT} a day.`}
         </p>
       </section>
 

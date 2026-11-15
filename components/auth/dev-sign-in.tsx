@@ -12,7 +12,7 @@ export type DevMember = { email: string; legalName: string; handle: string; memb
 
 /**
  * Development sign-in (local cookie identity). The server page renders this only when development auth is on, which
- * is never the case with Clerk configured or on a Vercel production deployment.
+ * is never the case with Clerk configured or on a Netlify deploy.
  */
 export function DevSignIn({ members }: { members: DevMember[] }) {
   const [state, action] = useActionState(devSignInAction, null);

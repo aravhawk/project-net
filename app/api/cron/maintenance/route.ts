@@ -31,7 +31,7 @@ function authorized(req: Request) {
 }
 
 /**
- * Vercel Cron, once a day (vercel.json; Hobby allows no more, Pro can run it every 10 minutes). Retries moderation for uploads stuck in `pending` (attempts < 5),
+ * Every 10 minutes (netlify/functions/cron-maintenance.mts). Retries moderation for uploads stuck in `pending` (attempts < 5),
  * flips expired invites, purges accounts whose 30 day deletion grace period is over (lib/account/deletion.ts), and
  * prunes rate-limit windows older than two days. Each step is isolated so one failure doesn't block the rest.
  */

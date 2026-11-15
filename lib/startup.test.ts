@@ -13,7 +13,6 @@ const good = {
   CLOUDFLARE_ZONE_ID: "zone",
   CLOUDFLARE_API_TOKEN: "token",
   OPENAI_API_KEY: "sk-openai",
-  BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_x",
   RESEND_API_KEY: "re_x",
   MAIL_FROM: "The Project Network <hello@joinpn.com>",
   SUPPORT_EMAIL: "support@joinpn.com",
@@ -40,13 +39,12 @@ describe("validateEnv", () => {
       "CRON_SECRET",
       "NEXT_PUBLIC_APP_URL",
       "OPENAI_API_KEY",
-      "BLOB_READ_WRITE_TOKEN",
       "RESEND_API_KEY",
       "MAIL_FROM",
     ]) {
       expect(text, name).toContain(name);
     }
-    expect(r.errors.length).toBeGreaterThanOrEqual(10);
+    expect(r.errors.length).toBeGreaterThanOrEqual(9);
   });
 
   it("rejects the default or a short session secret, and short cron secrets", () => {
@@ -76,11 +74,11 @@ describe("validateEnv", () => {
 
   it("treats vendor keys as warnings on a preview deployment", () => {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { OPENAI_API_KEY: _o, RESEND_API_KEY: _r, BLOB_READ_WRITE_TOKEN: _b, MAIL_FROM: _m, ...rest } = good;
-    expect(validateEnv(rest, "production").errors.length).toBe(4);
+    const { OPENAI_API_KEY: _o, RESEND_API_KEY: _r, MAIL_FROM: _m, ...rest } = good;
+    expect(validateEnv(rest, "production").errors.length).toBe(3);
     const preview = validateEnv(rest, "preview");
     expect(preview.errors).toEqual([]);
-    expect(preview.warnings.length).toBeGreaterThanOrEqual(4);
+    expect(preview.warnings.length).toBeGreaterThanOrEqual(3);
   });
 
   it("reports a half configured verification provider and no providers at all", () => {

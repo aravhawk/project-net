@@ -22,6 +22,13 @@
       "when": 1794416494612,
       "tag": "0002_completeness",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794502894612,
+      "tag": "0003_founders_unlimited_invites",
+      "breakpoints": true
     }
   ]
 }

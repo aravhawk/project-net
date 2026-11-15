@@ -7,6 +7,22 @@ import type { SlotSummary } from "@/lib/invites/slots";
  * Real state, not decoration.
  */
 export function SlotMeter({ slots, className }: { slots: SlotSummary; className?: string }) {
+  if (slots.unlimited) {
+    return (
+      <Link
+        href="/invites"
+        className={cn("grid gap-1 rounded-md border border-rule px-3 py-2.5 transition-colors hover:border-rule-strong hover:bg-paper-2/60", className)}
+      >
+        <span className="flex items-baseline justify-between text-[13px]">
+          <span className="text-ink-2">Invitations</span>
+          <span className="font-mono text-xs text-ink">Unlimited</span>
+        </span>
+        <span className="font-mono text-[11px] text-ink-3">
+          {slots.redeemed} accepted, {slots.pending} waiting
+        </span>
+      </Link>
+    );
+  }
   const cells = Array.from({ length: slots.cap }, (_, i) =>
     i < slots.redeemed ? "redeemed" : i < slots.redeemed + slots.pending ? "pending" : "open",
   );

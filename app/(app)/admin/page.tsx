@@ -169,7 +169,7 @@ function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: st
                   {longDate(m.createdAt)}
                 </td>
                 <td role="cell" data-label="Slots" className={`${cell} type-meta whitespace-nowrap md:pr-6`}>
-                  {m.slots.used} of {m.slots.cap}
+                  {m.slots.cap === null ? `${m.slots.used}, unlimited` : `${m.slots.used} of ${m.slots.cap}`}
                 </td>
               </tr>
             );

@@ -22,7 +22,8 @@ function Row({ term, line, children, className }: { term: string; line: string; 
 }
 
 /** The last onboarding step: the four ideas the network runs on, each shown with the real thing. */
-export function Basics({ slots, shortcut }: { slots: number; shortcut: string }) {
+/** `slots` is null for founders, who invite without a limit. */
+export function Basics({ slots, shortcut }: { slots: number | null; shortcut: string }) {
   return (
     <div className="grid gap-8">
       <ul className="m-0 list-none divide-y divide-rule border-y border-rule p-0">
@@ -36,9 +37,16 @@ export function Basics({ slots, shortcut }: { slots: number; shortcut: string })
             ))}
           </span>
         </Row>
-        <Row term="Invitations" line={`You hold ${slots}, for life. Whoever joins carries your name.`}>
+        <Row
+          term="Invitations"
+          line={
+            slots === null
+              ? "As a founder you can invite without limit. Whoever joins carries your name."
+              : `You hold ${slots}, for life. Whoever joins carries your name.`
+          }
+        >
           <span aria-hidden className="grid grid-flow-col gap-[3px]">
-            {Array.from({ length: Math.min(slots, 12) }, (_, i) => (
+            {Array.from({ length: Math.min(slots ?? 12, 12) }, (_, i) => (
               <span key={i} className="h-5 w-2.5 rounded-[1px] border border-rule-strong" />
             ))}
           </span>

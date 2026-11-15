@@ -1,16 +1,15 @@
 import "server-only";
 import path from "node:path";
 import { promises as fs } from "node:fs";
-import { blobToken } from "@/lib/env";
+import { deployContext, onNetlifyDeployment } from "@/lib/env";
 
 /**
  * Object storage behind a tiny interface.
- * - Production: Vercel Blob (when BLOB_READ_WRITE_TOKEN is set). Objects are written to a PRIVATE store with unguessable
- *   keys and are NEVER linked to from the app: every byte is read server side with the token and streamed through
- *   app/media/[id]/route.ts, which does the authentication and moderation-status checks. Blob URLs are never stored
- *   or exposed. (Set BLOB_ACCESS=public only if the store was created public: quarantined images then rely on
- *   unguessable URLs alone, which is weaker.)
- * - Development and tests: local disk under .data/uploads.
+ * - Netlify (production, previews, `netlify dev`): Netlify Blobs. Objects are written with unguessable keys and are
+ *   NEVER linked to from the app: Netlify Blobs has no public URLs, so every byte is read server side and streamed
+ *   through app/media/[id]/route.ts or the signed media host (app/m/[id]/[file]/route.ts), which do the
+ *   authentication and moderation-status checks.
+ * - Local development, tests and self-hosting (PN_PRODUCTION=1): local disk under .data/uploads.
  */
 export type StoredObject = { body: ReadableStream<Uint8Array> | Buffer; contentType: string; /** Bytes, when the store reports it. */ size?: number };
 
@@ -61,47 +60,67 @@ export function createLocalStorage(dir = path.join(process.cwd(), ".data", "uplo
   };
 }
 
-export function createBlobStorage(token: string): Storage {
-  // Private by default: held and quarantined images must not be fetchable by URL. A store created as public needs
-  // BLOB_ACCESS=public, otherwise Vercel Blob rejects the write loudly (better than quietly publishing).
-  const access = process.env.BLOB_ACCESS === "public" ? "public" : "private";
+/** Netlify Blobs store names: production and previews never share objects, and `netlify dev` has its own. */
+export function blobStoreName(context = deployContext): string {
+  if (context === "production") return "uploads";
+  if (context === "deploy-preview" || context === "branch-deploy") return "uploads-preview";
+  return "uploads-dev";
+}
+
+/**
+ * Netlify Blobs, a site-wide store (objects survive every deploy). Reads, writes and deletes use STRONG consistency:
+ * the default is eventual (up to 60 seconds to propagate), which would let a revoked or deleted image keep serving
+ * from the store after the database says it is gone.
+ *
+ * The site ID and token come from the platform: Netlify Functions (which serve this app) and `netlify dev` provide
+ * them automatically, so there is no configuration. The store is never public: blobs are only reachable through our
+ * own routes, which do the authentication and moderation-status checks.
+ */
+export function createNetlifyBlobStorage(name = blobStoreName()): Storage {
+  const store = async () => {
+    const { getStore } = await import("@netlify/blobs");
+    return getStore({ name, consistency: "strong" });
+  };
   return {
     async put(key, bytes, contentType) {
       assertValidKey(key);
-      const { put } = await import("@vercel/blob");
-      await put(key, bytes, {
-        access,
-        token,
-        contentType,
-        addRandomSuffix: false,
-        allowOverwrite: false,
-        cacheControlMaxAge: 31536000, // only matters for a public store; private reads always pass through our route
+      const res = await (await store()).set(key, new Blob([new Uint8Array(bytes)], { type: contentType }), {
+        metadata: { contentType, size: bytes.length },
+        onlyIfNew: true, // keys are unguessable and written once; never silently replace an object
       });
+      if (!res.modified) throw new Error(`Storage key already exists: ${key}`);
     },
     async get(key) {
       assertValidKey(key);
-      const { get, BlobNotFoundError } = await import("@vercel/blob");
-      try {
-        const res = await get(key, { access, token });
-        if (!res || res.statusCode !== 200) return null;
-        return { body: res.stream, contentType: res.blob.contentType, size: res.blob.size };
-      } catch (err) {
-        if (err instanceof BlobNotFoundError) return null;
-        throw err;
-      }
+      const res = await (await store()).getWithMetadata(key, { type: "stream" });
+      if (!res) return null;
+      const meta = res.metadata as { contentType?: unknown; size?: unknown };
+      return {
+        body: res.data as ReadableStream<Uint8Array>,
+        contentType: typeof meta.contentType === "string" ? meta.contentType : (TYPES[path.extname(key)] ?? "application/octet-stream"),
+        size: typeof meta.size === "number" ? meta.size : undefined,
+      };
     },
     async del(key) {
       assertValidKey(key);
-      const { del } = await import("@vercel/blob");
-      await del(key, { token });
+      await (await store()).delete(key);
     },
   };
+}
+
+/**
+ * Netlify Blobs is available inside Netlify Functions and `netlify dev` (the platform sets the context). On a Netlify
+ * deploy it is always used, so a missing context fails loudly instead of writing to the function's throwaway disk.
+ */
+function netlifyBlobsAvailable(): boolean {
+  if (onNetlifyDeployment) return true;
+  return Boolean((globalThis as { netlifyBlobsContext?: unknown }).netlifyBlobsContext || process.env.NETLIFY_BLOBS_CONTEXT);
 }
 
 let cached: Storage | undefined;
 
 export function getStorage(): Storage {
-  cached ??= blobToken ? createBlobStorage(blobToken) : createLocalStorage();
+  cached ??= netlifyBlobsAvailable() ? createNetlifyBlobStorage() : createLocalStorage();
   return cached;
 }
 

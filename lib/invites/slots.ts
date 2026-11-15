@@ -4,14 +4,21 @@ import type { DbOrTx } from "@/lib/db";
 import { invites, users } from "@/lib/db/schema";
 import { INVITE_SLOTS } from "@/lib/env";
 
-export type SlotSummary = { cap: number; redeemed: number; pending: number; available: number };
+/**
+ * `unlimited` is true for founders: they have no invitation cap (and no daily limit), and `cap` and `available` are
+ * then `Infinity`. Every consumer that draws slots or prints a count must check `unlimited` first.
+ */
+export type SlotSummary = { unlimited: boolean; cap: number; redeemed: number; pending: number; available: number };
+
+/** Founders invite without any limit: no slot cap and no daily limit (service layer and the database trigger agree). */
+export const hasUnlimitedInvites = (role: string | null | undefined) => role === "founder";
 
 /**
  * Slot accounting (SPEC §3): cap = 10 + extra_slots. Redeemed invites consume a slot forever;
- * open unexpired invites hold one; expired/revoked return it.
+ * open unexpired invites hold one; expired/revoked return it. Founders are uncapped.
  */
 export async function getSlotSummary(db: DbOrTx, userId: string): Promise<SlotSummary> {
-  const [u] = await db.select({ extra: users.extraSlots }).from(users).where(eq(users.id, userId));
+  const [u] = await db.select({ extra: users.extraSlots, role: users.role }).from(users).where(eq(users.id, userId));
   const [c] = await db
     .select({
       redeemed: sql<number>`count(*) filter (where ${invites.status} = 'redeemed')`.mapWith(Number),
@@ -24,6 +31,9 @@ export async function getSlotSummary(db: DbOrTx, userId: string): Promise<SlotSu
         or(eq(invites.status, "redeemed"), and(eq(invites.status, "open"), gt(invites.expiresAt, sql`now()`))),
       ),
     );
+  if (hasUnlimitedInvites(u?.role)) {
+    return { unlimited: true, cap: Infinity, redeemed: c.redeemed, pending: c.pending, available: Infinity };
+  }
   const cap = Math.max(0, INVITE_SLOTS + (u?.extra ?? 0));
-  return { cap, redeemed: c.redeemed, pending: c.pending, available: Math.max(0, cap - c.redeemed - c.pending) };
+  return { unlimited: false, cap, redeemed: c.redeemed, pending: c.pending, available: Math.max(0, cap - c.redeemed - c.pending) };
 }

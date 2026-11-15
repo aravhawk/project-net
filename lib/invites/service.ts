@@ -8,7 +8,7 @@ import { INVITE_DAILY_LIMIT, INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN } from 
 import { isInviteCapExceeded } from "@/lib/db/errors";
 import { UserError } from "@/lib/errors";
 import { audit } from "@/lib/audit";
-import { getSlotSummary } from "./slots";
+import { getSlotSummary, hasUnlimitedInvites } from "./slots";
 
 /**
  * Invitation lifecycle (SPEC §3, §3.2, §7.3).
@@ -67,19 +67,22 @@ export async function issueInvite(db: Db, issuerId: string, input: IssueInput = 
       }
       if (email && email === issuer.email) throw new UserError("That is your own email address.", "invalid_email");
 
-      const [{ issued }] = await tx
-        .select({ issued: sql<number>`count(*)`.mapWith(Number) })
-        .from(invites)
-        .where(and(eq(invites.issuerId, issuerId), gt(invites.createdAt, sql`now() - interval '24 hours'`)));
-      if (issued >= INVITE_DAILY_LIMIT) {
-        throw new UserError(
-          `You can issue ${INVITE_DAILY_LIMIT} invitations in 24 hours. Try again later.`,
-          "rate_limited",
-        );
-      }
+      // Founders invite without limits: no daily limit and no slot cap.
+      if (!hasUnlimitedInvites(issuer.role)) {
+        const [{ issued }] = await tx
+          .select({ issued: sql<number>`count(*)`.mapWith(Number) })
+          .from(invites)
+          .where(and(eq(invites.issuerId, issuerId), gt(invites.createdAt, sql`now() - interval '24 hours'`)));
+        if (issued >= INVITE_DAILY_LIMIT) {
+          throw new UserError(
+            `You can issue ${INVITE_DAILY_LIMIT} invitations in 24 hours. Try again later.`,
+            "rate_limited",
+          );
+        }
 
-      const slots = await getSlotSummary(tx, issuerId);
-      if (slots.available <= 0) throw new UserError("You have no invitations left.", "no_slots");
+        const slots = await getSlotSummary(tx, issuerId);
+        if (slots.available <= 0) throw new UserError("You have no invitations left.", "no_slots");
+      }
 
       const days = email ? INVITE_TTL_DAYS_BOUND : INVITE_TTL_DAYS_OPEN;
       const expiresAt = new Date(Date.now() + days * 86_400_000);

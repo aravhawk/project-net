@@ -1,4 +1,4 @@
-import { DEV_SESSION_SECRET, isProductionRuntime } from "@/lib/env";
+import { DEV_SESSION_SECRET, isProductionRuntime, onNetlifyDeployment, onPreviewDeployment } from "@/lib/env";
 import { parseMediaBase } from "@/lib/media-config";
 
 /**
@@ -16,8 +16,9 @@ type Env = Record<string, string | undefined>;
 const set = (env: Env, key: string) => Boolean(env[key]?.trim());
 
 /**
- * `mode` "production" requires every integration. "preview" (a Vercel preview deployment) still requires the database,
- * auth, secrets and cron, but treats the vendor integrations (OpenAI, Blob, Resend) as warnings so previews stay usable.
+ * `mode` "production" requires every integration. "preview" (a Netlify deploy preview or branch deploy) still requires
+ * the database, auth, secrets and cron, but treats the vendor integrations (OpenAI, Resend) as warnings so previews stay
+ * usable. Uploads need no configuration: Netlify Blobs is provided by the platform (lib/storage.ts).
  */
 export function validateEnv(env: Env, mode: "production" | "preview" = "production"): EnvReport {
   const errors: string[] = [];
@@ -118,7 +119,6 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
 
   // ---- vendors
   if (!set(env, "OPENAI_API_KEY")) vendor.push("OPENAI_API_KEY is not set: every uploaded image would be held for human review.");
-  if (!set(env, "BLOB_READ_WRITE_TOKEN")) vendor.push("BLOB_READ_WRITE_TOKEN is not set: uploads need Vercel Blob (the serverless disk is not persistent).");
   if (!set(env, "RESEND_API_KEY")) vendor.push("RESEND_API_KEY is not set: invitations and digests would only be printed to the log.");
   if (!set(env, "MAIL_FROM")) vendor.push('MAIL_FROM is not set (for example "The Project Network <hello@your-domain>", a sender verified in Resend).');
   if (!set(env, "SUPPORT_EMAIL")) warnings.push("SUPPORT_EMAIL is not set: suspended members are not told where to appeal.");
@@ -145,7 +145,12 @@ let checked = false;
 /** Called once from instrumentation.ts on server start. No-op outside production runtime. Throws one readable error. */
 export function assertRuntimeConfig(env: Env = process.env): void {
   if (!isProductionRuntime || checked) return;
-  const report = validateEnv(env, env.VERCEL_ENV === "preview" ? "preview" : "production");
+  const report = validateEnv(env, onPreviewDeployment ? "preview" : "production");
+  if (!onNetlifyDeployment) {
+    report.warnings.push(
+      "Not running on a Netlify deploy (PN_PRODUCTION=1): uploads are stored on local disk under .data/uploads, which must be persistent and backed up.",
+    );
+  }
   for (const line of report.info) console.info(`[startup] ${line}`);
   for (const w of report.warnings) console.warn(`[startup] warning: ${w}`);
   if (report.errors.length > 0) {

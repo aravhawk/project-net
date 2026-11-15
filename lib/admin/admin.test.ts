@@ -56,7 +56,7 @@ describe("admin services", () => {
     await issueInvite(db, founder.id, { email: null, note: "" });
     await issueInvite(db, founder.id, { email: "someone@example.org", note: "" });
     const rows = (await listMembers(db, {})).rows;
-    expect(rows.find((r) => r.id === founder.id)?.slots).toEqual({ cap: 10, used: 2 });
+    expect(rows.find((r) => r.id === founder.id)?.slots).toEqual({ cap: null, used: 2 }) // founders are uncapped;
     expect(rows.find((r) => r.id === member.id)?.slots).toEqual({ cap: 10, used: 0 });
   });
 

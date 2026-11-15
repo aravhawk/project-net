@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { STATUS_LABEL } from "@/lib/moderation/labels";
 
-type Found = { id: string; handle: string; legalName: string; status: string; available: number; cap: number };
+type Found = { id: string; handle: string; legalName: string; status: string; unlimited: boolean; available: number; cap: number };
 
 /**
  * Two steps on one form: find the member by handle (so the founder sees who they are about to change and how many
@@ -99,7 +99,8 @@ export function SlotGrantForm() {
           <div className="grid gap-0.5">
             <p className="text-[17px] font-medium text-ink">{found.legalName}</p>
             <p className="text-[14px] text-ink-3">
-              @{found.handle}, {STATUS_LABEL[found.status]?.toLowerCase() ?? found.status}. {found.available} of {found.cap} slots free.
+              @{found.handle}, {STATUS_LABEL[found.status]?.toLowerCase() ?? found.status}.{" "}
+              {found.unlimited ? "Founder, unlimited invitations." : `${found.available} of ${found.cap} slots free.`}
             </p>
           </div>
           <Field label="Change" htmlFor={`${uid}-delta`} hint="Positive gives slots, negative takes them. Up to 10 at a time.">
