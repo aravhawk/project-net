@@ -16,11 +16,11 @@ import { createComment } from "../lib/comments/service";
 import { createEntry } from "../lib/entries/service";
 import { setSignal } from "../lib/entries/social";
 import { generateInviteCode, issueInvite } from "../lib/invites/service";
-import { ensureLaunchSpaces, joinSpaces, readFounderSpecs, upsertFounder, type FounderSpec } from "./lib/provision";
+import { ensureLaunchSpaces, joinSpaces, readFounderSpecs, syncMemberNumbers, upsertFounder, type FounderSpec } from "./lib/provision";
 import { ASKS, COMMENTS, MEMBERS, NOTES, PROJECTS, RESEARCH, SIGNALS, type SpaceSlug } from "./seed-data";
 
 /**
- * Local development seed: two founders, eight international members in an invitation tree (all verified, onboarded,
+ * Local development seed: three founders, eight international members in an invitation tree (all verified, onboarded,
  * in spaces, following each other), then three weeks of realistic work posted through the real entry services.
  *
  *   pnpm seed:dev
@@ -30,8 +30,9 @@ import { ASKS, COMMENTS, MEMBERS, NOTES, PROJECTS, RESEARCH, SIGNALS, type Space
  */
 
 const DEFAULT_FOUNDERS: FounderSpec[] = [
-  { email: "founder.one@theprojectz.net", name: "Founder One", handle: "founderone" },
-  { email: "founder.two@theprojectz.net", name: "Founder Two", handle: "foundertwo" },
+  { email: "founder.one@theprojectz.net", name: "Founder One", handle: "founderone", memberNo: 0 },
+  { email: "founder.two@theprojectz.net", name: "Founder Two", handle: "foundertwo", memberNo: 1 },
+  { email: "founder.three@theprojectz.net", name: "Founder Three", handle: "founderthree", memberNo: 2 },
 ];
 
 const at = (daysAgo: number, hour = 10, minute = 0) => {
@@ -56,15 +57,16 @@ async function main() {
 
   // ---------------------------------------------------------------- founders and spaces
   const envFounders = readFounderSpecs(process.env);
-  const founderSpecs = [...envFounders, ...DEFAULT_FOUNDERS.slice(envFounders.length)].slice(0, 2);
+  const founderSpecs = [...envFounders, ...DEFAULT_FOUNDERS.slice(envFounders.length)].slice(0, 3);
   const people = new Map<string, User>();
   for (const [i, spec] of founderSpecs.entries()) {
     const { user } = await upsertFounder(db, spec, `dev:${spec.email}`);
     people.set(`f${i + 1}`, user);
   }
+  await syncMemberNumbers(db);
   const launch = await ensureLaunchSpaces(db, people.get("f1")!.id);
   const spaceId = (slug: SpaceSlug) => launch.find((s) => s.slug === slug)!.id;
-  for (const f of ["f1", "f2"]) await joinSpaces(db, people.get(f)!.id, launch.map((s) => s.id));
+  for (const f of ["f1", "f2", "f3"]) await joinSpaces(db, people.get(f)!.id, launch.map((s) => s.id));
 
   // ---------------------------------------------------------------- members in an invitation tree
   for (const m of MEMBERS) {

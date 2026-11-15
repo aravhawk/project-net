@@ -2,13 +2,15 @@ import "./load-env";
 import { eq } from "drizzle-orm";
 import { getDb } from "../lib/db/core";
 import { users } from "../lib/db/schema";
-import { ensureLaunchSpaces, findOrCreateClerkUser, joinSpaces, readFounderSpecs, upsertFounder } from "./lib/provision";
+import { ensureLaunchSpaces, findOrCreateClerkUser, joinSpaces, readFounderSpecs, syncMemberNumbers, upsertFounder } from "./lib/provision";
 
 /**
- * Create or update the co-founders and the launch spaces. Safe to run again.
+ * Create or update the co-founders (up to three) and the launch spaces. Safe to run again.
+ * Founders are members No. 0000, 0001 and 0002, in the order FOUNDER_1, FOUNDER_2, FOUNDER_3.
  *
  *   FOUNDER_1_EMAIL, FOUNDER_1_NAME, FOUNDER_1_HANDLE (optional)
  *   FOUNDER_2_EMAIL, FOUNDER_2_NAME, FOUNDER_2_HANDLE (optional)
+ *   FOUNDER_3_EMAIL, FOUNDER_3_NAME, FOUNDER_3_HANDLE (optional)
  *
  * With Clerk configured (CLERK_SECRET_KEY) each founder's Clerk user is found or created and linked.
  * Without Clerk the development identity (`dev:<email>`) is used.
@@ -19,7 +21,7 @@ async function main() {
   const specs = readFounderSpecs(process.env);
   if (specs.length === 0) {
     console.error(
-      "No founders configured. Set FOUNDER_1_EMAIL and FOUNDER_1_NAME (and optionally FOUNDER_2_*), then run again.",
+      "No founders configured. Set FOUNDER_1_EMAIL and FOUNDER_1_NAME (and optionally FOUNDER_2_* and FOUNDER_3_*), then run again.",
     );
     process.exit(1);
   }
@@ -45,6 +47,8 @@ async function main() {
     founders.push(user);
     console.log(`${created ? "Created" : "Updated"} founder ${user.legalName} (@${user.handle}, member ${String(user.memberNo).padStart(4, "0")}), identity ${identityId}`);
   }
+
+  await syncMemberNumbers(db);
 
   const launch = await ensureLaunchSpaces(db, founders[0].id);
   for (const f of founders) await joinSpaces(db, f.id, launch.map((s) => s.id));

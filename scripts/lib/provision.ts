@@ -1,4 +1,4 @@
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import type { Db } from "../../lib/db/core";
 import { auditLog, spaceMembers, spaces, users, type User } from "../../lib/db/schema";
 
@@ -26,7 +26,10 @@ export const LAUNCH_SPACES = [
   },
 ] as const;
 
-export type FounderSpec = { email: string; name: string; handle: string };
+/** `memberNo` is the founder's fixed member number: founders are numbered from 0000 in the order they are listed. */
+export type FounderSpec = { email: string; name: string; handle: string; memberNo: number };
+
+export const MAX_FOUNDERS = 3;
 
 const HANDLE = /^[a-z0-9_]{3,24}$/;
 
@@ -39,10 +42,10 @@ function deriveHandle(name: string): string {
   return folded.slice(0, 24);
 }
 
-/** FOUNDER_1_* and FOUNDER_2_* from the environment. Both are optional individually, at least one is required. */
+/** FOUNDER_1_* to FOUNDER_3_* from the environment. Each is optional, at least one is required. Founder n is member n - 1. */
 export function readFounderSpecs(env: NodeJS.ProcessEnv): FounderSpec[] {
   const specs: FounderSpec[] = [];
-  for (const n of [1, 2]) {
+  for (let n = 1; n <= MAX_FOUNDERS; n++) {
     const email = env[`FOUNDER_${n}_EMAIL`]?.trim().toLowerCase();
     const name = env[`FOUNDER_${n}_NAME`]?.trim();
     if (!email && !name) continue;
@@ -52,7 +55,7 @@ export function readFounderSpecs(env: NodeJS.ProcessEnv): FounderSpec[] {
     if (!HANDLE.test(handle)) {
       throw new Error(`Founder ${n} handle "${handle}" must be 3 to 24 lowercase letters, numbers or underscores. Set FOUNDER_${n}_HANDLE.`);
     }
-    specs.push({ email, name, handle });
+    specs.push({ email, name, handle, memberNo: n - 1 });
   }
   return specs;
 }
@@ -112,10 +115,15 @@ export async function upsertFounder(db: Db, spec: FounderSpec, identityId: strin
     if (existing.email !== spec.email) {
       throw new Error(`The handle @${spec.handle} belongs to ${existing.email}. Choose another with FOUNDER_n_HANDLE.`);
     }
+    if (existing.memberNo !== spec.memberNo) {
+      const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.memberNo, spec.memberNo)).limit(1);
+      if (taken) throw new Error(`Member number ${spec.memberNo} is already taken, so ${spec.email} cannot be given it.`);
+    }
     const [user] = await db
       .update(users)
       .set({
         ...common,
+        memberNo: spec.memberNo,
         activatedAt: existing.activatedAt ?? now,
         onboardedAt: existing.onboardedAt ?? now,
         cocAcceptedAt: existing.cocAcceptedAt ?? now,
@@ -130,9 +138,22 @@ export async function upsertFounder(db: Db, spec: FounderSpec, identityId: strin
     return { user, created: false };
   }
 
-  const [user] = await db.insert(users).values({ ...common, email: spec.email, handle: spec.handle, identityId }).returning();
+  const [user] = await db
+    .insert(users)
+    .values({ ...common, email: spec.email, handle: spec.handle, identityId, memberNo: spec.memberNo })
+    .returning();
   await db.insert(auditLog).values({ actorId: null, action: "founder.create", targetType: "user", targetId: user.id, meta: {} });
   return { user, created: true };
+}
+
+/**
+ * Founders take explicit member numbers (0000 up), which the serial sequence knows nothing about. Move it past the
+ * highest number in use so the next member to join gets the next free one. Call after creating founders.
+ */
+export async function syncMemberNumbers(db: Db) {
+  await db.execute(
+    sql`select setval(pg_get_serial_sequence('users', 'member_no'), greatest((select coalesce(max(member_no), 0) from users), 1))`,
+  );
 }
 
 /** Insert the launch spaces that do not exist yet. Returns every launch space row. */
