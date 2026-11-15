@@ -7,7 +7,7 @@ import { getDb } from "@/lib/db";
 import { getSlotSummary } from "@/lib/invites/slots";
 import { buildHref, parseKind, parseStatus, pick, type SearchParams } from "@/lib/feed/params";
 import { feedViewer, loadFeedPage, type FeedScope } from "@/lib/feed/scope";
-import { getFollowStats, recentMembers } from "@/lib/feed/queries";
+import { recentMembers } from "@/lib/feed/queries";
 import { listJoinedSpaces } from "@/lib/spaces/queries";
 import { memberNo } from "@/lib/format";
 import { Page, PageHeader, RailSection, EmptyState } from "@/components/shell/page";
@@ -66,7 +66,7 @@ async function HomeFeed({ viewer, scope }: { viewer: { id: string; role: "member
       return (
         <EmptyState
           title="Nothing matches this filter"
-          body={scope.feed === "discover" ? "Nothing of this type has been active in the last 21 days." : "None of the work you follow is of this type yet."}
+          body={scope.feed === "discover" ? "Nothing of this kind in the last 21 days." : "Nothing of this kind from your follows yet."}
           action={
             <Button asChild variant="outline" size="sm">
               <Link href={scope.feed === "discover" ? "/home?feed=discover" : "/home"}>Clear filter</Link>
@@ -79,38 +79,43 @@ async function HomeFeed({ viewer, scope }: { viewer: { id: string; role: "member
       return (
         <EmptyState
           icon={<CompassIcon />}
-          title="Nothing to rank yet"
-          body="Discover looks at the last 21 days. As members publish and comment, the most active work appears here."
+          title="Nothing here yet"
+          body="Discover ranks the last 21 days of work."
           action={
             <Button asChild variant="outline" size="sm">
-              <Link href="/new">Publish an entry</Link>
+              <Link href="/new">Post the first entry</Link>
             </Button>
           }
         />
       );
     }
-    const stats = await getFollowStats(db, viewer.id);
-    const nothing = stats.following === 0 && stats.spaces === 0 && stats.watches === 0 && stats.tags === 0;
-    return (
-      <EmptyState
-        icon={<SquaresFourIcon />}
-        title={nothing ? "Your feed starts with a space" : "Quiet for now"}
-        body={
-          nothing
-            ? "Following shows work from members you follow, spaces you have joined, tags you follow, and projects you watch. Join a space to fill it, or look through Discover to find people worth following."
-            : "Nothing new from the members, spaces, tags, and projects you follow. Discover shows what is active across the network."
-        }
-        action={
-          <div className="flex flex-wrap gap-2">
+    // An empty Following feed is never a dead end: show what is active across the network instead.
+    const active = await loadFeedPage(db, feedViewer(viewer), { feed: "discover" });
+    if (active.cards.length === 0) {
+      return (
+        <EmptyState
+          icon={<SquaresFourIcon />}
+          title="Quiet for now"
+          body="Join a space or follow a few members and their work lands here."
+          action={
             <Button asChild size="sm">
               <Link href="/spaces">Browse spaces</Link>
             </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/home?feed=discover">Open Discover</Link>
-            </Button>
-          </div>
-        }
-      />
+          }
+        />
+      );
+    }
+    return (
+      <>
+        <p className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 pb-4 text-[15px] text-ink-2 sm:px-6">
+          <span>Nothing from your follows yet. Here’s what’s active.</span>
+          <Link href="/spaces" className="text-signal underline-offset-4 hover:underline">
+            Join a space
+          </Link>
+        </p>
+        <EntryList cards={active.cards.slice(0, 10)} />
+        <div className="pb-6" />
+      </>
     );
   }
 
@@ -180,20 +185,8 @@ async function HomeRail({ viewerId, staff }: { viewerId: string; staff: boolean 
         </RailSection>
       ) : null}
 
-      <RailSection
-        title="Your invitations"
-        action={
-          <Link href="/invites" className="text-[13px] text-ink-3 hover:text-ink hover:underline">
-            Manage
-          </Link>
-        }
-      >
-        {/* The labelled rail already carries the meter from lg up. */}
-        <SlotMeter slots={slots} className="lg:hidden" />
-        <p className="text-[13px] leading-relaxed text-ink-2">
-          {slots.redeemed} joined, {slots.pending} waiting to be used, {slots.available} left to send.
-        </p>
-      </RailSection>
+      {/* The rail carries the meter from lg up; below that it lives here. */}
+      <SlotMeter slots={slots} className="lg:hidden" />
     </>
   );
 }

@@ -48,7 +48,7 @@ export default async function IdentitySettingsPage({ searchParams }: { searchPar
         <HandleForm handle={viewer.handle} lockedUntil={handleLock?.toISOString() ?? null} />
       </SettingsSection>
 
-      <SettingsSection title="Verified accounts" description="Connected accounts confirm your name and show as badges on your profile.">
+      <SettingsSection title="Verified accounts">
         {verifications.length === 0 ? (
           <p className="text-[15px] text-ink-2">Nothing is connected yet.</p>
         ) : (

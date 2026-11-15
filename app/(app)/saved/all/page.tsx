@@ -23,7 +23,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Search
     <Page>
       <PageHeader
         title="All saved"
-        description="Entries you have bookmarked, newest first. Only you can see this list."
+        description="Only you can see this."
         actions={
           <Button asChild variant="outline" size="sm">
             <Link href="/saved">Collections</Link>

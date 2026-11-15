@@ -90,11 +90,11 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("mx-4 grid justify-items-start gap-3 rounded-md border border-dashed border-rule-strong px-6 py-10 sm:mx-6", className)}>
-      {icon ? <div className="text-ink-3 [&_svg]:size-6">{icon}</div> : null}
-      <div className="grid gap-1">
-        <p className="type-display text-xl text-ink">{title}</p>
-        {body ? <p className="max-w-[52ch] text-sm leading-relaxed text-ink-2">{body}</p> : null}
+    <div className={cn("grid justify-items-start gap-4 px-4 py-12 sm:px-6", className)}>
+      {icon ? <div className="text-ink-3 [&_svg]:size-5">{icon}</div> : null}
+      <div className="grid gap-1.5">
+        <p className="type-display text-[1.375rem] leading-tight text-ink">{title}</p>
+        {body ? <p className="max-w-[46ch] text-[15px] leading-relaxed text-ink-2">{body}</p> : null}
       </div>
       {action}
     </div>

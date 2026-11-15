@@ -126,10 +126,10 @@ export function TagsInput({
       </div>
       <div className="flex items-baseline justify-between gap-3 text-[13px]">
         <p role={note ? "alert" : undefined} className={note ? "text-danger" : "text-ink-3"}>
-          {note ?? "Press Enter or comma to add. Lowercase letters, numbers and hyphens."}
+          {note ?? "Enter or comma adds a tag."}
         </p>
         <span className="font-mono text-xs text-ink-3 tabular-nums">
-          {value.length} / {LIMITS.tags}
+          {value.length >= LIMITS.tags - 1 ? `${value.length} / ${LIMITS.tags}` : null}
         </span>
       </div>
     </div>

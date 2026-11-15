@@ -89,7 +89,7 @@ export function LinksEditor({
           </Button>
         ))}
         <span className="ml-auto font-mono text-xs text-ink-3 tabular-nums">
-          {value.length} / {LIMITS.links}
+          {value.length >= LIMITS.links - 1 ? `${value.length} / ${LIMITS.links}` : null}
         </span>
       </div>
     </div>

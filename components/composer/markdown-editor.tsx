@@ -118,7 +118,7 @@ export function MarkdownEditor({
           className={cn("pb-2 font-mono text-xs tabular-nums", over ? "text-danger" : "text-ink-3")}
           aria-live="polite"
         >
-          {value.length.toLocaleString("en")} / {maxLength.toLocaleString("en")}
+          {value.length > maxLength * 0.8 ? `${value.length.toLocaleString("en")} / ${maxLength.toLocaleString("en")}` : null}
         </span>
       </div>
 
@@ -164,7 +164,7 @@ export function MarkdownEditor({
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-[13px] text-ink-3">
         <p>
-          Markdown, tables, code blocks, math with $…$, and <span className="font-mono">@handle</span> mentions.
+          Markdown, code, math, <span className="font-mono">@mentions</span>.
         </p>
         {allowImages ? (
           <div className={cn(tab === "preview" && "pointer-events-none opacity-50")}>

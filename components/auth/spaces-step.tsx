@@ -34,8 +34,8 @@ export function SpacesStep({ spaces }: { spaces: SpaceChoice[] }) {
   const label = pending
     ? "Finishing"
     : chosen.size === 0
-      ? "Finish without joining a space"
-      : `Join ${chosen.size} ${chosen.size === 1 ? "space" : "spaces"} and finish`;
+      ? "Skip for now"
+      : `Join ${chosen.size} ${chosen.size === 1 ? "space" : "spaces"}`;
 
   return (
     <div className="grid gap-7">

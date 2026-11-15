@@ -22,7 +22,7 @@ export default async function ModLayout({ children }: { children: React.ReactNod
 
   return (
     <Page wide>
-      <PageHeader title="Moderation" description="Review what members flag and report, check held images and names, answer appeals, and look after the members behind them. Every action is recorded." />
+      <PageHeader title="Moderation" />
       <div className="px-4 sm:px-6">
         <ConsoleNav items={items} label="Moderation sections" />
       </div>

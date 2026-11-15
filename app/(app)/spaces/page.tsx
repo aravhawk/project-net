@@ -16,7 +16,6 @@ export default async function SpacesPage() {
     <Page>
       <PageHeader
         title="Spaces"
-        description="Every entry belongs to one space. Joining a space brings its work into your Following feed."
       />
       {spaces.length === 0 ? (
         <EmptyState title="No spaces yet" body="Founders create spaces. Once there are some, they will be listed here." />

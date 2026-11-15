@@ -1,3 +1,5 @@
+import { ViewTransition } from "react";
+import { CommandPalette } from "@/components/shell/command-palette";
 import Link from "next/link";
 import { PlusIcon } from "@phosphor-icons/react/dist/ssr";
 import { requireActiveMember } from "@/lib/auth/viewer";
@@ -62,10 +64,11 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </header>
 
       <main id="main" tabIndex={-1} className="min-w-0 outline-none">
-        {children}
+        <ViewTransition default="page">{children}</ViewTransition>
       </main>
 
       <TabBar viewer={nav} />
+      <CommandPalette handle={viewer.handle} staff={viewer.role !== "member"} />
     </div>
   );
 }

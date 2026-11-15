@@ -10,12 +10,6 @@ import { Field, Input, Textarea } from "@/components/ui/field";
 
 const BIO_MAX = 280;
 
-const CONDUCT_SUMMARY = [
-  "Use your real name and never impersonate anyone.",
-  "Credit other people’s work and link what you build on.",
-  "Critique the work, not the person.",
-  "No harassment, spam or unsafe content.",
-];
 
 /** Onboarding step 1: official name, handle, optional bio, code of conduct. */
 export function ProfileStep() {
@@ -30,9 +24,9 @@ export function ProfileStep() {
   return (
     <form action={action} noValidate className="grid gap-7">
       <Field
-        label="Official full name"
+        label="Full name"
         htmlFor={`${id}-name`}
-        hint="Shown publicly next to your handle, and checked against the GitHub, ORCID or domain you verify next. Use the name on your ID or publications."
+        hint="Your real name, as it appears on your work. Shown on everything you post."
         error={nameError}
       >
         <Input
@@ -55,7 +49,7 @@ export function ProfileStep() {
         optional
         hint={
           <span className="flex items-baseline justify-between gap-4">
-            <span>What you work on, in a sentence or two.</span>
+            <span>What you work on.</span>
             <span className="font-mono text-xs tabular-nums">
               {bio.length} / {BIO_MAX}
             </span>
@@ -77,15 +71,7 @@ export function ProfileStep() {
       </Field>
 
       <fieldset className="grid gap-4 border-t border-rule pt-6">
-        <legend className="text-sm font-medium text-ink">Code of conduct</legend>
-        <ul className="grid gap-1.5 text-[15px] leading-relaxed text-ink-2">
-          {CONDUCT_SUMMARY.map((line) => (
-            <li key={line} className="flex gap-3">
-              <span aria-hidden className="mt-[0.7em] h-px w-3 shrink-0 bg-ink-3" />
-              {line}
-            </li>
-          ))}
-        </ul>
+        <legend className="sr-only">Code of conduct</legend>
         <label htmlFor={`${id}-coc`} className="flex cursor-pointer items-start gap-3 text-[15px] leading-snug text-ink">
           <input
             id={`${id}-coc`}
@@ -97,11 +83,11 @@ export function ProfileStep() {
             className="mt-0.5 size-5 shrink-0 cursor-pointer accent-signal"
           />
           <span>
-            I have read the{" "}
+            I agree to the{" "}
             <a href="/conduct" target="_blank" rel="noopener" className="text-signal underline underline-offset-4">
               code of conduct
-            </a>{" "}
-            and agree to follow it.
+            </a>
+            .
           </span>
         </label>
         {cocError ? (
@@ -118,7 +104,7 @@ export function ProfileStep() {
       ) : null}
 
       <SubmitButton pendingLabel="Saving" className="h-12 w-full sm:w-auto sm:self-start sm:px-6">
-        Continue to verification
+        Continue
         <ArrowRightIcon aria-hidden />
       </SubmitButton>
     </form>

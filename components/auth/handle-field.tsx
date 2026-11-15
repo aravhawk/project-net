@@ -17,7 +17,7 @@ export function HandleField({
   name = "handle",
   defaultValue = "",
   label = "Handle",
-  hint = "3 to 24 lowercase letters, numbers or underscores. Your real name is always shown beside it.",
+  hint = "Lowercase letters, numbers, underscores.",
   error,
   disabled,
 }: {

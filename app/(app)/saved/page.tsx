@@ -22,7 +22,6 @@ export default async function SavedPage() {
     <Page>
       <PageHeader
         title="Saved"
-        description="Bookmarks and collections. Bookmarks are private. A collection is private until you share it with members."
         actions={<NewCollection />}
       />
       <ul className="divide-y divide-rule border-y border-rule">

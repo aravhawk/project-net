@@ -4,27 +4,27 @@ import type { EntryKind } from "@/components/entry/kind-mark";
 export const KIND_COPY: Record<EntryKind, { title: string; when: string; heading: string }> = {
   project: {
     title: "Project",
-    when: "A living page for something you are building. Add updates as it changes.",
+    when: "Something you’re building. Add updates as it moves.",
     heading: "New project",
   },
   update: {
     title: "Update",
-    when: "A dated progress note on a project you own or collaborate on.",
+    when: "Progress on one of your projects.",
     heading: "New update",
   },
   research: {
     title: "Research",
-    when: "Findings, a preprint or a write-up, with an abstract and links to the sources.",
+    when: "Findings, with an abstract and sources.",
     heading: "New research",
   },
   ask: {
     title: "Ask",
-    when: "A question or a request for feedback. You can accept the answer that helped.",
+    when: "A question, or a request for feedback.",
     heading: "New question",
   },
   note: {
     title: "Note",
-    when: "A short thought tied to your work. Up to 500 characters and at least one tag.",
+    when: "A short thought. 500 characters.",
     heading: "New note",
   },
 };

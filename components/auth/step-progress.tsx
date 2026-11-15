@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Three-part progress rule for onboarding. Done steps are ink, the current step is cobalt, upcoming steps are a hairline.
+ * Progress rule for onboarding. Done steps are ink, the current step is cobalt, upcoming steps are a hairline.
  * Server-safe. The list is real text so assistive tech reads "Step 2 of 3: Verify".
  */
 export function StepProgress({ steps, current, className }: { steps: string[]; current: number; className?: string }) {

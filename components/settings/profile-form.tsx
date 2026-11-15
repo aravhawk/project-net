@@ -56,7 +56,6 @@ export function ProfileForm({
             {avatarError}
           </p>
         ) : null}
-        <p className="text-[13px] leading-snug text-ink-3">Shown as a small square next to your name. New photos are checked before other members see them.</p>
       </section>
 
       <Field
@@ -64,7 +63,7 @@ export function ProfileForm({
         htmlFor={`${id}-bio`}
         hint={
           <span className="flex items-baseline justify-between gap-4">
-            <span>What you work on, in a sentence or two.</span>
+            <span>What you work on.</span>
             <span className="font-mono text-xs tabular-nums">
               {bio.length} / {BIO_MAX}
             </span>
@@ -151,7 +150,7 @@ export function ProfileForm({
         label="Currently working on"
         htmlFor={`${id}-project`}
         optional
-        hint={projects.length === 0 ? "Post a project first, then you can feature it here." : "One of your projects, shown on your profile."}
+        hint={projects.length === 0 ? "Post a project first." : undefined}
         error={projectError}
       >
         <Select id={`${id}-project`} name="currentProjectId" defaultValue={initial.currentProjectId ?? ""} disabled={projects.length === 0}>

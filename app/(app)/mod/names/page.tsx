@@ -23,7 +23,7 @@ export default async function NamesPage() {
   return (
     <ConsoleSection
       title="Name reviews"
-      description="A name is queued when it differs from the verified provider, or the provider shows none. Nothing is rejected automatically. Approving activates a member who is already verified."
+      description="Names that differ from the verified account."
     >
       {reviews.length === 0 ? (
         <EmptyState icon={<UserListIcon />} title="No names to review" body="Names that need a human decision will wait here." />

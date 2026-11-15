@@ -23,7 +23,7 @@ export default async function ModMembersPage({ searchParams }: { searchParams: S
 
   return (
     <>
-      <ConsoleSection title="Find a member" description="Search by name, handle or email to see their history and act on their account.">
+      <ConsoleSection title="Find a member">
         <form action="/mod/members" method="get" role="search" className="flex flex-wrap items-end gap-3 px-4 pb-6 sm:px-6">
           <Field label="Name, handle or email" htmlFor="member-q" className="w-full max-w-sm">
             <Input id="member-q" name="q" type="search" defaultValue={q} autoComplete="off" />
@@ -44,7 +44,7 @@ export default async function ModMembersPage({ searchParams }: { searchParams: S
 
       {overview ? (
         <>
-          <ConsoleSection title="Suspended now" description="Open a member to reinstate them.">
+          <ConsoleSection title="Suspended now">
             {overview.suspended.length === 0 ? (
               <p className="px-4 text-[15px] text-ink-3 sm:px-6">Nobody is suspended.</p>
             ) : (

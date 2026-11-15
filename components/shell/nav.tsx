@@ -1,8 +1,9 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
+import { motion } from "motion/react";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   BellSimpleIcon,
   BookmarkSimpleIcon,
@@ -78,10 +79,21 @@ function UnreadDot({ show, className }: { show: boolean; className?: string }) {
   return <span aria-label="Unread notifications" className={cn("size-2 rounded-full bg-signal", className)} />;
 }
 
+/** The moment a rail link is pressed its marker shows, pulsing until the page arrives. */
+function Pending() {
+  const { pending } = useLinkStatus();
+  return pending ? <span aria-hidden className="absolute top-2 bottom-2 left-0 w-[2px] animate-pulse rounded-full bg-signal" /> : null;
+}
+
 /** Desktop rail (md: icons only, lg+: labels). */
 export function RailNav({ viewer }: { viewer: NavViewer }) {
   const path = usePathname();
   const unread = useUnread();
+  const mod = useSyncExternalStore(
+    () => () => {},
+    () => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl "),
+    () => "⌘",
+  );
   return (
     <nav aria-label="Primary" className="grid gap-0.5">
       {navItems(viewer).map((item) => {
@@ -98,9 +110,23 @@ export function RailNav({ viewer }: { viewer: NavViewer }) {
               active ? "bg-paper-2 font-medium text-ink" : "text-ink-2 hover:bg-paper-2/70 hover:text-ink",
             )}
           >
-            {active ? <span aria-hidden className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-signal" /> : null}
+            {active ? (
+              <motion.span
+                aria-hidden
+                layoutId="rail-active"
+                transition={{ type: "spring", stiffness: 520, damping: 40 }}
+                className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-signal"
+              />
+            ) : (
+              <Pending />
+            )}
             <Icon weight={active ? "fill" : "regular"} className="size-5 shrink-0" />
             <span className="md:sr-only lg:not-sr-only">{item.label}</span>
+            {item.href === "/search" ? (
+              <kbd aria-hidden className="ml-auto hidden font-mono text-[11px] text-ink-3 lg:block">
+                {mod}K
+              </kbd>
+            ) : null}
             {item.badge ? <UnreadDot show={unread > 0} className="md:absolute md:top-2 md:right-2 lg:static lg:ml-auto" /> : null}
           </Link>
         );

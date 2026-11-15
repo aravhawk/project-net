@@ -130,7 +130,7 @@ function Group({
 function Count({ n, max }: { n: number; max: number }) {
   return (
     <span className={cn("shrink-0 font-mono text-xs tabular-nums", n > max ? "text-danger" : "text-ink-3")}>
-      {n} / {max}
+      {n > max * 0.8 ? `${n} / ${max}` : null}
     </span>
   );
 }
@@ -279,13 +279,13 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
 
   const spaceField =
     kind === "update" ? null : (
-      <Field label="Space" htmlFor="f-spaceId" hint="Every entry lives in one space." error={err("spaceId")}>
+      <Field label="Space" htmlFor="f-spaceId" error={err("spaceId")}>
         <Select
           id="f-spaceId"
           value={draft.spaceId}
           onChange={(e) => set("spaceId", e.target.value)}
           aria-invalid={err("spaceId") ? true : undefined}
-          aria-describedby={err("spaceId") ? "f-spaceId-error" : "f-spaceId-hint"}
+          aria-describedby={err("spaceId") ? "f-spaceId-error" : undefined}
         >
           <option value="" disabled>
             Choose a space
@@ -301,9 +301,8 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
 
   const titleField = (opts: { max: number; label?: string; optional?: boolean; hint?: string }) => (
     <Field
-      label={opts.label ?? "Title"}
+      label={<span className="sr-only">{opts.label ?? "Title"}</span>}
       htmlFor="f-title"
-      optional={opts.optional}
       hint={withCount(opts.hint ?? "", draft.title.length, opts.max)}
       error={err("title")}
     >
@@ -314,7 +313,8 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
         autoComplete="off"
         aria-invalid={err("title") ? true : undefined}
         aria-describedby={err("title") ? "f-title-error" : "f-title-hint"}
-        className="type-display h-12 text-[1.25rem] md:text-[1.375rem]"
+        placeholder={opts.optional ? "Untitled update" : "Title"}
+        className="type-display h-auto rounded-none border-0 border-b border-rule bg-transparent px-0 py-2 text-[1.75rem] leading-tight shadow-none placeholder:text-ink-3/70 hover:border-rule-strong focus-visible:border-signal focus-visible:ring-0 md:text-[2.125rem]"
       />
     </Field>
   );
@@ -342,7 +342,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
   );
 
   const coverField = (
-    <Group id="f-cover" label="Cover image" optional hint="Shown large at the top of the page and small in feeds." error={err("coverUploadId")}>
+    <Group id="f-cover" label="Cover image" optional error={err("coverUploadId")}>
       <ImageUpload purpose="cover" value={draft.cover} onChange={(v: { id: string; url: string | null } | null) => set("cover", v)} label="Cover image" />
     </Group>
   );
@@ -417,8 +417,8 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
 
           {kind === "project" ? (
             <>
-              {titleField({ max: LIMITS.title, hint: "The name people will remember." })}
-              <Field label="Summary" htmlFor="f-summary" hint={withCount("One or two lines. It leads the page.", draft.summary.length, LIMITS.projectSummary)} error={err("summary")}>
+              {titleField({ max: LIMITS.title })}
+              <Field label="Summary" htmlFor="f-summary" hint={withCount("One or two lines.", draft.summary.length, LIMITS.projectSummary)} error={err("summary")}>
                 <Textarea
                   id="f-summary"
                   value={draft.summary}
@@ -433,7 +433,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
               </Group>
               {spaceField}
               {coverField}
-              <Group id="f-links" label="Links" optional hint="Repository, demo, site. Full https links only.">
+              <Group id="f-links" label="Links" optional hint="Repository, demo, site.">
                 <LinksEditor idPrefix="f-links" value={draft.links} onChange={(l) => set("links", l)} errors={errors} />
                 {err("links") ? (
                   <p role="alert" className="text-[13px] text-danger">
@@ -449,7 +449,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
           {kind === "research" ? (
             <>
               {titleField({ max: LIMITS.longTitle })}
-              <Field label="Abstract" htmlFor="f-summary" hint={withCount("What you found, in a short paragraph.", draft.summary.length, LIMITS.abstract)} error={err("summary")}>
+              <Field label="Abstract" htmlFor="f-summary" hint={withCount("", draft.summary.length, LIMITS.abstract)} error={err("summary")}>
                 <Textarea
                   id="f-summary"
                   value={draft.summary}
@@ -460,7 +460,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
                 />
               </Field>
               {spaceField}
-              <Group id="f-links" label="Sources" optional hint="DOI, arXiv and PDF links belong here. Full https links only.">
+              <Group id="f-links" label="Sources" optional>
                 <LinksEditor idPrefix="f-links" value={draft.links} onChange={(l) => set("links", l)} errors={errors} quickAdd={["DOI", "arXiv", "PDF"]} />
               </Group>
               {coverField}
@@ -471,7 +471,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
 
           {kind === "ask" ? (
             <>
-              {titleField({ max: LIMITS.longTitle, hint: "Phrase it as a question or a clear request." })}
+              {titleField({ max: LIMITS.longTitle })}
               {spaceField}
               {bodyField({ label: "Details", rows: 12, placeholder: "What you tried, what you expected, what happened." })}
               {tagsField(true)}
@@ -509,7 +509,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
                   </Select>
                 )}
               </Field>
-              {titleField({ max: LIMITS.title, label: "Title", optional: true, hint: "Leave blank for a plain dated update." })}
+              {titleField({ max: LIMITS.title, label: "Title", optional: true, hint: "" })}
               {bodyField({ label: "What changed", rows: 12, placeholder: "What you did, what you learned, what is next." })}
               {tagsField(true)}
             </>

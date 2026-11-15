@@ -100,5 +100,5 @@ export async function completeOnboardingAction(rawSpaceIds: string[]): Promise<F
   });
   if (!result?.ok) return result;
   revalidatePath("/", "layout");
-  redirect("/home");
+  redirect("/welcome");
 }

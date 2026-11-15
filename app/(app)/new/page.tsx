@@ -30,7 +30,7 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
   if (!requested) {
     return (
       <Page>
-        <PageHeader title="New entry" description="Choose what you are sharing. Everything here is about work, so pick the closest fit." />
+        <PageHeader title="New entry" />
         <ul className="divide-y divide-rule border-y border-rule">
           {COMPOSER_KINDS.map((kind) => {
             const disabled = kind === "update" && projects.length === 0;
@@ -43,7 +43,7 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
                 <span className="min-w-0">
                   <span className="type-display block text-[1.375rem] leading-tight text-ink">{copy.title}</span>
                   <span className="mt-1 block max-w-[52ch] text-[15px] leading-relaxed text-ink-2">{copy.when}</span>
-                  {disabled ? <span className="mt-1.5 block text-[13px] text-ink-3">Start a project first, then post updates to it.</span> : null}
+                  {disabled ? <span className="mt-1.5 block text-[13px] text-ink-3">Needs a project first.</span> : null}
                 </span>
                 {disabled ? null : <ArrowRightIcon aria-hidden className="mt-1.5 size-4 text-ink-3 transition-transform group-hover:translate-x-0.5 group-hover:text-ink motion-reduce:transition-none" />}
               </>

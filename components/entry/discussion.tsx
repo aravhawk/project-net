@@ -104,7 +104,7 @@ function CommentForm({
       />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p id={`${id}-hint`} className="text-[13px] text-ink-3">
-          Markdown works. Mention people with <span className="font-mono">@handle</span>.
+          Markdown, <span className="font-mono">@mentions</span>.
           {note ? <span className="block sm:inline"> {note}</span> : null}
           {body.length > LIMITS.comment * 0.8 ? (
             <span className={cn("ml-2 font-mono text-xs tabular-nums", over && "text-danger")}>
@@ -366,9 +366,7 @@ export function Discussion({
             <CommentItem key={node.id} node={node} ctx={ctx} />
           ))}
         </ul>
-      ) : (
-        <p className="mt-6 border-t border-rule pt-5 text-sm text-ink-3">{isAsk ? "No answers yet. Share what you know." : "No comments yet. Be the first to respond."}</p>
-      )}
+      ) : null}
     </section>
   );
 }

@@ -68,14 +68,14 @@ export function EntryRow({
           ) : null}
           {heading && !isNote ? (
             <h2 className="type-display text-[1.375rem] leading-[1.2] text-pretty text-ink sm:text-[1.5rem]">
-              <Link href={href} className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-signal">
+              <Link href={href} data-entry-link className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-signal">
                 {heading}
               </Link>
             </h2>
           ) : null}
           {isNote ? (
             <p className="text-[15px] leading-relaxed text-ink">
-              <Link href={href} className="after:absolute after:inset-0">
+              <Link href={href} data-entry-link className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-signal">
                 {card.excerpt}
               </Link>
             </p>

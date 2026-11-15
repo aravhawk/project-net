@@ -22,7 +22,7 @@ import { loadMemberRef } from "@/lib/members/refs";
 
 export const metadata: Metadata = { title: "Set up your account", robots: { index: false, follow: false } };
 
-const STEPS = ["Your details", "Verify", "Spaces"];
+const STEPS = ["You", "Verify", "Spaces", "Basics"];
 
 /**
  * One route, three steps, decided by the database: no member row yet (details), pending verification (verify),
@@ -72,14 +72,11 @@ async function DetailsStep({ identity }: { identity: NonNullable<Awaited<ReturnT
 
   return (
     <AuthFrame
-      line="Your name, a handle, and one verified account."
-      detail="That is all it takes to join. Verification confirms the name you register is yours."
+      line="Real names. Real work."
       width="wide"
     >
       <StepProgress steps={STEPS} current={0} className="mb-10" />
-      <AuthHeading title="Introduce yourself" eyebrow={`Invited by ${invite.issuer.legalName}, Member ${memberNo(invite.issuer.memberNo)}`}>
-        <p>Members use their official names here, so people know who is behind the work.</p>
-      </AuthHeading>
+      <AuthHeading title="Introduce yourself" eyebrow={`Invited by ${invite.issuer.legalName}, Member ${memberNo(invite.issuer.memberNo)}`} />
       <ProfileStep />
     </AuthFrame>
   );
@@ -97,14 +94,13 @@ async function VerifyStep({ viewer, searchParams }: { viewer: User; searchParams
 
   return (
     <AuthFrame
-      line="One verified account confirms who you are."
-      detail="Your name is compared with the name on the account you connect. A difference never rejects you. A person looks at it."
+      line="One account confirms it’s you."
       width="wide"
       headerAction={<SignOutButton clerk={clerkEnabled} variant="ghost" size="sm" />}
     >
       <StepProgress steps={STEPS} current={1} className="mb-10" />
       <AuthHeading title="Verify your identity" eyebrow={`Registered as ${viewer.legalName}`}>
-        <p>Connect one account that shows your name. Your account activates as soon as it is confirmed, and you can add the others later in settings.</p>
+        <p>Connect one account that carries your name. If the names differ, a person takes a look. Nothing is rejected automatically.</p>
       </AuthHeading>
       <VerificationPanel next="/onboarding" claims={claims} feedback={feedback} />
     </AuthFrame>
@@ -124,18 +120,15 @@ async function SpacesStepPage({ viewer }: { viewer: User }) {
 
   return (
     <AuthFrame
-      line="You are in. Choose where to start."
-      detail="Spaces shape your Following feed. You can join or leave any of them later."
+      line="You’re in."
       width="wide"
     >
       <StepProgress steps={STEPS} current={2} className="mb-10" />
       <AuthHeading title="Choose your spaces" eyebrow={`Member ${memberNo(viewer.memberNo)}`}>
         <p>
-          Every entry belongs to one space.
-          {inviter ? ` You already follow ${inviter.legalName}, who invited you.` : ""}
-          {viewer.nameStatus === "pending"
-            ? " A moderator will take a quick look at your name. You can use the network while that happens."
-            : ""}
+          Join the ones you work in. You can change this any time.
+          {inviter ? ` You already follow ${inviter.legalName}.` : ""}
+          {viewer.nameStatus === "pending" ? " A moderator will take a quick look at your name in the meantime." : ""}
         </p>
       </AuthHeading>
       <SpacesStep spaces={rows} />

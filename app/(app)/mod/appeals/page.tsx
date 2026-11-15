@@ -27,7 +27,7 @@ export default async function AppealsPage() {
     <>
       <ConsoleSection
         title="Appeals"
-        description="Members who were suspended or removed can ask for a second look, one appeal at a time. Approving reinstates the account. A rejection needs a response, which the member reads on their account page."
+        description="Approving reinstates the member. Rejecting needs a response they can read."
       >
         {pending.length === 0 ? (
           <EmptyState icon={<ChatsIcon />} title="No appeals waiting" body="When a suspended or removed member appeals, it will wait here." />
@@ -43,7 +43,7 @@ export default async function AppealsPage() {
       </ConsoleSection>
 
       {decided.length > 0 ? (
-        <ConsoleSection title="Recently decided" description="The latest decisions, newest first.">
+        <ConsoleSection title="Recently decided">
           <ol className="divide-y divide-rule border-y border-rule">
             {decided.map((a) => (
               <li key={a.id} className="grid gap-x-6 gap-y-1 px-4 py-4 sm:px-6 md:grid-cols-[11rem_minmax(0,1fr)]">

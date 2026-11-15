@@ -7,6 +7,7 @@ import { KindMark, ProjectStatusTrack } from "@/components/entry/kind-mark";
 import { Ticket } from "@/components/invite/ticket";
 import { StubRow } from "@/components/invite/stub-row";
 import { Reveal, TicketEntrance } from "@/components/landing/reveal";
+import { TrySignal } from "@/components/entry/try-signal";
 import { cn } from "@/lib/utils";
 
 /**
@@ -104,12 +105,8 @@ function Invitation() {
           </Reveal>
           <Reveal inView delay={0.1}>
             <p className={cn(body, "mt-5 max-w-[34rem]")}>
-              Each invitation is a single-use code. Once someone accepts it, that slot is gone for good. A code that
-              expires unused gives its slot back.
-            </p>
-            <p className={cn(body, "mt-4 max-w-[34rem]")}>
-              Every profile names the member who invited that person. People invite carefully because they vouch for who
-              they bring in.
+              Each one is a single-use code. Whoever accepts it carries your name on their profile, so people invite
+              carefully.
             </p>
           </Reveal>
           <Reveal inView delay={0.15}>
@@ -176,24 +173,6 @@ function Identity() {
               confirms who you are.
             </p>
           </Reveal>
-          <Reveal inView delay={0.14}>
-            <div className="mt-12 grid gap-x-12 gap-y-8 border-t border-rule pt-8 sm:grid-cols-2">
-              <div>
-                <h3 className="text-[15px] font-medium text-ink">How it is checked</h3>
-                <p className={cn(body, "mt-2 text-[15px] sm:text-[15px]")}>
-                  The name you register is compared with the name on the account you connect. For a domain, add a DNS
-                  record, a meta tag, or a file at a well-known path.
-                </p>
-              </div>
-              <div>
-                <h3 className="text-[15px] font-medium text-ink">When it does not match</h3>
-                <p className={cn(body, "mt-2 text-[15px] sm:text-[15px]")}>
-                  Nothing is rejected automatically. A person reviews the name. Until an account is verified, it can see
-                  its invitation status and nothing else.
-                </p>
-              </div>
-            </div>
-          </Reveal>
         </div>
       </div>
     </section>
@@ -201,11 +180,11 @@ function Identity() {
 }
 
 const KINDS: { kind: "project" | "update" | "research" | "ask" | "note"; text: string }[] = [
-  { kind: "project", text: "A living page for something you are building, with a timeline of updates." },
-  { kind: "update", text: "A dated entry on a project’s timeline." },
-  { kind: "research", text: "Findings and preprints, with an abstract and a link to the DOI, arXiv, or PDF." },
-  { kind: "ask", text: "A question or request for feedback, marked resolved when it is answered." },
-  { kind: "note", text: "A short thought tied to your work. Five hundred characters at most, always tagged." },
+  { kind: "project", text: "Something you’re building, with a timeline of updates." },
+  { kind: "update", text: "Progress on a project." },
+  { kind: "research", text: "Findings, with an abstract and sources." },
+  { kind: "ask", text: "A question, or a request for feedback." },
+  { kind: "note", text: "A short thought. 500 characters." },
 ];
 
 const SPACES = ["Software & Systems", "AI & Machine Learning", "Hardware & Robotics", "Science & Research"];
@@ -219,8 +198,7 @@ function TheWork() {
             Made for work in progress.
           </h2>
           <p className={cn(body, "mt-5 max-w-[38rem]")}>
-            Everything posted is about a project or a finding. Projects stay open as they change, and research carries
-            an abstract and a link to its DOI.
+            Everything posted is about a project or a finding.
           </p>
         </Reveal>
 
@@ -248,9 +226,6 @@ function TheWork() {
 
           <Reveal inView delay={0.1}>
             <h3 className="text-[15px] font-medium text-ink">Spaces</h3>
-            <p className="mt-1.5 text-[15px] leading-relaxed text-ink-2">
-              Every entry belongs to one space. The founders curate them.
-            </p>
             <ul className="m-0 mt-5 list-none divide-y divide-rule border-y border-rule p-0">
               {SPACES.map((space) => (
                 <li key={space} className="type-display py-3.5 text-[1.375rem] leading-snug text-ink">
@@ -265,9 +240,10 @@ function TheWork() {
           <p className="type-display text-balance text-[clamp(1.75rem,1rem+3vw,3rem)] leading-[1.1] tracking-[-0.02em] text-ink">
             No ads. No reposts. No personalized feed.
           </p>
-          <p className={cn(body, "mt-4 max-w-[38rem]")}>
-            Following is chronological. Discover ranks by a published formula that is the same for everyone.
-          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <TrySignal />
+            <p className={cn(body, "max-w-[30rem]")}>One reaction, called a signal. It says the work deserves attention.</p>
+          </div>
         </Reveal>
       </div>
     </section>

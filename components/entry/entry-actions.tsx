@@ -1,11 +1,11 @@
 "use client";
 
 import { useTransition } from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { BookmarkSimpleIcon, ChatCircleIcon, LightningIcon } from "@phosphor-icons/react";
+import { BookmarkSimpleIcon, ChatCircleIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { SignalFace } from "./signal-face";
 import { useSyncedState } from "@/lib/use-synced-state";
 import { bookmarkAction, signalAction } from "@/app/actions/social";
 
@@ -28,12 +28,12 @@ export function SignalButton({
   const [liveActive, setActive] = useSyncedState(active);
   const state = { count: liveCount, active: liveActive };
   const [, start] = useTransition();
-  const reduce = useReducedMotion();
   return (
     <button
       type="button"
       aria-pressed={state.active}
       aria-label={state.active ? "Remove signal" : "Signal this"}
+      title={state.active ? "Signaled" : "Signal: worth people’s attention"}
       onClick={() =>
         start(async () => {
           const next = !state.active;
@@ -48,22 +48,13 @@ export function SignalButton({
         })
       }
       className={cn(
-        "relative z-10 inline-flex items-center gap-1.5 rounded-md font-mono tabular-nums transition-colors",
+        "relative z-10 inline-flex items-center gap-1.5 rounded-md font-mono tabular-nums transition-[color,background-color,border-color,transform] active:scale-[0.96]",
         size === "sm" ? "h-10 min-w-10 justify-center px-2 text-xs sm:h-7 sm:min-w-0 sm:px-1.5" : "h-10 border border-rule-strong px-3 text-sm sm:h-9",
         state.active ? "text-signal" : "text-ink-3 hover:text-ink hover:bg-paper-2",
         size === "md" && state.active && "border-signal/50 bg-signal-wash",
       )}
     >
-      <motion.span
-        key={String(state.active)}
-        initial={reduce || !state.active ? false : { scale: 0.6, rotate: -12 }}
-        animate={{ scale: 1, rotate: 0 }}
-        transition={{ type: "spring", stiffness: 500, damping: 18 }}
-        className="inline-flex"
-      >
-        <LightningIcon weight={state.active ? "fill" : "regular"} className={size === "sm" ? "size-3.5" : "size-4"} />
-      </motion.span>
-      <span>{state.count}</span>
+      <SignalFace active={state.active} count={state.count} large={size === "md"} />
       {size === "md" ? <span className="font-sans max-[420px]:sr-only">{state.active ? "Signaled" : "Signal"}</span> : null}
     </button>
   );

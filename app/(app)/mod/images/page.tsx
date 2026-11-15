@@ -24,7 +24,7 @@ export default async function ImagesPage() {
   return (
     <ConsoleSection
       title="Held images"
-      description="The scanner was unsure about these. Only the member and staff can see them. Thumbnails stay blurred until you reveal them."
+      description="Held by the scanner. Blurred until you reveal them."
     >
       {held.length === 0 ? (
         <EmptyState icon={<ImageIcon />} title="No images held" body="Images that need a human look will wait here. Clean ones are approved without anyone seeing them." />

@@ -323,7 +323,7 @@ export function ImageUpload({
   const shown = uploading ? phase.preview : phase.kind === "rejected" ? null : (value?.url ?? (heldNote ? mediaUrl(valueId, "thumb") : null));
   const hasImage = Boolean(shown);
   const frame =
-    purpose === "avatar" ? "size-28 sm:size-32" : "aspect-video w-full max-w-[28rem]";
+    purpose === "avatar" ? "size-28 sm:size-32" : hasImage ? "aspect-video w-full max-w-[28rem]" : "h-24 w-full max-w-[28rem]";
   const empty = !hasImage;
 
   return (
@@ -356,10 +356,9 @@ export function ImageUpload({
             draggable={false}
           />
         ) : (
-          <span className="grid justify-items-center gap-1.5 px-3 text-center">
+          <span className={cn("items-center gap-2 px-3 text-center", purpose === "cover" ? "flex" : "grid justify-items-center gap-1.5")}>
             <UploadSimpleIcon className="size-5" aria-hidden />
             <span className="text-[13px] font-medium leading-tight text-ink">{dragging ? "Drop to upload" : "Choose image"}</span>
-            {purpose === "cover" ? <span className="text-xs leading-tight text-ink-3">or drop or paste one here</span> : null}
           </span>
         )}
         {uploading ? (
@@ -398,7 +397,7 @@ export function ImageUpload({
         ) : null}
         {empty && !problem ? (
           <p id={`${uid}-hint`} className="text-[13px] leading-snug text-ink-3">
-            JPEG, PNG, WebP, GIF or AVIF, up to 4.5 MB. Click, drop or paste.
+            Up to 4.5 MB. Drop or paste works too.
           </p>
         ) : (
           <span id={`${uid}-hint`} className="sr-only">

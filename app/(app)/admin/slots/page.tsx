@@ -14,11 +14,11 @@ export default async function SlotsPage() {
 
   return (
     <>
-      <ConsoleSection title="Give or take slots" description="Everyone starts with 10 invite slots for life. Use this to give a member more, or to take slots back. Each change needs a reason.">
+      <ConsoleSection title="Give or take slots" description="Every change needs a reason.">
         <SlotGrantForm />
       </ConsoleSection>
 
-      <ConsoleSection title="Recent changes" description="The latest slot grants and penalties, including those from abuse bans.">
+      <ConsoleSection title="Recent changes">
         {grants.length === 0 ? (
           <p className="px-4 text-[15px] text-ink-3 sm:px-6">No slots have been changed yet.</p>
         ) : (

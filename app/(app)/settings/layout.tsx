@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: { default: "Settings", template: "%s 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   return (
     <Page>
-      <PageHeader title="Settings" description="Your profile, your identity on the network, and how it reaches you." className="pb-2" />
+      <PageHeader title="Settings" className="pb-2" />
       <div className="px-4 sm:px-6">
         <SettingsNav />
       </div>

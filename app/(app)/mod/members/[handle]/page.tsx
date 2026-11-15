@@ -130,7 +130,7 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
         ))}
       </dl>
 
-      <ConsoleSection title="Actions" description="Warnings and suspensions are shown to the member. Only a founder can lift a ban. Everything here goes in the audit log.">
+      <ConsoleSection title="Actions" description="Only a founder can lift a ban.">
         <div className="px-4 sm:px-6">
           {blocked ? (
             <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">{blocked}</p>
@@ -170,7 +170,7 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
         ) : null}
       </ConsoleSection>
 
-      <ConsoleSection title="History" description="Moderation and admin actions taken on this member, newest first.">
+      <ConsoleSection title="History">
         {d.history.length === 0 ? (
           <p className="px-4 text-[15px] text-ink-3 sm:px-6">Nothing has been done to this account.</p>
         ) : (

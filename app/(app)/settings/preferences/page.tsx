@@ -13,13 +13,13 @@ export default async function PreferencesPage() {
   const digest = await getDigestPref(await getDb(), viewer.id);
   return (
     <div className="grid gap-12">
-      <SettingsSection title="Appearance" description="Saved in this browser.">
+      <SettingsSection title="Appearance">
         <ThemeChoice />
       </SettingsSection>
-      <SettingsSection title="Email digest" description="A summary of notifications you have not read yet. In-app notifications always arrive.">
+      <SettingsSection title="Email digest" description="Unread notifications, by email.">
         <DigestForm value={digest} />
       </SettingsSection>
-      <SettingsSection title="Muted" description="Members and tags you have muted stay out of your feeds and notifications. They are not told.">
+      <SettingsSection title="Muted" description="They are not told.">
         <MutedSection viewerId={viewer.id} />
       </SettingsSection>
     </div>

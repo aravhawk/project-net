@@ -19,7 +19,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   await requireFounder();
   return (
     <Page wide>
-      <PageHeader title="Admin" description="Members, invite slots, the invite tree, spaces and the audit log. Founders only." />
+      <PageHeader title="Admin" />
       <div className="px-4 sm:px-6">
         <ConsoleNav items={ITEMS} label="Admin sections" />
       </div>

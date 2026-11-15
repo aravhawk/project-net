@@ -1,7 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { motion, MotionConfig, useReducedMotion } from "motion/react";
+import type { PointerEvent, ReactNode } from "react";
+import { motion, MotionConfig, useMotionValue, useReducedMotion, useSpring } from "motion/react";
 import { cn } from "@/lib/utils";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -51,15 +51,31 @@ export function Reveal({
 /** The hero ticket is set down on the page: it rises and settles from a slight tilt. */
 export function TicketEntrance({ children, className }: { children: ReactNode; className?: string }) {
   const reduce = useReducedMotion();
+  // The ticket leans a few degrees toward the pointer, like a card held in the hand. Fine pointers only.
+  const rx = useSpring(useMotionValue(0), { stiffness: 140, damping: 16 });
+  const ry = useSpring(useMotionValue(0), { stiffness: 140, damping: 16 });
+  const onMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (reduce || e.pointerType !== "mouse") return;
+    const r = e.currentTarget.getBoundingClientRect();
+    ry.set(((e.clientX - r.left) / r.width - 0.5) * 5);
+    rx.set(((e.clientY - r.top) / r.height - 0.5) * -4);
+  };
+  const onLeave = () => {
+    rx.set(0);
+    ry.set(0);
+  };
   return (
     <MotionConfig reducedMotion="user">
       <motion.div
         className={cn("pn-reveal", className)}
+        style={{ perspective: 1200 }}
         initial={{ opacity: 1, y: 12, rotate: -1.2 }}
         animate={{ opacity: 1, y: 0, rotate: 0 }}
         transition={{ duration: reduce ? 0 : 0.95, delay: reduce ? 0 : 0.2, ease: EASE }}
+        onPointerMove={onMove}
+        onPointerLeave={onLeave}
       >
-        {children}
+        <motion.div style={{ rotateX: rx, rotateY: ry, transformStyle: "preserve-3d" }}>{children}</motion.div>
       </motion.div>
     </MotionConfig>
   );

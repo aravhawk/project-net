@@ -41,7 +41,7 @@ export function InviteIssueForm({
             label="Email address"
             htmlFor={`${id}-email`}
             optional
-            hint={`With an address, only that person can use it, and it lasts ${ttlDays.bound} days. Without one you get a link that lasts ${ttlDays.open} days.`}
+            hint={`Locks the invitation to that person, for ${ttlDays.bound} days. Blank gives a ${ttlDays.open} day link.`}
             error={emailError}
           >
             <Input
@@ -58,7 +58,7 @@ export function InviteIssueForm({
               className="h-11"
             />
           </Field>
-          <Field label="Note to yourself" htmlFor={`${id}-note`} optional hint="Only you see this, for example where you know them from.">
+          <Field label="Note to yourself" htmlFor={`${id}-note`} optional hint="Only you see this.">
             <Input id={`${id}-note`} name="note" maxLength={200} autoComplete="off" aria-describedby={`${id}-note-hint`} className="h-11" />
           </Field>
         </div>

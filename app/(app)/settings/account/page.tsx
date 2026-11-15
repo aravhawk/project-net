@@ -22,7 +22,7 @@ export default async function AccountSettingsPage() {
 
   return (
     <div className="grid gap-12">
-      <SettingsSection title="Account" description="Your email is private. Other members never see it.">
+      <SettingsSection title="Account" description="Your email is never shown to members.">
         <dl className="m-0 grid divide-y divide-rule border-y border-rule">
           {facts.map(([label, value]) => (
             <div key={label} className="grid grid-cols-[6rem_minmax(0,1fr)] gap-4 py-3 text-[15px]">
@@ -54,7 +54,6 @@ export default async function AccountSettingsPage() {
 
       <SettingsSection
         title="Your data"
-        description="A copy of what you have made and what the network holds about you."
       >
         <p className="max-w-[46ch] text-[15px] leading-relaxed text-ink-2">
           One JSON file with your profile, entries, comments, signals, saved items, collections, follows, invitations and verifications. Uploaded images are listed

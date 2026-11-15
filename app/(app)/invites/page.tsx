@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { TicketIcon } from "@phosphor-icons/react/dist/ssr";
 import { InviteIssueForm } from "@/components/invite/invite-issue-form";
 import { CopyInviteLink, RevokeInvite } from "@/components/invite/invite-actions";
 import { StubRow } from "@/components/invite/stub-row";
 import { Ticket } from "@/components/invite/ticket";
-import { EmptyState, Page, PageHeader, RailSection } from "@/components/shell/page";
+import { Page, PageHeader, RailSection } from "@/components/shell/page";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { APP_URL, INVITE_DAILY_LIMIT, INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN } from "@/lib/env";
@@ -36,7 +35,7 @@ export default async function InvitesPage() {
         <>
           <RailSection title="Joined through you">
             {invitees.length === 0 ? (
-              <p className="text-sm leading-relaxed text-ink-2">No one yet. When someone accepts an invitation from you, they appear here.</p>
+              <p className="text-sm leading-relaxed text-ink-2">No one yet.</p>
             ) : (
               <ul className="m-0 list-none divide-y divide-rule border-y border-rule p-0">
                 {invitees.map((m) => (
@@ -60,16 +59,13 @@ export default async function InvitesPage() {
               you={{ name: viewer.legalName, no: viewer.memberNo }}
               invitees={invitees.length}
             />
-            <p className="text-[13px] leading-relaxed text-ink-3">
-              Members see only the person who invited them and the people they invited. Founders can see the whole tree.
-            </p>
           </RailSection>
         </>
       }
     >
       <PageHeader
         title="Invitations"
-        description="You hold ten for as long as you are a member. Accepted invitations are used for good. A code that expires unused, or one you revoke, gives its slot back."
+        description="Ten for life. An accepted invitation is spent; an unused one comes back."
       />
 
       <section aria-labelledby="slots-title" className="px-4 pb-10 sm:px-6">
@@ -90,23 +86,16 @@ export default async function InvitesPage() {
         </h2>
         <InviteIssueForm available={slots.available} baseUrl={APP_URL} ttlDays={{ bound: INVITE_TTL_DAYS_BOUND, open: INVITE_TTL_DAYS_OPEN }} />
         <p className="mt-5 max-w-[56ch] text-[13px] leading-relaxed text-ink-3">
-          You can issue {INVITE_DAILY_LIMIT} invitations in any 24 hours. Invite people you would vouch for: their name is listed as invited by you.
+          Invite people you’d vouch for. Up to {INVITE_DAILY_LIMIT} a day.
         </p>
       </section>
 
-      <section aria-labelledby="waiting-title" className="border-t border-rule px-4 py-8 sm:px-6">
-        <h2 id="waiting-title" className="mb-5 text-sm font-semibold text-ink">
-          Waiting to be accepted
-          <span className="ml-2 font-mono text-xs font-normal text-ink-3">{waiting.length}</span>
-        </h2>
-        {waiting.length === 0 ? (
-          <EmptyState
-            className="mx-0 sm:mx-0"
-            icon={<TicketIcon />}
-            title="No open invitations"
-            body="Create one above. Each one is a single-use code you can send by email or share as a link."
-          />
-        ) : (
+      {waiting.length > 0 ? (
+        <section aria-labelledby="waiting-title" className="border-t border-rule px-4 py-8 sm:px-6">
+          <h2 id="waiting-title" className="mb-5 text-sm font-semibold text-ink">
+            Waiting to be accepted
+            <span className="ml-2 font-mono text-xs font-normal text-ink-3">{waiting.length}</span>
+          </h2>
           <ul className="m-0 grid list-none gap-6 p-0">
             {waiting.map((invite) => (
               <li key={invite.id}>
@@ -114,8 +103,8 @@ export default async function InvitesPage() {
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      ) : null}
 
       {past.length > 0 ? (
         <section aria-labelledby="past-title" className="border-t border-rule px-4 py-8 sm:px-6">

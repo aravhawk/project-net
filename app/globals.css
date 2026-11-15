@@ -253,3 +253,24 @@ html:has([data-composer]) {
     scroll-behavior: auto !important;
   }
 }
+
+/* Route changes: the page content crossfades and settles. */
+::view-transition-old(.page) {
+  animation: pn-page-out 110ms ease-in both;
+}
+::view-transition-new(.page) {
+  animation: pn-page-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes pn-page-out {
+  to { opacity: 0; }
+}
+@keyframes pn-page-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
