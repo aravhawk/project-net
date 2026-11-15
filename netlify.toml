@@ -5,6 +5,10 @@
 [build]
   command = "pnpm build"
   publish = ".next"
+  # Every production deploy costs credits, so skip the build when a push only changes docs or screenshots. Exit code 0
+  # skips. A first build, a retry of the same commit or a deploy triggered without a new commit (empty or identical
+  # CACHED_COMMIT_REF) always builds.
+  ignore = "[ -n \"$CACHED_COMMIT_REF\" ] && [ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet \"$CACHED_COMMIT_REF\" \"$COMMIT_REF\" -- . ':(exclude)*.md' ':(exclude)docs/' ':(exclude)*.png'"
 
 [build.environment]
   NODE_VERSION = "24"
