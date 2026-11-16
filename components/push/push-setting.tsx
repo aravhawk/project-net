@@ -64,7 +64,8 @@ export function PushSetting({ publicKey }: { publicKey: string | null }) {
       await disablePush();
       setState("off");
     } catch {
-      toast.error("Something went wrong. Try again.");
+      toast.error("We couldn’t turn push notifications off. Try again.");
+      setState(await readPushState().catch(() => "off" as const));
     } finally {
       setBusy(false);
     }
