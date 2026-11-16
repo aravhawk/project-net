@@ -7,7 +7,7 @@ How the code is organized and the rules it follows. The product itself is descri
 - **Next.js 16** App Router, React 19, TypeScript (strict), Tailwind v4, pnpm. This Next.js differs from older versions: read `node_modules/next/dist/docs/` when unsure. `params` and `searchParams` are Promises, middleware is `proxy.ts`, and `LayoutProps<"/route">` and `PageProps<"/route">` are global helper types.
 - **Clerk v7** (`@clerk/nextjs`). Clerk is active only when both keys exist (`clerkEnabled` in `lib/env.ts`). Otherwise a signed-cookie **development sign-in** is used locally (`lib/auth/identity.ts`). Every feature must work in both modes.
 - **Drizzle** on Postgres. `getDb()` from `@/lib/db` returns PGlite (`.data/pglite`) locally and Neon in production. `lib/db/schema.ts` is the single source of truth; migrations live in `drizzle/`.
-- **Zod 4** for validation, **Vitest** for tests, `@phosphor-icons/react` for icons, `motion/react` for animation (client leaves only, honoring `useReducedMotion()`).
+- **Zod 4** for validation, **Vitest** for tests, `@phosphor-icons/react` for icons, and plain CSS for animation (no animation library; reduced motion is handled once in `app/globals.css`).
 - shadcn primitives in `components/ui`, restyled to our tokens.
 
 ## Layout

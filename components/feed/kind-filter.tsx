@@ -45,7 +45,7 @@ export function KindFilter({
   const href = (k?: KindParam, s?: StatusParam) => buildHref(path, { ...params, kind: k, status: k === "project" ? s : undefined });
   return (
     <div className="grid gap-2">
-      <nav aria-label="Filter by type" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:overflow-visible sm:px-0">
+      <nav aria-label="Filter by type" className="-mx-4 no-scrollbar overflow-x-auto px-4 sm:mx-0 sm:overflow-visible sm:px-0">
         <ul className="flex w-max items-center gap-1.5 sm:w-auto sm:flex-wrap">
           <Chip href={href()} active={!kind}>
             All
@@ -58,7 +58,7 @@ export function KindFilter({
         </ul>
       </nav>
       {kind === "project" ? (
-        <nav aria-label="Filter by status" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:overflow-visible sm:px-0">
+        <nav aria-label="Filter by status" className="-mx-4 no-scrollbar overflow-x-auto px-4 sm:mx-0 sm:overflow-visible sm:px-0">
           <ul className="flex w-max items-center gap-1.5 sm:w-auto sm:flex-wrap">
             <Chip href={href("project")} active={!status}>
               Any status

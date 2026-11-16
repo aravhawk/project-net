@@ -175,6 +175,13 @@ html:has([data-composer]) {
 }
 
 @layer components {
+  /* Horizontal chip and tab rows scroll by touch; the bar only draws over the controls. */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
   /* Serif display text. Newsreader is used only for titles and editorial headings. */
   .type-display {
     font-family: var(--font-newsreader);
@@ -263,6 +270,40 @@ html:has([data-composer]) {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/*
+ * Landing page reveals (components/landing/reveal.tsx). Above the fold the content is already visible and settles into
+ * place; below it, an element starts transparent and `data-in` (set when it scrolls into view) brings it in.
+ */
+@keyframes pn-rise {
+  from { transform: translateY(var(--pn-y, 7px)); }
+}
+.pn-reveal-load {
+  animation: pn-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) var(--pn-delay, 0s) backwards;
+}
+.pn-reveal-scroll {
+  opacity: 0;
+  transform: translateY(var(--pn-y, 14px));
+  transition:
+    opacity 700ms cubic-bezier(0.22, 1, 0.36, 1) var(--pn-delay, 0s),
+    transform 700ms cubic-bezier(0.22, 1, 0.36, 1) var(--pn-delay, 0s);
+}
+.pn-reveal-scroll[data-in] {
+  opacity: 1;
+  transform: none;
+}
+@keyframes pn-set-down {
+  from { transform: translateY(12px) rotate(-1.2deg); }
+}
+.pn-ticket {
+  perspective: 1200px;
+  animation: pn-set-down 950ms cubic-bezier(0.22, 1, 0.36, 1) 200ms backwards;
+}
+.pn-ticket-tilt {
+  transform: rotateX(var(--pn-rx, 0deg)) rotateY(var(--pn-ry, 0deg));
+  transform-style: preserve-3d;
+  transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /*

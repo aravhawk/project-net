@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { FlagButton } from "@/components/moderation/flag-button";
 import { cn } from "@/lib/utils";
 import { longDate, shortTime } from "@/lib/format";
-import { COMMENT_EDIT_WINDOW_MS, LIMITS, MAX_COMMENT_DEPTH } from "@/lib/entries/validation";
+import { COMMENT_EDIT_WINDOW_MS, LIMITS, MAX_COMMENT_DEPTH } from "@/lib/entries/limits";
 import type { CommentNode } from "@/lib/entries/detail";
 import {
   acceptAnswerAction,

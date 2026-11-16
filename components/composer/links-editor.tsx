@@ -3,7 +3,7 @@
 import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
-import { LIMITS } from "@/lib/entries/validation";
+import { LIMITS } from "@/lib/entries/limits";
 import type { Link } from "@/lib/db/schema";
 
 /** Editable list of labeled https links, up to six. Errors arrive as `links.<i>.label|url`. */

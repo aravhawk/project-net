@@ -34,6 +34,7 @@ pnpm db:generate | pnpm db:migrate                    # schema changes; see CONT
 - **Invitations.** Each member has 10 for life; founders are unlimited and exempt from the daily limit. Cancelled and expired invitations are deleted, never kept.
 - **Verification is optional.** Members are active when they register. GitHub, ORCID or a domain earns a checkmark; do not gate features on it without asking.
 - **Privacy of lineage.** Never show publicly who invited whom, and avoid public rank or privilege labels (no "founder" badges or role rows).
+- **Minimum age is 13.** Registration requires confirming it, plus accepting the terms, privacy policy and code of conduct (`lib/identity/register.ts`). Bump `LEGAL_UPDATED` in `lib/legal.ts` when `/terms` or `/privacy` change, and keep them true to what the code does.
 - **Real names** are always shown. There are no passwords; passkeys are off (they need Clerk Pro).
 - **One reaction**, the Signal. No ads, no algorithmic ranking.
 - **Copy and look.** Calm sentence case, no em or en dashes in visible text, one accent color, soft 10px corners (never pills). Details in `docs/design.md`.
@@ -46,6 +47,7 @@ pnpm db:generate | pnpm db:migrate                    # schema changes; see CONT
 - **Production deploys cost Netlify credits.** Batch changes; docs-only pushes are skipped.
 - **The service worker must never cache signed-in pages, API calls, media or anything with cookies**, and must keep navigation preload off: with it on, every page the worker leaves alone is requested twice, which broke the one-time GitHub and ORCID sign-in codes.
 - **No route-level `loading.tsx`.** React holds a page back about 300ms after it shows a fallback, so on fast pages a skeleton made navigation slower. The current page stays until the next is ready, and `components/shell/navigation-progress.tsx` is the feedback for a slow one. Use `<Suspense>` inside a page only for genuinely slow parts.
+- **Keep the client bundle and the function small.** Client components import constants from `lib/*/limits.ts`, never from a `validation.ts` (that pulls in zod, about 34 KB gzipped, onto every page). The landing page animates with CSS, not an animation library. pglite is excluded from the server trace in `next.config.ts` because production never loads it (about 20 MB off every cold start). Check a change with `pnpm build && pnpm exec next analyze --output`.
 - **Haptics** are added with `data-haptic="kind"` or `haptic(kind)`, never alongside a `toast.error` (it already fires `error`).
 
 ## Working agreements

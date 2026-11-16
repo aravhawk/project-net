@@ -36,7 +36,7 @@ Federation/ActivityPub, native mobile apps, DMs, video hosting, paid tiers, publ
 ## 3. Membership & invitations (core mechanic)
 
 **[DECIDED]**
-- Signup requires a valid invite code. No public signup, no waitlist. The login page is the only public page (plus a minimal landing page with no content preview).
+- Signup requires a valid invite code. No public signup, no waitlist. The public pages are the landing page (no content preview), sign in, the invitation page, and the code of conduct, terms of service and privacy policy.
 - Each member has **10 invite slots total, lifetime** (founders are uncapped, see below). Slot accounting:
   - Issuing an invite reserves a slot.
   - Accepted invite: slot consumed permanently.
@@ -114,7 +114,7 @@ In-app (polled inbox) and email digest. Events: mention, comment on your entry, 
 
 ## 5. Moderation & trust
 
-- **Code of conduct** acknowledged at signup.
+- **Code of conduct, terms of service and privacy policy** acknowledged at signup, with a confirmation that the member is at least 13 (`lib/identity/register.ts`, `MIN_AGE`). Each acceptance is stored with a timestamp (`users.coc_accepted_at`, `terms_accepted_at`, `age_confirmed_at`). The documents are the public pages `/terms` and `/privacy` (`app/terms`, `app/privacy`); change `LEGAL_UPDATED` in `lib/legal.ts` when either changes.
 - **Reports** on entries/comments/users with reason; queue for mods.
 - **Roles**: `member`, `steward` (per space), `moderator`, `admin`, `founder`. Founders moderate at launch.
 - **Community flagging with auto-hide [DECIDED by owner]**: any active member can flag an entry/comment. When distinct flaggers reach a threshold (default **3**, weighted so flaggers with prior upheld flags count more and flaggers in the author's invite chain/same-IP-hash don't count), the item is **auto-hidden** (collapsed with "hidden pending review") and enters the mod queue. Moderators uphold (stays hidden, strike) or restore (item returns, flag-abuse tracked against flaggers). Auto-hide never applies to founders' content and never deletes. Flag volume is rate limited (20/day) to block brigading; coordinated false flagging is a sanctionable offense.

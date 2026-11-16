@@ -1,37 +1,16 @@
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
+import { LIMITS, normalizeTag } from "./limits";
+
+export { COMMENT_EDIT_WINDOW_MS, LIMITS, MAX_COMMENT_DEPTH, normalizeTag } from "./limits";
 
 /**
  * Entry input validation. Pure (no server-only), shared by the service, server actions and the composer
  * so inline field errors on the client match what the server enforces.
  */
 
-export const LIMITS = {
-  title: 120,
-  longTitle: 160,
-  projectSummary: 280,
-  abstract: 1500,
-  note: 500,
-  body: 20_000,
-  tags: 5,
-  tagLength: 32,
-  links: 6,
-  linkLabel: 60,
-  comment: 4_000,
-} as const;
-
 export const PROJECT_STATUSES = ["idea", "building", "shipped", "paused", "archived"] as const;
 
-/** Normalize a typed tag: trim, drop leading #, lowercase, spaces and underscores become hyphens. */
-export function normalizeTag(raw: string) {
-  return raw
-    .trim()
-    .replace(/^#+/, "")
-    .toLowerCase()
-    .replace(/[\s_]+/g, "-")
-    .replace(/-{2,}/g, "-")
-    .replace(/^-|-$/g, "");
-}
 
 const tag = z
   .string()
@@ -175,5 +154,3 @@ export const commentInput = z.object({
   body: z.string().trim().min(1, "Write something first.").max(LIMITS.comment, `Comments can be up to ${LIMITS.comment.toLocaleString("en")} characters.`),
 });
 
-export const COMMENT_EDIT_WINDOW_MS = 15 * 60 * 1000;
-export const MAX_COMMENT_DEPTH = 2;

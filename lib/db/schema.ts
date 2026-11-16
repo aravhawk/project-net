@@ -86,6 +86,9 @@ export const users = pgTable(
     /** Adjustment to the 10-slot cap (founder grants or abuse penalties). Mirrors sum(slot_grants.delta). */
     extraSlots: integer("extra_slots").notNull().default(0),
     cocAcceptedAt: ts("coc_accepted_at"),
+    /** Set at registration: the member accepted the Terms and Privacy Policy and confirmed they are at least 13. */
+    termsAcceptedAt: ts("terms_accepted_at"),
+    ageConfirmedAt: ts("age_confirmed_at"),
     /** Set when the member asks to delete their account. Purged by cron after 30 days unless cancelled. */
     deletionRequestedAt: ts("deletion_requested_at"),
     activatedAt: ts("activated_at"),

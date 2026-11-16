@@ -4,7 +4,7 @@ import { useId, useRef, useState } from "react";
 import { FolderSimplePlusIcon, LockSimpleIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { COLLECTION_LIMITS } from "@/lib/collections/validation";
+import { COLLECTION_LIMITS } from "@/lib/collections/limits";
 import type { CollectionChoice } from "@/lib/collections/service";
 import {
   createCollectionWithEntryAction,

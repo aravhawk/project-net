@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
-import { LIMITS, normalizeTag } from "@/lib/entries/validation";
+import { LIMITS, normalizeTag } from "@/lib/entries/limits";
 
 /** Chips with keyboard support: Enter or comma adds, Backspace on an empty field removes the last, each chip has its own Remove button in the tab order. Changes are announced to screen readers. */
 export function TagsInput({

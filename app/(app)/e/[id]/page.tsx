@@ -384,6 +384,7 @@ export default async function EntryPage({ params }: Props) {
               src={detail.coverUrl}
               alt=""
               decoding="async"
+              fetchPriority="high"
               className="aspect-[16/9] w-full rounded-md bg-paper-3 object-cover outline outline-1 -outline-offset-1 outline-ink/10"
             />
           </figure>

@@ -1,17 +1,7 @@
 import { z } from "zod";
+import { COLLECTION_LIMITS, COLLECTION_VISIBILITIES } from "./limits";
 
-/** Pure rules, shared by the service and the forms so inline errors match the server. */
-export const COLLECTION_LIMITS = {
-  name: 60,
-  description: 280,
-  /** Collections per member. */
-  perMember: 50,
-  /** Entries per collection. */
-  perCollection: 500,
-} as const;
-
-export const COLLECTION_VISIBILITIES = ["private", "members"] as const;
-export type CollectionVisibility = (typeof COLLECTION_VISIBILITIES)[number];
+export { COLLECTION_LIMITS, COLLECTION_VISIBILITIES, type CollectionVisibility } from "./limits";
 
 const name = z
   .string()

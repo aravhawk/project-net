@@ -14,7 +14,7 @@ export const RESERVED_HANDLES = new Set([
   // app routes and URL space
   "api", "app", "invites", "invite", "settings", "about", "home", "spaces", "space", "s", "u", "e", "p", "search",
   "notifications", "saved", "new", "compose", "join", "onboarding", "signin", "sign_in", "signup", "sign_up",
-  "signout", "sign_out", "login", "logout", "register", "conduct", "suspended", "media", "entry", "entries", "tag",
+  "signout", "sign_out", "login", "logout", "register", "conduct", "terms", "privacy", "legal", "suspended", "media", "entry", "entries", "tag",
   "tags", "collections", "collection", "profile", "profiles", "me", "you", "everyone", "all", "here", "anyone",
   "feed", "explore", "discover", "following", "followers", "mentions", "new_entry", "uploads", "static", "assets",
   "public", "cdn", "www", "mail", "email", "ftp", "docs", "blog", "status", "jobs", "careers", "verify", "oauth",
