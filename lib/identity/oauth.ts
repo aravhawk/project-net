@@ -1,6 +1,9 @@
 import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { pgCode } from "@/lib/db/errors";
 import { APP_URL, getSessionSecret, github, orcid } from "@/lib/env";
+import { UserError } from "@/lib/errors";
+import { VERIFY_ERRORS, isVerifyErrorSlug, isVerifyProvider, reportErrorHref, type VerifyErrorSlug } from "./verify-errors";
 
 /**
  * OAuth helpers for GitHub and ORCID account verification (SPEC §3.1).
@@ -83,7 +86,16 @@ export function orcidAuthorizeUrl(state: string): string {
 }
 
 // ---------------------------------------------------------------- token exchange
-export class OAuthError extends Error {}
+/** `rejected`: the provider refused the sign-in code. `profile`: it answered with something we cannot use. */
+export class OAuthError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "rejected" | "profile" = "rejected",
+  ) {
+    super(message);
+    this.name = "OAuthError";
+  }
+}
 
 export type ExternalIdentity = {
   externalId: string;
@@ -96,7 +108,7 @@ const TIMEOUT_MS = 10_000;
 
 async function json(res: Response): Promise<Record<string, unknown>> {
   const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!body || typeof body !== "object") throw new OAuthError("Provider returned an unreadable response");
+  if (!body || typeof body !== "object") throw new OAuthError("Provider returned an unreadable response", "profile");
   return body;
 }
 
@@ -130,7 +142,7 @@ export async function fetchGithubIdentity(code: string): Promise<ExternalIdentit
   const user = await json(userRes);
   const id = typeof user.id === "number" && Number.isSafeInteger(user.id) ? String(user.id) : null;
   const login = str(user.login);
-  if (!userRes.ok || !id || !login || !/^[A-Za-z0-9-]{1,39}$/.test(login)) throw new OAuthError("GitHub profile could not be read");
+  if (!userRes.ok || !id || !login || !/^[A-Za-z0-9-]{1,39}$/.test(login)) throw new OAuthError("GitHub profile could not be read", "profile");
   return {
     externalId: id,
     handle: login,
@@ -166,26 +178,48 @@ export async function fetchOrcidIdentity(code: string): Promise<ExternalIdentity
   };
 }
 
+/**
+ * Sort anything the callback can throw into one of the verify error outcomes, plus a short detail for the audit log.
+ * The detail is our own text or an error type, never a driver message (those can carry query values).
+ */
+export function classifyOAuthError(err: unknown): { slug: VerifyErrorSlug; detail: string } {
+  if (err instanceof UserError) {
+    return err.code === "already_used" ? { slug: "used", detail: err.code } : { slug: "blocked", detail: err.code };
+  }
+  if (err instanceof OAuthError) return { slug: err.kind === "profile" ? "profile" : "rejected", detail: err.message.slice(0, 160) };
+  // fetch reports a timeout as a TimeoutError or AbortError and a network failure as a TypeError.
+  if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError" || err instanceof TypeError)) {
+    return { slug: "unreachable", detail: err.name };
+  }
+  const pg = pgCode(err);
+  const name = err instanceof Error ? err.name : typeof err;
+  return { slug: "failed", detail: pg ? `${name} ${pg}` : name };
+}
+
 // ---------------------------------------------------------------- feedback shown after a flow
-export type VerifyFeedback = { tone: "ok" | "error"; message: string };
+export type VerifyFeedback = {
+  tone: "ok" | "error";
+  message: string;
+  /** The error code to quote ("V110"), for errors. */
+  code?: string;
+  /** "Report this error": the bug report form pre-filled from the code and provider. Absent where the member can fix it themselves. */
+  report?: { href: string };
+};
 
 const PROVIDER_NAME = { github: "GitHub", orcid: "ORCID" } as const;
 
 export function verifyFeedback(params: { verified?: string; verify_error?: string; provider?: string }): VerifyFeedback | null {
-  const provider = params.provider === "github" || params.provider === "orcid" ? PROVIDER_NAME[params.provider] : "that provider";
+  const providerKey = isVerifyProvider(params.provider) ? params.provider : null;
+  const provider = providerKey ? PROVIDER_NAME[providerKey] : "that provider";
   if (params.verified === "github" || params.verified === "orcid") {
     return { tone: "ok", message: `${PROVIDER_NAME[params.verified]} is connected.` };
   }
-  switch (params.verify_error) {
-    case "denied":
-      return { tone: "error", message: `You declined access on ${provider}. Nothing was connected.` };
-    case "used":
-      return { tone: "error", message: `That ${provider} account is already linked to another member. If it is yours, sign in to that member, disconnect it under Settings and Identity, then connect it here.` };
-    case "state":
-      return { tone: "error", message: "That sign-in link expired. Start again from the button below." };
-    case "failed":
-      return { tone: "error", message: `We couldn’t complete the connection with ${provider}. Try again in a moment.` };
-    default:
-      return null;
-  }
+  if (!isVerifyErrorSlug(params.verify_error)) return null;
+  const info = VERIFY_ERRORS[params.verify_error];
+  return {
+    tone: "error",
+    message: info.message(provider),
+    code: info.code,
+    ...(info.report && providerKey ? { report: { href: reportErrorHref(params.verify_error, providerKey) } } : {}),
+  };
 }

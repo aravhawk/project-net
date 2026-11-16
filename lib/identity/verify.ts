@@ -16,6 +16,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { checkDomainOwnership, claimInstructions, fetchHomepageText, newClaimToken } from "./domain";
 import { checkName, textContainsName } from "./names";
 import { normalizeDomain } from "./safe-fetch";
+import { AUDITED_VERIFY_ERRORS, VERIFY_ERRORS, type VerifyErrorSlug } from "./verify-errors";
 
 export type Provider = "github" | "orcid" | "domain";
 
@@ -138,6 +139,28 @@ export async function recordVerification(db: Db, input: RecordVerificationInput)
   } catch (err) {
     if (isUniqueViolation(err, "verifications_provider_external_uq")) throw alreadyUsed(input.provider);
     throw err;
+  }
+}
+
+/**
+ * Note a failed GitHub or ORCID connection in the audit log (`verification.fail`) so founders can see what is going
+ * wrong (the member sees the same code, e.g. "Error V110"). Only failures on our side or in the provider setup are
+ * recorded, not a member pressing Cancel. Best effort: rate limited per member and it never throws, so a problem here
+ * cannot turn a failed connection into a worse one. `detail` is our own text or an error type, never a driver message.
+ */
+export async function recordVerifyFailure(db: Db, userId: string, provider: "github" | "orcid", slug: VerifyErrorSlug, detail?: string): Promise<void> {
+  if (!AUDITED_VERIFY_ERRORS.includes(slug)) return;
+  try {
+    await rateLimit(db, "profile", userId);
+    const code = VERIFY_ERRORS[slug].code;
+    await audit(db, userId, "verification.fail", undefined, {
+      provider,
+      code,
+      detail: detail ?? null,
+      reason: `${code} ${PROVIDER_LABEL[provider]}: ${detail ?? VERIFY_ERRORS[slug].meaning}`,
+    });
+  } catch (err) {
+    console.warn("verify: could not record a failure", err instanceof Error ? err.name : "error");
   }
 }
 

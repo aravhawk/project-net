@@ -13,6 +13,7 @@ import {
   listDomainClaims,
   recordDevVerification,
   recordVerification,
+  recordVerifyFailure,
   removeVerification,
   runDomainCheck,
 } from "./verify";
@@ -313,5 +314,29 @@ describe("recordDevVerification", () => {
     const [v] = await db.select().from(verifications).where(eq(verifications.userId, member.id));
     expect(v.provider).toBe("domain");
     expect(v.externalId.endsWith(".localhost")).toBe(true);
+  });
+});
+
+describe("recordVerifyFailure", () => {
+  const failures = (userId: string) =>
+    db.select().from(auditLog).where(and(eq(auditLog.actorId, userId), eq(auditLog.action, "verification.fail")));
+
+  it("records a failure on our side with its code and what was seen", async () => {
+    const { member } = await pendingMember();
+    await recordVerifyFailure(db, member.id, "github", "rejected", "GitHub token exchange failed");
+    const [entry] = await failures(member.id);
+    expect(entry.meta).toMatchObject({ provider: "github", code: "V110", detail: "GitHub token exchange failed" });
+  });
+
+  it("does not record a member's own choices", async () => {
+    const { member } = await pendingMember();
+    for (const slug of ["denied", "state", "used"] as const) await recordVerifyFailure(db, member.id, "orcid", slug);
+    expect(await failures(member.id)).toHaveLength(0);
+  });
+
+  it("is rate limited, and never throws when the limit is hit", async () => {
+    const { member } = await pendingMember();
+    for (let i = 0; i < LIMITS.profile.max + 3; i++) await recordVerifyFailure(db, member.id, "github", "failed", "Error");
+    expect((await failures(member.id)).length).toBeLessThanOrEqual(LIMITS.profile.max);
   });
 });
