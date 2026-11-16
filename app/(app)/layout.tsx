@@ -35,21 +35,29 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         Skip to content
       </a>
 
-      {/* Desktop / tablet rail */}
-      <header className="sticky top-0 hidden h-dvh flex-col gap-6 border-r border-rule px-3 py-5 md:flex lg:px-4">
-        <div className="px-1 lg:px-1.5">
-          <Wordmark compact className="lg:hidden" />
-          <Wordmark className="hidden lg:inline-flex" />
+      {/*
+        Desktop / tablet rail. The account row is pinned to the bottom with real padding under it. Everything above it
+        scrolls when the window is short (a laptop at 150% scaling is only about 670px tall), so the account row is
+        never pushed past the bottom edge. The invitation meter, which the Invitations page repeats, steps aside on
+        short windows to keep the rail calm.
+      */}
+      <header className="sticky top-0 hidden h-dvh flex-col gap-4 border-r border-rule px-3 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:flex lg:px-4">
+        {/* -mx-1/px-1: room for focus rings, which a scrolling container would otherwise clip */}
+        <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="px-1 lg:px-1.5">
+            <Wordmark compact className="lg:hidden" />
+            <Wordmark className="hidden lg:inline-flex" />
+          </div>
+          <Button asChild variant="signal" className="shrink-0 md:size-10 md:px-0 lg:h-10 lg:w-full lg:px-4">
+            <Link href="/new" aria-label="New entry">
+              <PlusIcon weight="bold" />
+              <span className="md:sr-only lg:not-sr-only">New entry</span>
+            </Link>
+          </Button>
+          <RailNav viewer={nav} />
         </div>
-        <Button asChild variant="signal" className="md:size-10 md:px-0 lg:h-10 lg:w-full lg:px-4">
-          <Link href="/new" aria-label="New entry">
-            <PlusIcon weight="bold" />
-            <span className="md:sr-only lg:not-sr-only">New entry</span>
-          </Link>
-        </Button>
-        <RailNav viewer={nav} />
-        <div className="mt-auto grid gap-4">
-          <SlotMeter slots={slots} className="hidden lg:grid" />
+        <div className="grid shrink-0 gap-4">
+          <SlotMeter slots={slots} className="hidden lg:grid [@media(max-height:46rem)]:hidden" />
           <AccountMenu viewer={nav} clerk={clerkEnabled} />
         </div>
       </header>
