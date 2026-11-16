@@ -24,6 +24,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     legalName: viewer.legalName,
     memberNo: viewer.memberNo,
     avatarUrl: ref?.avatarUrl ?? null,
+    verified: ref?.verified ?? false,
     role: viewer.role,
     invitesAvailable: slots.unlimited ? Number.MAX_SAFE_INTEGER : slots.available,
   };

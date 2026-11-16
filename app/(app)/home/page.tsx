@@ -12,6 +12,7 @@ import { memberNo } from "@/lib/format";
 import { Page, PageHeader, RailSection, EmptyState } from "@/components/shell/page";
 import { SlotMeter } from "@/components/shell/slot-meter";
 import { Avatar } from "@/components/member/avatar";
+
 import { SpaceTiles } from "@/components/spaces/space-tiles";
 import { EntryList } from "@/components/entry/entry-row";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
 import { DiscoverNote } from "@/components/feed/discover-note";
 import { FeedSkeleton, FeedSuspense, RailSkeleton } from "@/components/feed/skeleton";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -164,7 +166,10 @@ async function HomeRail({ viewerId, staff }: { viewerId: string; staff: boolean 
                 <Link href={`/u/${m.handle}`} className="group flex items-center gap-3">
                   <Avatar name={m.legalName} src={m.avatarUrl} size={32} />
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-ink group-hover:underline">{m.legalName}</span>
+                    <span className="flex items-center gap-1 text-sm font-medium text-ink">
+                      <span className="truncate group-hover:underline">{m.legalName}</span>
+                      {m.verified ? <VerifiedMark /> : null}
+                    </span>
                     <span className="block truncate font-mono text-xs text-ink-3">
                       @{m.handle} · {memberNo(m.memberNo)}
                     </span>

@@ -12,6 +12,7 @@ import { hasMutedTag } from "@/lib/social/mutes";
 import { isFollowingTag } from "@/lib/social/tags";
 import { Page, PageHeader, EmptyState } from "@/components/shell/page";
 import { Avatar } from "@/components/member/avatar";
+
 import { EntryList } from "@/components/entry/entry-row";
 import { Button } from "@/components/ui/button";
 import { KindFilter } from "@/components/feed/kind-filter";
@@ -19,6 +20,7 @@ import { MoreEntries } from "@/components/feed/more-entries";
 import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
 import { SearchBox } from "@/components/search/search-box";
 import { TagActions } from "@/components/social/tag-actions";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export const metadata: Metadata = { title: "Search" };
 
@@ -180,8 +182,10 @@ async function Results({
                 <Link href={`/u/${m.handle}`} className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-paper-2/60 sm:px-6">
                   <Avatar name={m.legalName} src={m.avatarUrl} size={40} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15px] font-medium text-ink">
-                      {m.legalName} <span className="font-normal text-ink-3">@{m.handle}</span>
+                    <span className="flex items-center gap-1 text-[15px] font-medium text-ink">
+                      <span className="truncate">{m.legalName}</span>
+                      {m.verified ? <VerifiedMark /> : null}
+                      <span className="truncate font-normal text-ink-3">@{m.handle}</span>
                     </span>
                     <span className="block truncate text-[13px] text-ink-2">{m.bio ? excerpt(m.bio, 120) : m.location || " "}</span>
                   </span>

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import type { Db } from "@/lib/db/core";
-import { blocks, entries, spaces, users } from "@/lib/db/schema";
+import { blocks, entries, spaces, users, verifications } from "@/lib/db/schema";
 import { collectionFeed, type FeedViewer } from "@/lib/feed/queries";
 import {
   addToCollection,
@@ -172,7 +172,9 @@ describe("viewing", () => {
     const bo = await member("Bo");
     const pub = await createCollection(db, ada.id, { name: "Shared", visibility: "members" });
     const priv = await createCollection(db, ada.id, { name: "Private" });
-    expect(await getViewableCollection(db, as(bo), pub.id)).toMatchObject({ isOwner: false, owner: { handle: ada.handle } });
+    expect(await getViewableCollection(db, as(bo), pub.id)).toMatchObject({ isOwner: false, owner: { handle: ada.handle, verified: false } });
+    await db.insert(verifications).values({ userId: ada.id, provider: "github", externalId: "ada-1" });
+    expect((await getViewableCollection(db, as(bo), pub.id))?.owner.verified).toBe(true);
     expect(await getViewableCollection(db, as(bo), priv.id)).toBeNull();
     expect(await getViewableCollection(db, as(ada), priv.id)).toMatchObject({ isOwner: true });
     expect(await getViewableCollection(db, as(bo), "00000000-0000-4000-8000-000000000000")).toBeNull();

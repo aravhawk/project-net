@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, gt, or, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
-import { invites, users } from "@/lib/db/schema";
+import { invites, users, verifications } from "@/lib/db/schema";
 
 /** Only live invitations exist: cancelled and expired ones are deleted, so a member only ever sees these two. */
 export type InviteStatusView = "open" | "redeemed";
@@ -63,6 +63,7 @@ export type Invitee = {
   handle: string;
   legalName: string;
   memberNo: number;
+  verified: boolean;
   joinedAt: Date;
   /** Registered but has not finished setting up (onboarding). */
   settingUp: boolean;
@@ -79,6 +80,8 @@ export async function listInvitees(db: DbOrTx, userId: string): Promise<Invitee[
       createdAt: users.createdAt,
       activatedAt: users.activatedAt,
       onboardedAt: users.onboardedAt,
+      // "users"."id" is spelled out: in a single-table select Drizzle drops the table prefix, which would point at v.id.
+      verified: sql<boolean>`exists (select 1 from ${verifications} v where v.user_id = "users"."id")`,
     })
     .from(users)
     .where(eq(users.invitedById, userId))
@@ -88,6 +91,7 @@ export async function listInvitees(db: DbOrTx, userId: string): Promise<Invitee[
     handle: r.handle,
     legalName: r.legalName,
     memberNo: r.memberNo,
+    verified: Boolean(r.verified),
     joinedAt: r.activatedAt ?? r.createdAt,
     settingUp: r.onboardedAt === null,
   }));

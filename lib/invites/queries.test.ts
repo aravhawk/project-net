@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { invites } from "@/lib/db/schema";
+import { invites, verifications } from "@/lib/db/schema";
 import { issueInvite, revokeInvite } from "./service";
 import { listInvitees, listMyInvites } from "./queries";
 import { allowAttempt, clientKey } from "./throttle";
@@ -48,6 +48,11 @@ describe("listMyInvites", () => {
     expect(invitees.map((i) => i.id).sort()).toEqual([joined.id, pending.id].sort());
     expect(invitees.find((i) => i.id === pending.id)?.settingUp).toBe(true);
     expect(invitees.find((i) => i.id === joined.id)?.settingUp).toBe(false);
+
+    // The checkmark follows any one verification (GitHub, ORCID or a domain), for the people you invited too.
+    expect(invitees.find((i) => i.id === joined.id)?.verified).toBe(false);
+    await db.insert(verifications).values({ userId: joined.id, provider: "orcid", externalId: "0000-0002-1825-0097" });
+    expect((await listInvitees(db, me.id)).find((i) => i.id === joined.id)?.verified).toBe(true);
   });
 });
 

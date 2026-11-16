@@ -19,6 +19,7 @@ import { feedViewer, loadFeedPage, type FeedScope } from "@/lib/feed/scope";
 import { longDate, memberNo } from "@/lib/format";
 import { Page, EmptyState } from "@/components/shell/page";
 import { Avatar } from "@/components/member/avatar";
+import { VerifiedMark } from "@/components/member/verified-mark";
 import { FollowButton } from "@/components/member/follow-button";
 import { UnmuteButton } from "@/components/member/mute-controls";
 import { Prose } from "@/components/entry/prose";
@@ -149,7 +150,10 @@ function ProfileHeader({ profile }: { profile: Profile }) {
         <Avatar name={ref.legalName} src={ref.avatarUrl} size={96} className="size-20 sm:size-24" />
         <div className="grid min-w-0 content-start gap-1.5">
           <p className="type-meta">Member {memberNo(ref.memberNo)}</p>
-          <h1 className="type-display text-[2rem] leading-[1.08] text-balance text-ink md:text-[2.5rem]">{ref.legalName}</h1>
+          <h1 className="type-display text-[2rem] leading-[1.08] text-balance text-ink md:text-[2.5rem]">
+            {ref.legalName}
+            {ref.verified ? <VerifiedMark className="ml-2 inline-block size-5 -translate-y-[0.1em] align-middle md:size-6" /> : null}
+          </h1>
           <p className="truncate text-[15px] text-ink-3">@{ref.handle}</p>
         </div>
       </div>
@@ -168,8 +172,8 @@ function ProfileHeader({ profile }: { profile: Profile }) {
           </>
         )}
         {profile.counts ? (
-          <p className="type-meta ml-1" title="Only you can see these counts">
-            {profile.counts.followers} {profile.counts.followers === 1 ? "follower" : "followers"} · {profile.counts.following} following. Private.
+          <p className="type-meta ml-1">
+            {profile.counts.followers} {profile.counts.followers === 1 ? "follower" : "followers"} · {profile.counts.following} following
           </p>
         ) : null}
       </div>

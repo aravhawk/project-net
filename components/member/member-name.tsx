@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SealCheckIcon } from "@phosphor-icons/react/dist/ssr";
+import { VerifiedMark } from "./verified-mark";
 import { cn } from "@/lib/utils";
 
 export type MemberRef = {
@@ -29,9 +29,7 @@ export function MemberName({
   const inner = (
     <>
       <span className="truncate font-medium text-ink">{member.legalName}</span>
-      {member.verified ? (
-        <SealCheckIcon weight="fill" aria-label="Verified" className="size-3.5 shrink-0 text-signal" />
-      ) : null}
+      {member.verified ? <VerifiedMark /> : null}
       {showHandle ? <span className={cn("truncate text-ink-3", handleClassName)}>@{member.handle}</span> : null}
     </>
   );
