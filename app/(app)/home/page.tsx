@@ -12,6 +12,7 @@ import { memberNo } from "@/lib/format";
 import { Page, PageHeader, RailSection, EmptyState } from "@/components/shell/page";
 import { SlotMeter } from "@/components/shell/slot-meter";
 import { Avatar } from "@/components/member/avatar";
+import { SpaceTiles } from "@/components/spaces/space-tiles";
 import { EntryList } from "@/components/entry/entry-row";
 import { Button } from "@/components/ui/button";
 import { UnderlineTabs } from "@/components/feed/tabs";
@@ -152,15 +153,7 @@ async function HomeRail({ viewerId, staff }: { viewerId: string; staff: boolean 
             .
           </p>
         ) : (
-          <ul className="divide-y divide-rule border-y border-rule">
-            {spaces.map((s) => (
-              <li key={s.id}>
-                <Link href={`/s/${s.slug}`} className="flex h-10 items-center text-[15px] text-ink hover:text-signal">
-                  <span className="type-display text-[1.0625rem]">{s.name}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <SpaceTiles spaces={spaces} />
         )}
       </RailSection>
 

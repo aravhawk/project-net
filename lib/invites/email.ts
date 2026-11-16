@@ -1,9 +1,11 @@
 import "server-only";
-import { APP_NAME, APP_URL } from "@/lib/env";
+import { APP_NAME, APP_URL, inviteLinkBase } from "@/lib/env";
+import { inviteLinkPrefix } from "@/lib/invites/link";
 import { htmlEmail, sendMail } from "@/lib/mail";
 
+/** The link to share for a code: `https://joinpn.com/<code>` when INVITE_LINK_BASE_URL is set, else `<app url>/join/<code>`. */
 export function inviteUrl(code: string): string {
-  return `${APP_URL}/join/${code}`;
+  return `${inviteLinkPrefix(inviteLinkBase, APP_URL)}${code}`;
 }
 
 /** Plain-text-first invitation email, sent from the system in the inviter's name. */

@@ -2,15 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { InviteIssueForm } from "@/components/invite/invite-issue-form";
 import { CopyInviteLink, RevokeInvite } from "@/components/invite/invite-actions";
+import { InviteCard, InviteGrid } from "@/components/invite/invite-card";
 import { StubRow } from "@/components/invite/stub-row";
-import { Ticket } from "@/components/invite/ticket";
 import { Page, PageHeader, RailSection } from "@/components/shell/page";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
-import { APP_URL, INVITE_DAILY_LIMIT, INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN } from "@/lib/env";
+import { APP_URL, INVITE_DAILY_LIMIT, INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN, inviteLinkBase } from "@/lib/env";
 import { longDate, memberNo, plural } from "@/lib/format";
 import { inviteUrl } from "@/lib/invites/email";
-import { listInvitees, listMyInvites, type MyInvite } from "@/lib/invites/queries";
+import { inviteLinkPrefix } from "@/lib/invites/link";
+import { listInvitees, listMyInvites } from "@/lib/invites/queries";
 import { getSlotSummary } from "@/lib/invites/slots";
 import { loadMemberRef } from "@/lib/members/refs";
 
@@ -96,7 +97,7 @@ export default async function InvitesPage() {
         <h2 id="issue-title" className="mb-5 text-sm font-semibold text-ink">
           Invite someone
         </h2>
-        <InviteIssueForm available={slots.unlimited ? 1 : slots.available} baseUrl={APP_URL} ttlDays={{ bound: INVITE_TTL_DAYS_BOUND, open: INVITE_TTL_DAYS_OPEN }} />
+        <InviteIssueForm available={slots.unlimited ? 1 : slots.available} linkPrefix={inviteLinkPrefix(inviteLinkBase, APP_URL)} ttlDays={{ bound: INVITE_TTL_DAYS_BOUND, open: INVITE_TTL_DAYS_OPEN }} />
         <p className="mt-5 max-w-[56ch] text-[13px] leading-relaxed text-ink-3">
           Invite people you’d vouch for.{slots.unlimited ? null : ` Up to ${INVITE_DAILY_LIMIT} a day.`}
         </p>
@@ -108,13 +109,21 @@ export default async function InvitesPage() {
             Waiting to be accepted
             <span className="ml-2 font-mono text-xs font-normal text-ink-3">{waiting.length}</span>
           </h2>
-          <ul className="m-0 grid list-none gap-6 p-0">
+          <InviteGrid label="Invitations waiting to be accepted">
             {waiting.map((invite) => (
               <li key={invite.id}>
-                <InviteTicket invite={invite} inviterName={viewer.legalName} inviterNo={viewer.memberNo} />
+                <InviteCard
+                  invite={invite}
+                  actions={
+                    <>
+                      <CopyInviteLink url={inviteUrl(invite.code)} code={invite.code} />
+                      <RevokeInvite inviteId={invite.id} code={invite.code} />
+                    </>
+                  }
+                />
               </li>
             ))}
-          </ul>
+          </InviteGrid>
         </section>
       ) : null}
 
@@ -124,55 +133,16 @@ export default async function InvitesPage() {
             Accepted
             <span className="ml-2 font-mono text-xs font-normal text-ink-3">{accepted.length}</span>
           </h2>
-          <ul className="m-0 grid list-none gap-6 p-0">
+          <InviteGrid label="Accepted invitations">
             {accepted.map((invite) => (
               <li key={invite.id}>
-                <InviteTicket invite={invite} inviterName={viewer.legalName} inviterNo={viewer.memberNo} />
+                <InviteCard invite={invite} />
               </li>
             ))}
-          </ul>
+          </InviteGrid>
         </section>
       ) : null}
     </Page>
-  );
-}
-
-function InviteTicket({ invite, inviterName, inviterNo }: { invite: MyInvite; inviterName: string; inviterNo: number }) {
-  const open = invite.status === "open";
-  const details: string[] = [];
-  if (invite.boundEmail) details.push(`For ${invite.boundEmail}`);
-  if (invite.note) details.push(`Note: ${invite.note}`);
-  details.push(`Created ${longDate(invite.createdAt)}`);
-
-  return (
-    <Ticket
-      variant="display"
-      code={invite.code}
-      inviterName={inviterName}
-      inviterNo={inviterNo}
-      expiresAt={invite.expiresAt}
-      status={invite.status}
-      actions={
-        <>
-          {open ? (
-            <>
-              <CopyInviteLink url={inviteUrl(invite.code)} code={invite.code} />
-              <RevokeInvite inviteId={invite.id} code={invite.code} />
-            </>
-          ) : null}
-          {invite.status === "redeemed" && invite.redeemedBy ? (
-            <p className="basis-full text-[14px] leading-snug text-ink-2">
-              Accepted by{" "}
-              <Link href={`/u/${invite.redeemedBy.handle}`} className="text-ink underline underline-offset-4">
-                {invite.redeemedBy.legalName}
-              </Link>
-              {invite.redeemedAt ? ` on ${longDate(invite.redeemedAt)}` : ""}.
-            </p>
-          ) : null}
-          <p className="type-meta basis-full break-words">{details.join(" · ")}</p>
-        </>
-      }
-    />
   );
 }
 

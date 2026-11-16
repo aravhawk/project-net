@@ -2,6 +2,7 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { buildCsp, generateNonce } from "@/lib/security/csp";
 import { getMediaBase, isMediaHost } from "@/lib/media-config";
+import { SHORT_CODE_PATH } from "@/lib/invites/link";
 
 const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 const dev = process.env.NODE_ENV === "development";
@@ -54,6 +55,10 @@ export default function proxy(req: NextRequest, ev: NextFetchEvent) {
     if (isMediaHost(req.headers.get("host"), media)) return isMediaPath(pathname) ? NextResponse.next() : notFound();
     if (isMediaPath(pathname)) return notFound();
   }
+  // Short invitation links: joinpn.com/PN-7K2M-QX9D reaches the app as /PN-7K2M-QX9D (Cloudflare keeps the path),
+  // and the join page lives at /join/<code>. No session needed, so this answers before Clerk (lib/invites/link.ts).
+  const short = SHORT_CODE_PATH.exec(req.nextUrl.pathname);
+  if (short) return NextResponse.redirect(new URL(`/join/${short[1].toUpperCase()}`, req.url));
   if (BYPASS.some((p) => req.nextUrl.pathname.startsWith(p))) return NextResponse.next();
   // When Clerk is configured, always run its middleware. Clerk reports a
   // missing secret instead of silently skipping authentication.
