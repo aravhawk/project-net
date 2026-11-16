@@ -71,12 +71,53 @@ export function googleJoinSessionClaim(currentId: string | null, sessions: Sessi
   return { ok: true, revoke: others.map((s) => s.id) };
 }
 
+/** What a Clerk user can sign in with, as far as cleaning up a Google join needs to know. */
+export type CredentialUser = {
+  primaryEmailAddressId: string | null;
+  emailAddresses: { id: string; emailAddress: string }[];
+  phoneNumbers: { id: string }[];
+  externalAccounts: { id: string; provider: string; emailAddress?: string | null; verification?: { status?: string | null } | null }[];
+  web3Wallets: unknown[];
+  enterpriseAccounts?: unknown[];
+  passwordEnabled: boolean;
+  twoFactorEnabled: boolean;
+};
+
 /**
- * Before registering a "Continue with Google" account: true when this session may register (see
- * googleJoinSessionClaim), after ending the identity's other sessions. Always true for every other kind of account.
+ * Sign-in methods on a "Continue with Google" account other than the invited address and the Google account that
+ * proved it. A session opened from the link before that proof could have added them (a second email, a phone, another
+ * social account), and ending the session would not remove them. They are removed before registration; kinds this app
+ * never uses and cannot remove (a password, a wallet, enterprise SSO) block registration instead.
  */
-export async function claimGoogleJoinSession(identity: Identity, meta: Record<string, unknown>): Promise<boolean> {
-  if (!clerkEnabled || meta.joinVia !== "google") return true;
+export function preProofCredentials(user: CredentialUser): {
+  emails: string[];
+  phones: string[];
+  externalAccounts: string[];
+  disableMfa: boolean;
+  blocked: boolean;
+} {
+  const primary = user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId);
+  const want = primary?.emailAddress.trim().toLowerCase();
+  const proof = (a: CredentialUser["externalAccounts"][number]) =>
+    a.provider.includes("google") && a.verification?.status === "verified" && a.emailAddress?.trim().toLowerCase() === want;
+  return {
+    emails: user.emailAddresses.filter((e) => e.id !== user.primaryEmailAddressId).map((e) => e.id),
+    phones: user.phoneNumbers.map((p) => p.id),
+    externalAccounts: user.externalAccounts.filter((a) => !proof(a)).map((a) => a.id),
+    disableMfa: user.twoFactorEnabled,
+    blocked: !primary || user.passwordEnabled || user.web3Wallets.length > 0 || (user.enterpriseAccounts?.length ?? 0) > 0,
+  };
+}
+
+export type GoogleJoinClaim = "ok" | "not_newest_session" | "unexpected_credentials";
+
+/**
+ * Before registering a "Continue with Google" account: this session must be the newest (googleJoinSessionClaim), the
+ * identity's other sessions are ended, and every sign-in method other than the proven address and its Google account
+ * is removed (preProofCredentials). Always "ok" for every other kind of account.
+ */
+export async function claimGoogleJoinSession(identity: Identity, meta: Record<string, unknown>): Promise<GoogleJoinClaim> {
+  if (!clerkEnabled || meta.joinVia !== "google") return "ok";
   const { auth, clerkClient } = await import("@clerk/nextjs/server");
   const { sessionId } = await auth();
   const clerk = await clerkClient();
@@ -85,9 +126,18 @@ export async function claimGoogleJoinSession(identity: Identity, meta: Record<st
     sessionId,
     list.data.map((s) => ({ id: s.id, createdAt: s.createdAt })),
   );
-  if (!claim.ok) return false;
+  if (!claim.ok) return "not_newest_session";
   await Promise.all(claim.revoke.map((id) => clerk.sessions.revokeSession(id)));
-  return true;
+
+  const extra = preProofCredentials(await clerk.users.getUser(identity.id));
+  if (extra.blocked) return "unexpected_credentials";
+  await Promise.all([
+    ...extra.emails.map((id) => clerk.emailAddresses.deleteEmailAddress(id)),
+    ...extra.phones.map((id) => clerk.phoneNumbers.deletePhoneNumber(id)),
+    ...extra.externalAccounts.map((externalAccountId) => clerk.users.deleteUserExternalAccount({ userId: identity.id, externalAccountId })),
+  ]);
+  if (extra.disableMfa) await clerk.users.disableUserMFA(identity.id);
+  return "ok";
 }
 
 /** Verified primary email of the current identity (fetched from Clerk when needed). */
