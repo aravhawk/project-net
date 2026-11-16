@@ -49,29 +49,49 @@ function isActive(item: Item, path: string) {
   return item.match ? item.match(path) : path === item.href || path.startsWith(`${item.href}/`);
 }
 
-/** Polls the unread notification count (30s, and on focus). */
-export function useUnread() {
-  const [unread, setUnread] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      try {
-        const res = await fetch("/api/notifications/unread", { cache: "no-store" });
-        if (res.ok && alive) setUnread(((await res.json()) as { count: number }).count);
-      } catch {
-        /* offline; keep last value */
+/**
+ * One shared poll of the unread notification count (30s, and on focus), however many nav surfaces are mounted. The
+ * rail and the phone tab bar are both in the DOM at every width, so each polling for itself doubled every request.
+ * The last value is kept for the session, so a remounted shell never flashes back to "none".
+ */
+const unreadStore = (() => {
+  let count = 0;
+  let timer: number | undefined;
+  const subs = new Set<() => void>();
+  const load = async () => {
+    try {
+      const res = await fetch("/api/notifications/unread", { cache: "no-store" });
+      if (!res.ok) return;
+      const next = ((await res.json()) as { count: number }).count;
+      if (next === count) return;
+      count = next;
+      subs.forEach((notify) => notify());
+    } catch {
+      /* offline; keep last value */
+    }
+  };
+  return {
+    subscribe(notify: () => void) {
+      subs.add(notify);
+      if (subs.size === 1) {
+        void load();
+        timer = window.setInterval(load, 30_000);
+        window.addEventListener("focus", load);
       }
-    };
-    load();
-    const t = setInterval(load, 30_000);
-    window.addEventListener("focus", load);
-    return () => {
-      alive = false;
-      clearInterval(t);
-      window.removeEventListener("focus", load);
-    };
-  }, []);
-  return unread;
+      return () => {
+        subs.delete(notify);
+        if (subs.size === 0) {
+          window.clearInterval(timer);
+          window.removeEventListener("focus", load);
+        }
+      };
+    },
+    get: () => count,
+  };
+})();
+
+export function useUnread() {
+  return useSyncExternalStore(unreadStore.subscribe, unreadStore.get, () => 0);
 }
 
 /** Fades in when the first poll answers, instead of popping into the rail a moment after the page is up. */
