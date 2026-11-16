@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { ArrowUpRightIcon, GithubLogoIcon, GlobeIcon, IdentificationCardIcon } from "@phosphor-icons/react/dist/ssr";
 import { HandleForm, NameForm } from "@/components/settings/identity-forms";
 import { SettingsSection } from "@/components/settings/section";
@@ -7,10 +8,10 @@ import { VerificationPanel } from "@/components/verify/verification-panel";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import type { Verification } from "@/lib/db/schema";
-import { pick, type SearchParams } from "@/lib/feed/params";
 import { longDate } from "@/lib/format";
 import { lastHandleChange, nextAllowedChange } from "@/lib/identity/profile";
 import { verifyFeedback } from "@/lib/identity/oauth";
+import { decodeVerifyFlash, VERIFY_FLASH_COOKIE } from "@/lib/identity/verify-flash";
 import { listDomainClaims, listVerifications, PROVIDER_LABEL } from "@/lib/identity/verify";
 import { safeUrl } from "@/lib/profile/queries";
 
@@ -26,9 +27,8 @@ const NAME_STATUS: Record<string, string> = {
   unchecked: "Not checked yet.",
 };
 
-export default async function IdentitySettingsPage({ searchParams }: { searchParams: SearchParams }) {
+export default async function IdentitySettingsPage() {
   const viewer = await requireActiveMember();
-  const sp = await searchParams;
   const db = await getDb();
   const [verifications, claims, lastHandle] = await Promise.all([
     listVerifications(db, viewer.id),
@@ -37,7 +37,8 @@ export default async function IdentitySettingsPage({ searchParams }: { searchPar
   ]);
   const handleLock = nextAllowedChange(lastHandle);
   const nameLock = nextAllowedChange(viewer.nameChangedAt);
-  const feedback = verifyFeedback({ verified: pick(sp.verified), verify_error: pick(sp.verify_error), provider: pick(sp.provider) });
+  // What a sign-in just did, left by the callback in a short-lived cookie. The notice clears it, so a reload does not show it again.
+  const feedback = verifyFeedback(decodeVerifyFlash((await cookies()).get(VERIFY_FLASH_COOKIE)?.value));
 
   return (
     <div className="grid gap-12">

@@ -7,6 +7,7 @@ import type { DomainClaimView } from "@/lib/identity/verify";
 import { cn } from "@/lib/utils";
 import { DevSkipVerification } from "./dev-skip";
 import { DomainVerifier } from "./domain-verifier";
+import { VerifyNotice } from "./verify-notice";
 
 function Method({ icon, title, heading: H, children }: { icon: ReactNode; title: string; heading: "h2" | "h4"; children: ReactNode }) {
   return (
@@ -52,28 +53,7 @@ export function VerificationPanel({
   const query = `?next=${encodeURIComponent(next)}`;
   return (
     <div className={cn("grid", className)}>
-      {feedback ? (
-        <div
-          role={feedback.tone === "error" ? "alert" : "status"}
-          className={cn(
-            "mb-6 grid gap-1.5 rounded-md border px-3.5 py-2.5 text-[14px] leading-snug",
-            feedback.tone === "error" ? "border-danger/40 bg-danger-wash text-danger" : "border-signal/30 bg-signal-wash text-ink",
-          )}
-        >
-          <p>{feedback.message}</p>
-          {feedback.code ? (
-            <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px]">
-              <span className="font-mono">Error {feedback.code}</span>
-              {/* Sending it is the member's choice. Not offered during sign-up, where the report page is not open yet. */}
-              {feedback.report && next === "/settings/identity" ? (
-                <a href={feedback.report.href} className="underline underline-offset-4">
-                  Report this error
-                </a>
-              ) : null}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+      <VerifyNotice feedback={feedback ?? null} canReport={next === "/settings/identity"} />
 
       <div className="divide-y divide-rule">
         {github.enabled && !connected.includes("github") ? (
