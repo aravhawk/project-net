@@ -53,7 +53,7 @@ async function DetailsStep({ identity }: { identity: NonNullable<Awaited<ReturnT
   const { email, proven } = await getIdentityProof(identity);
   if (email && !proven) {
     return (
-      <AuthFrame line="Welcome. Let’s set you up." width="narrow">
+      <AuthFrame line="Confirm your email, then add your name." width="narrow">
         <AuthHeading title="Confirm your email with Google">
           <p>
             You chose to continue with Google. Connect the Google account that uses {email} to finish creating your

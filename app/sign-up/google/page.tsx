@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Join with Google", robots: { index: 
 export default async function GoogleJoinPage({ searchParams }: { searchParams: SearchParams }) {
   const ticket = pick((await searchParams).__clerk_ticket) ?? null;
   return (
-    <AuthFrame line="Welcome. Let’s set you up." width="narrow">
+    <AuthFrame line="Confirm your email, then add your name." width="narrow">
       <AuthHeading title="Continue with Google">
         <p>Use the Google account with the email address your invitation was sent to.</p>
       </AuthHeading>
