@@ -1,14 +1,18 @@
 import { Page } from "@/components/shell/page";
-import { FeedSkeleton, SkeletonBar } from "@/components/feed/skeleton";
+import { PageHeaderSkeleton, SkeletonBar } from "@/components/feed/skeleton";
 
+// The search landing state: title, the search box, the one-paragraph hint. Results appear in place when a query runs.
 export default function Loading() {
   return (
     <Page>
-      <div className="grid gap-3 px-4 pt-6 pb-5 sm:px-6 md:pt-10">
-        <SkeletonBar className="h-10 w-32" />
-        <SkeletonBar className="h-4 w-72 max-w-full" />
+      <PageHeaderSkeleton />
+      <div role="status" aria-label="Loading" className="grid gap-4 px-4 pb-6 sm:px-6">
+        <SkeletonBar className="h-11 w-full" />
+        <div className="grid gap-1.5">
+          <SkeletonBar className="h-3.5 w-full max-w-[60ch]" />
+          <SkeletonBar className="h-3.5 w-2/3 max-w-[40ch]" />
+        </div>
       </div>
-      <FeedSkeleton />
     </Page>
   );
 }

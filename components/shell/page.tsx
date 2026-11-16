@@ -1,3 +1,4 @@
+import { ViewTransition } from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -18,19 +19,24 @@ export function Page({
   // One left edge for every page: the block is centered as a whole, and the reading column always sits at its
   // left. Single-column pages therefore start exactly where pages with a rail start, so titles never jump
   // sideways when navigating.
+  // The page swap (route change, or a loading skeleton giving way to its content) is one short crossfade owned
+  // here, so every route, skeleton and page shares it. Nothing else animates on navigation: updates inside a
+  // page (tabs, filters, feed boundaries) never trigger it. See the view-transition rules in globals.css.
   return (
-    <div
-      className={cn(
-        "mx-auto w-full max-w-[71.5rem] pb-28 md:pb-16 xl:pr-6",
-        aside && "xl:grid xl:grid-cols-[minmax(0,44rem)_18rem] xl:gap-10",
-        className,
-      )}
-    >
-      <div className={cn("min-w-0", !aside && (wide ? "max-w-[64rem]" : "max-w-[44rem]"))}>{children}</div>
-      {aside ? (
-        <aside className="mt-10 grid content-start gap-8 px-4 sm:px-6 xl:sticky xl:top-8 xl:mt-8 xl:px-0">{aside}</aside>
-      ) : null}
-    </div>
+    <ViewTransition enter="pn-in" exit="pn-out" default="none">
+      <div
+        className={cn(
+          "mx-auto w-full max-w-[71.5rem] pb-28 md:pb-16 xl:pr-6",
+          aside && "xl:grid xl:grid-cols-[minmax(0,44rem)_18rem] xl:gap-10",
+          className,
+        )}
+      >
+        <div className={cn("min-w-0", !aside && (wide ? "max-w-[64rem]" : "max-w-[44rem]"))}>{children}</div>
+        {aside ? (
+          <aside className="mt-10 grid content-start gap-8 px-4 sm:px-6 xl:sticky xl:top-8 xl:mt-8 xl:px-0">{aside}</aside>
+        ) : null}
+      </div>
+    </ViewTransition>
   );
 }
 

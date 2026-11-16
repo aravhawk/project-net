@@ -11,6 +11,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
+      // On phones the fixed tab bar (56px plus the home-indicator inset) sits at the bottom: toasts stack above it
+      // instead of sliding in over the bar.
+      mobileOffset={{ bottom: "calc(4.5rem + env(safe-area-inset-bottom))", left: "1rem", right: "1rem" }}
       icons={{
         success: (
           <CheckCircleIcon className="size-4" />

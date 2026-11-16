@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -16,7 +15,7 @@ import { EntryList } from "@/components/entry/entry-row";
 import { Button } from "@/components/ui/button";
 import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
-import { FeedSkeleton } from "@/components/feed/skeleton";
+import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
 import { CollectionManage } from "@/components/collections/collection-manage";
 
 type Props = { params: Promise<{ id: string }>; searchParams: SearchParams };
@@ -77,9 +76,9 @@ export default async function CollectionPage({ params, searchParams }: Props) {
       <div className="px-4 pb-5 sm:px-6">
         <KindFilter path={`/saved/c/${c.id}`} kind={kind} />
       </div>
-      <Suspense key={kind ?? ""} fallback={<FeedSkeleton />}>
+      <FeedSuspense key={kind ?? ""} fallback={<FeedSkeleton />}>
         <CollectionFeed viewer={{ id: viewer.id, role: viewer.role }} scope={scope} collectionId={c.id} owner={c.isOwner} />
-      </Suspense>
+      </FeedSuspense>
     </Page>
   );
 }

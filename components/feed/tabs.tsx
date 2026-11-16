@@ -33,7 +33,11 @@ export function UnderlineTabs({ items, label, id, className }: { items: TabItem[
                 href={item.href}
                 scroll={false}
                 aria-current={item.active ? "page" : undefined}
-                onClick={() => setClicked(item.href)}
+                onClick={(e) => {
+                  // A modified click opens elsewhere and never navigates this tab, so it must not move the underline.
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  setClicked(item.href);
+                }}
                 className={cn(
                   "relative inline-flex h-11 items-center text-[15px] transition-colors",
                   active ? "font-medium text-ink" : "text-ink-2 hover:text-ink",

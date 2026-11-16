@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BookmarkSimpleIcon } from "@phosphor-icons/react/dist/ssr";
@@ -11,7 +10,7 @@ import { EntryList } from "@/components/entry/entry-row";
 import { Button } from "@/components/ui/button";
 import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
-import { FeedSkeleton } from "@/components/feed/skeleton";
+import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
 
 export const metadata: Metadata = { title: "All saved" };
 
@@ -33,9 +32,9 @@ export default async function SavedPage({ searchParams }: { searchParams: Search
       <div className="px-4 pb-5 sm:px-6">
         <KindFilter path="/saved/all" kind={kind} />
       </div>
-      <Suspense key={kind ?? ""} fallback={<FeedSkeleton />}>
+      <FeedSuspense key={kind ?? ""} fallback={<FeedSkeleton />}>
         <SavedFeed viewer={{ id: viewer.id, role: viewer.role }} scope={scope} />
-      </Suspense>
+      </FeedSuspense>
     </Page>
   );
 }

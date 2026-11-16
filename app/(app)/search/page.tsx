@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -17,7 +16,7 @@ import { EntryList } from "@/components/entry/entry-row";
 import { Button } from "@/components/ui/button";
 import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
-import { FeedSkeleton } from "@/components/feed/skeleton";
+import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
 import { SearchBox } from "@/components/search/search-box";
 import { TagActions } from "@/components/social/tag-actions";
 
@@ -60,9 +59,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
           ) : null}
           <KindFilter path="/search" params={{ tag }} kind={kind} status={status} />
         </div>
-        <Suspense key={`${tag}|${kind ?? ""}|${status ?? ""}`} fallback={<FeedSkeleton />}>
+        <FeedSuspense key={`${tag}|${kind ?? ""}|${status ?? ""}`} fallback={<FeedSkeleton />}>
           <ResultFeed viewer={{ id: viewer.id, role: viewer.role }} scope={scope} emptyTitle="Nothing with this tag yet" clearHref={buildHref("/search", { tag })} />
-        </Suspense>
+        </FeedSuspense>
       </Page>
     );
   }
@@ -80,13 +79,13 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
         ) : null}
       </div>
       {q ? (
-        <Suspense key={`${q}|${kind ?? ""}|${status ?? ""}`} fallback={<FeedSkeleton rows={3} />}>
+        <FeedSuspense key={`${q}|${kind ?? ""}|${status ?? ""}`} fallback={<FeedSkeleton rows={3} />}>
           <Results q={q} kind={kind} status={status} viewer={{ id: viewer.id, role: viewer.role }} />
-        </Suspense>
+        </FeedSuspense>
       ) : (
-        <Suspense fallback={null}>
+        <FeedSuspense fallback={null}>
           <ActiveTags />
-        </Suspense>
+        </FeedSuspense>
       )}
     </Page>
   );
