@@ -53,22 +53,25 @@ export function emailProven(user: ProofUser, primaryEmail: string): boolean {
   );
 }
 
-/** An active Clerk session of the identity: its id and when it started (epoch milliseconds). */
-export type SessionInfo = { id: string; createdAt: number };
+/** A Clerk session of the identity, in any status: its id, status and when it started (epoch milliseconds). */
+export type SessionInfo = { id: string; status: string; createdAt: number };
 
 /**
- * Which session may register a "Continue with Google" account, and which sessions to end first. The invitation link
- * goes to the browser, and when Clerk can complete the account on the link alone, whoever opened it holds a session
- * before anyone has proven the address. The rightful owner always signs in later (the link works once, and signing in
- * again needs the inbox or the Google account), so only the newest active session may register, and every other
- * session is ended. An older session, or one Clerk no longer lists, may not.
+ * Whether this session may register a "Continue with Google" account now, or the account must be sealed first.
+ *
+ * The invitation link goes to the browser, and when Clerk can complete the account on the link alone, whoever opened it
+ * holds a session before the address is proven, and could add a sign-in method of their own and use it again later. So
+ * no session from before the proof is trusted on its own:
+ *  - "register" when this is the only session the account has ever had (the person who opened the link is the person
+ *    who proved the address with Google), or when this session started after the account was sealed;
+ *  - "seal" otherwise: end every session, remove every sign-in method but the address and its Google account, and
+ *    record when (sealedAt). After that only the owner, who holds the inbox and the Google account, can sign in again.
  */
-export function googleJoinSessionClaim(currentId: string | null, sessions: SessionInfo[]): { ok: boolean; revoke: string[] } {
+export function googleJoinDecision(currentId: string | null, sessions: SessionInfo[], sealedAt: number | null): "register" | "seal" {
   const current = sessions.find((s) => s.id === currentId);
-  if (!current) return { ok: false, revoke: [] };
-  const others = sessions.filter((s) => s.id !== current.id);
-  if (others.some((s) => s.createdAt >= current.createdAt)) return { ok: false, revoke: [] };
-  return { ok: true, revoke: others.map((s) => s.id) };
+  if (!current) return "seal";
+  if (sealedAt !== null && current.createdAt > sealedAt) return "register";
+  return sessions.length === 1 ? "register" : "seal";
 }
 
 /** What a Clerk user can sign in with, as far as cleaning up a Google join needs to know. */
@@ -109,34 +112,62 @@ export function preProofCredentials(user: CredentialUser): {
   };
 }
 
-export type GoogleJoinClaim = "ok" | "not_newest_session" | "unexpected_credentials";
+export type GoogleJoinClaim = "ok" | "reauthenticate" | "unexpected_credentials";
+
+const SEALED_AT = "googleJoinSealedAt";
 
 /**
- * Before registering a "Continue with Google" account: this session must be the newest (googleJoinSessionClaim), the
- * identity's other sessions are ended, and every sign-in method other than the proven address and its Google account
- * is removed (preProofCredentials). Always "ok" for every other kind of account.
+ * Before registering a "Continue with Google" account (see googleJoinDecision). Returns "ok" when this session may
+ * register, after ending the identity's other sessions and removing every other sign-in method; "reauthenticate" when
+ * the account was sealed and the owner must sign in again; "unexpected_credentials" when it holds a sign-in method this
+ * app cannot remove. Always "ok" for every other kind of account.
  */
 export async function claimGoogleJoinSession(identity: Identity, meta: Record<string, unknown>): Promise<GoogleJoinClaim> {
   if (!clerkEnabled || meta.joinVia !== "google") return "ok";
   const { auth, clerkClient } = await import("@clerk/nextjs/server");
   const { sessionId } = await auth();
   const clerk = await clerkClient();
-  const list = await clerk.sessions.getSessionList({ userId: identity.id, status: "active", limit: 100 });
-  const claim = googleJoinSessionClaim(
-    sessionId,
-    list.data.map((s) => ({ id: s.id, createdAt: s.createdAt })),
-  );
-  if (!claim.ok) return "not_newest_session";
-  await Promise.all(claim.revoke.map((id) => clerk.sessions.revokeSession(id)));
+  const userId = identity.id;
 
-  const extra = preProofCredentials(await clerk.users.getUser(identity.id));
-  if (extra.blocked) return "unexpected_credentials";
-  await Promise.all([
-    ...extra.emails.map((id) => clerk.emailAddresses.deleteEmailAddress(id)),
-    ...extra.phones.map((id) => clerk.phoneNumbers.deletePhoneNumber(id)),
-    ...extra.externalAccounts.map((externalAccountId) => clerk.users.deleteUserExternalAccount({ userId: identity.id, externalAccountId })),
-  ]);
-  if (extra.disableMfa) await clerk.users.disableUserMFA(identity.id);
+  const activeSessions = async () => (await clerk.sessions.getSessionList({ userId, status: "active", limit: 100 })).data;
+  const revokeAll = async (keep: string | null) =>
+    Promise.all((await activeSessions()).filter((s) => s.id !== keep).map((s) => clerk.sessions.revokeSession(s.id)));
+  /** Removes every sign-in method but the address and its Google account. False when one cannot be removed. */
+  const strip = async () => {
+    const extra = preProofCredentials(await clerk.users.getUser(userId));
+    if (extra.blocked) return false;
+    await Promise.all([
+      ...extra.emails.map((id) => clerk.emailAddresses.deleteEmailAddress(id)),
+      ...extra.phones.map((id) => clerk.phoneNumbers.deletePhoneNumber(id)),
+      ...extra.externalAccounts.map((externalAccountId) => clerk.users.deleteUserExternalAccount({ userId, externalAccountId })),
+    ]);
+    if (extra.disableMfa) await clerk.users.disableUserMFA(userId);
+    return true;
+  };
+  const seal = async (): Promise<GoogleJoinClaim> => {
+    // Sessions first, so nobody can add a sign-in method while the others are removed.
+    await revokeAll(null);
+    const clean = await strip();
+    await clerk.users.updateUserMetadata(userId, { privateMetadata: { [SEALED_AT]: Date.now() } });
+    return clean ? "reauthenticate" : "unexpected_credentials";
+  };
+
+  const user = await clerk.users.getUser(userId);
+  const sealed = user.privateMetadata?.[SEALED_AT];
+  const all = (await clerk.sessions.getSessionList({ userId, limit: 100 })).data;
+  const decision = googleJoinDecision(
+    sessionId,
+    all.map((s) => ({ id: s.id, status: s.status, createdAt: s.createdAt })),
+    typeof sealed === "number" ? sealed : null,
+  );
+  if (decision === "seal") return seal();
+
+  await revokeAll(sessionId);
+  if (!(await strip())) return "unexpected_credentials";
+  // Nothing else may remain: if a sign-in method or another session appeared meanwhile, seal instead.
+  const after = preProofCredentials(await clerk.users.getUser(userId));
+  const others = (await activeSessions()).filter((s) => s.id !== sessionId);
+  if (after.emails.length || after.phones.length || after.externalAccounts.length || others.length) return seal();
   return "ok";
 }
 
