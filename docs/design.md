@@ -33,7 +33,7 @@ Calm, precise and plain, in sentence case.
 
 ## States and forms
 
-- Every list needs designed empty, loading and error states. Skeletons should match the shape of the content (`loading.tsx` where it helps).
+- Every list needs designed empty, loading and error states. Skeletons should match the shape of the content and live inside the page, around the part that is slow (not as a route-level `loading.tsx`; see AGENTS.md).
 - Forms: label above the input, hint or error below, inline errors, pending states on submit (`useActionState` or `useFormStatus`). Toasts (`sonner`) are for transient confirmation only.
 
 ## Responsive and accessible

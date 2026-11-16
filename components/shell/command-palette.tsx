@@ -30,6 +30,7 @@ import {
 import { paletteSearchAction, type PaletteHit } from "@/app/actions/palette";
 import { cn } from "@/lib/utils";
 import { haptic } from "@/lib/haptics";
+import { startNavigationProgress } from "@/components/shell/navigation-progress";
 
 type Command = { id: string; label: string; group: string; icon: Icon; keys?: string; meta?: string; run: () => void };
 
@@ -60,6 +61,7 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
   const go = useCallback(
     (href: string) => {
       setOpen(false);
+      startNavigationProgress();
       router.push(href);
     },
     [router],

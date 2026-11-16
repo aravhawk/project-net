@@ -1,6 +1,6 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { SettingsSection } from "@/components/settings/section";
 import { RadioRow } from "@/components/settings/preferences";
 import { useHaptics } from "./use-haptics";

@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { CommandPalette } from "@/components/shell/command-palette";
+import { NavigationProgress } from "@/components/shell/navigation-progress";
 import Link from "next/link";
 import { PlusIcon } from "@phosphor-icons/react/dist/ssr";
 import { requireActiveMember } from "@/lib/auth/viewer";
@@ -75,6 +77,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </main>
 
       <TabBar viewer={nav} />
+      <Suspense fallback={null}>
+        <NavigationProgress />
+      </Suspense>
       <CommandPalette handle={viewer.handle} staff={viewer.role !== "member"} />
     </div>
   );
