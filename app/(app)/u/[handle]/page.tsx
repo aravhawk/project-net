@@ -94,7 +94,6 @@ export default async function ProfilePage({
         <>
           <div className="px-4 sm:px-6">
             <UnderlineTabs
-              id="profile-tab"
               label="Profile sections"
               items={TABS.map((t) => ({ href: t === "projects" ? `/u/${profile.ref.handle}` : `/u/${profile.ref.handle}?tab=${t}`, label: TAB_LABEL[t], active: tab === t }))}
             />

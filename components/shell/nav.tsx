@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { motion, useReducedMotion } from "motion/react";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type MouseEvent } from "react";
 import {
@@ -120,11 +119,13 @@ function useIntendedPath(path: string) {
   return { intended: pressed && pressed.from === path ? pressed.href : path, onPress };
 }
 
+/** Height of a rail link (h-10) plus the grid gap (gap-0.5): how far the marker moves per item. */
+const RAIL_STEP = "2.625rem";
+
 /** Desktop rail (md: icons only, lg+: labels). */
 export function RailNav({ viewer }: { viewer: NavViewer }) {
   const path = usePathname();
   const { intended, onPress } = useIntendedPath(path);
-  const reduce = useReducedMotion();
   const unread = useUnread();
   // The shortcut hint depends on the platform, which the server cannot know: draw it once the client has chosen
   // (fading in) rather than printing a Mac key and swapping it for "Ctrl" right after hydration.
@@ -133,9 +134,24 @@ export function RailNav({ viewer }: { viewer: NavViewer }) {
     () => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl "),
     () => "",
   );
+  const items = navItems(viewer);
+  const activeIndex = items.findIndex((item) => isActive(item, intended));
   return (
-    <nav aria-label="Primary" className="grid gap-0.5">
-      {navItems(viewer).map((item) => {
+    <nav aria-label="Primary" className="relative grid gap-0.5">
+      {/*
+        One marker that slides to the active link with a CSS transform (the compositor animates it: no JavaScript
+        animation library, and the server already draws it in the right place). It fades out on pages that are not in
+        the rail. Reduced motion turns the transition off globally (app/globals.css).
+      */}
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute top-2 left-0 h-6 w-[2px] rounded-full bg-signal transition-[transform,opacity] duration-300 ease-out-quint",
+          activeIndex < 0 && "opacity-0",
+        )}
+        style={{ transform: `translateY(calc(${Math.max(activeIndex, 0)} * ${RAIL_STEP}))` }}
+      />
+      {items.map((item) => {
         const active = isActive(item, intended);
         const Icon = item.icon;
         return (
@@ -151,14 +167,6 @@ export function RailNav({ viewer }: { viewer: NavViewer }) {
               active ? "bg-paper-2 font-medium text-ink" : "text-ink-2 hover:bg-paper-2/70 hover:text-ink",
             )}
           >
-            {active ? (
-              <motion.span
-                aria-hidden
-                layoutId="rail-active"
-                transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
-                className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-signal"
-              />
-            ) : null}
             <Icon weight={active ? "fill" : "regular"} className="size-5 shrink-0" />
             <span className="md:sr-only lg:not-sr-only">{item.label}</span>
             {item.href === "/search" && mod ? (

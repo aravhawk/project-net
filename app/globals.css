@@ -70,6 +70,16 @@
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/*
+ * Motion. One easing and one duration for every `transition` utility, so hovers, presses, tabs and the rail marker all
+ * move the same way: quick to start, easing gently to rest. Enter and exit animations on menus and dialogs use
+ * `ease-out-quint` as well. Reduced motion turns all of it off (see the media query further down).
+ */
+@theme {
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 :root {
   --radius: 10px;
 

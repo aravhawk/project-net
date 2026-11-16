@@ -37,7 +37,6 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
       <PageHeader title="Home" className="pb-3 md:pb-4" />
       <div className="grid gap-3 px-4 sm:px-6">
         <UnderlineTabs
-          id="home-tab"
           label="Feed"
           items={[
             { href: buildHref("/home", keep), label: "Following", active: feed === "following" },

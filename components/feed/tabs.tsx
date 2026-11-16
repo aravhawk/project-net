@@ -2,17 +2,16 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 export type TabItem = { href: string; label: string; active: boolean };
 
 /**
- * Link tabs with a sliding underline (motion layoutId). The underline moves on click, before the
- * server render finishes. Reduced motion: no slide.
+ * Link tabs with an underline that grows in under the active tab and out from under the old one (a CSS transform, no
+ * animation library, and the server already draws the right one). It changes on click, before the server render
+ * finishes. Reduced motion turns the transition off globally (app/globals.css).
  */
-export function UnderlineTabs({ items, label, id, className }: { items: TabItem[]; label: string; id: string; className?: string }) {
-  const reduce = useReducedMotion();
+export function UnderlineTabs({ items, label, className }: { items: TabItem[]; label: string; className?: string }) {
   const serverActive = items.find((i) => i.active)?.href ?? null;
   const [seen, setSeen] = useState(serverActive);
   const [clicked, setClicked] = useState<string | null>(null);
@@ -41,18 +40,11 @@ export function UnderlineTabs({ items, label, id, className }: { items: TabItem[
                 }}
                 className={cn(
                   "relative inline-flex h-11 items-center text-[15px] transition-colors",
-                  active ? "font-medium text-ink" : "text-ink-2 hover:text-ink",
+                  "after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:origin-center after:rounded-full after:bg-signal after:transition-transform after:duration-300 after:ease-out-quint",
+                  active ? "font-medium text-ink after:scale-x-100" : "text-ink-2 after:scale-x-0 hover:text-ink",
                 )}
               >
                 {item.label}
-                {active ? (
-                  <motion.span
-                    aria-hidden
-                    layoutId={id}
-                    transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 42 }}
-                    className="absolute inset-x-0 -bottom-px h-[2px] bg-signal"
-                  />
-                ) : null}
               </Link>
             </li>
           );
