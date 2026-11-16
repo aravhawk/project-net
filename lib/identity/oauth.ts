@@ -71,6 +71,9 @@ export function githubAuthorizeUrl(state: string): string {
   url.searchParams.set("redirect_uri", redirectUri("github"));
   url.searchParams.set("state", state);
   url.searchParams.set("allow_signup", "false");
+  // Always show GitHub's account picker. Without it a member who is signed in to GitHub is sent straight back, with no
+  // way to choose another of their accounts (GitHub changelog 2024-06-07). An unknown parameter is ignored, so this is harmless if it is not honored.
+  url.searchParams.set("prompt", "select_account");
   // No scope: a scope-less token can only read the public profile, which is all we need.
   return url.toString();
 }
@@ -86,11 +89,15 @@ export function orcidAuthorizeUrl(state: string): string {
 }
 
 // ---------------------------------------------------------------- token exchange
-/** `rejected`: the provider refused the sign-in code. `profile`: it answered with something we cannot use. */
+/**
+ * `rejected`: the provider refused the sign-in code. `profile`: it answered with something we cannot use.
+ * `reason` is the provider's own error string (for example GitHub's `bad_verification_code`), when it gave one.
+ */
 export class OAuthError extends Error {
   constructor(
     message: string,
     readonly kind: "rejected" | "profile" = "rejected",
+    readonly reason: string | null = null,
   ) {
     super(message);
     this.name = "OAuthError";
@@ -128,7 +135,10 @@ export async function fetchGithubIdentity(code: string): Promise<ExternalIdentit
   });
   const token = await json(tokenRes);
   const accessToken = str(token.access_token);
-  if (!tokenRes.ok || !accessToken) throw new OAuthError(`GitHub token exchange failed: ${str(token.error) ?? tokenRes.status}`);
+  if (!tokenRes.ok || !accessToken) {
+    const reason = str(token.error);
+    throw new OAuthError(`GitHub token exchange failed: ${reason ?? tokenRes.status}`, "rejected", reason);
+  }
 
   const userRes = await fetch("https://api.github.com/user", {
     headers: {
@@ -168,7 +178,10 @@ export async function fetchOrcidIdentity(code: string): Promise<ExternalIdentity
   });
   const body = await json(res);
   const id = str(body.orcid);
-  if (!res.ok || !id || !ORCID_ID.test(id)) throw new OAuthError(`ORCID token exchange failed: ${str(body.error) ?? res.status}`);
+  if (!res.ok || !id || !ORCID_ID.test(id)) {
+    const reason = str(body.error);
+    throw new OAuthError(`ORCID token exchange failed: ${reason ?? res.status}`, "rejected", reason);
+  }
   return {
     externalId: id,
     handle: id,
@@ -186,7 +199,14 @@ export function classifyOAuthError(err: unknown): { slug: VerifyErrorSlug; detai
   if (err instanceof UserError) {
     return err.code === "already_used" ? { slug: "used", detail: err.code } : { slug: "blocked", detail: err.code };
   }
-  if (err instanceof OAuthError) return { slug: err.kind === "profile" ? "profile" : "rejected", detail: err.message.slice(0, 160) };
+  if (err instanceof OAuthError) {
+    // GitHub says bad_verification_code for a code that was already redeemed, has expired, or does not match the request.
+    // Only that exact answer: ORCID's invalid_grant can also mean a setup mistake, which members should be able to report.
+    if (err.kind === "rejected" && err.reason === "bad_verification_code") {
+      return { slug: "reused", detail: err.message.slice(0, 160) };
+    }
+    return { slug: err.kind === "profile" ? "profile" : "rejected", detail: err.message.slice(0, 160) };
+  }
   // fetch reports a timeout as a TimeoutError or AbortError and a network failure as a TypeError.
   if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError" || err instanceof TypeError)) {
     return { slug: "unreachable", detail: err.name };

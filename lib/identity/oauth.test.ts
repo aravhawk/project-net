@@ -72,6 +72,10 @@ describe("authorize URLs", () => {
     expect(url.searchParams.has("scope")).toBe(false);
   });
 
+  it("always asks GitHub to show its account picker", () => {
+    expect(new URL(githubAuthorizeUrl("abc")).searchParams.get("prompt")).toBe("select_account");
+  });
+
   it("asks ORCID for the authenticate scope only", () => {
     const url = new URL(orcidAuthorizeUrl("abc"));
     expect(url.pathname).toBe("/oauth/authorize");
@@ -109,6 +113,13 @@ describe("verifyFeedback error codes", () => {
     for (const c of codes) expect(c).toMatch(/^V\d{3}$/);
   });
 
+  it("calls a spent sign-in code V113 and does not ask for a report, since trying again is the fix", () => {
+    const fb = verifyFeedback({ verify_error: "reused", provider: "github" });
+    expect(fb?.code).toBe("V113");
+    expect(fb?.message).toMatch(/already used/);
+    expect(fb?.report).toBeUndefined();
+  });
+
   it("offers no report for an unknown provider", () => {
     expect(verifyFeedback({ verify_error: "rejected", provider: "evil" })?.report).toBeUndefined();
   });
@@ -119,6 +130,13 @@ describe("classifyOAuthError", () => {
     expect(classifyOAuthError(new UserError("x", "already_used")).slug).toBe("used");
     expect(classifyOAuthError(new UserError("x", "suspended")).slug).toBe("blocked");
     expect(classifyOAuthError(new OAuthError("GitHub token exchange failed")).slug).toBe("rejected");
+    // A spent or expired one-time code is its own outcome; any other provider answer stays a rejection with the provider's words.
+    const spent = classifyOAuthError(new OAuthError("GitHub token exchange failed: bad_verification_code", "rejected", "bad_verification_code"));
+    expect(spent).toEqual({ slug: "reused", detail: "GitHub token exchange failed: bad_verification_code" });
+    const config = classifyOAuthError(new OAuthError("GitHub token exchange failed: incorrect_client_credentials", "rejected", "incorrect_client_credentials"));
+    expect(config.slug).toBe("rejected");
+    expect(config.detail).toContain("incorrect_client_credentials");
+    expect(classifyOAuthError(new OAuthError("ORCID token exchange failed: invalid_grant", "rejected", "invalid_grant")).slug).toBe("rejected");
     expect(classifyOAuthError(new OAuthError("GitHub profile could not be read", "profile")).slug).toBe("profile");
     expect(classifyOAuthError(new DOMException("t", "TimeoutError")).slug).toBe("unreachable");
     expect(classifyOAuthError(new TypeError("fetch failed")).slug).toBe("unreachable");

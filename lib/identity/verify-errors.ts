@@ -6,7 +6,7 @@
  * (`verification.fail`), and the table in docs/deployment.md explains what each one means and what to check. The slug is
  * what travels in the redirect URL (`?verify_error=<slug>`); the code is for people.
  */
-export type VerifyErrorSlug = "denied" | "state" | "used" | "rejected" | "unreachable" | "profile" | "blocked" | "unavailable" | "failed";
+export type VerifyErrorSlug = "denied" | "state" | "used" | "reused" | "rejected" | "unreachable" | "profile" | "blocked" | "unavailable" | "failed";
 
 export type VerifyErrorInfo = {
   /** Stable. Never reuse a code for a different problem. */
@@ -38,6 +38,13 @@ export const VERIFY_ERRORS: Record<VerifyErrorSlug, VerifyErrorInfo> = {
     message: (p) =>
       `That ${p} account is already linked to another member. If it is yours, sign in to that member, disconnect it under Settings and Identity, then connect it here.`,
     meaning: "One GitHub or ORCID account can verify one member. It is linked to a different member.",
+  },
+  reused: {
+    code: "V113",
+    report: false,
+    message: (p) => `That ${p} sign-in was already used. If ${p} shows as connected below, you are done. Otherwise start again from the button.`,
+    meaning:
+      "The provider said the one-time sign-in code was already redeemed or has expired (GitHub: bad_verification_code). Usually the same sign-in arrived twice; when the member already has the account connected, the site treats it as success and shows no error.",
   },
   rejected: {
     code: "V110",
@@ -81,7 +88,7 @@ export const VERIFY_ERRORS: Record<VerifyErrorSlug, VerifyErrorInfo> = {
 export const isVerifyErrorSlug = (v: unknown): v is VerifyErrorSlug => typeof v === "string" && Object.hasOwn(VERIFY_ERRORS, v);
 
 /** Codes that are a failure on the site's side (or its provider setup), which the audit log records for founders. */
-export const AUDITED_VERIFY_ERRORS: readonly VerifyErrorSlug[] = ["rejected", "unreachable", "profile", "blocked", "unavailable", "failed"];
+export const AUDITED_VERIFY_ERRORS: readonly VerifyErrorSlug[] = ["reused", "rejected", "unreachable", "profile", "blocked", "unavailable", "failed"];
 
 export const slugForCode = (code: string | null | undefined): VerifyErrorSlug | null =>
   (Object.keys(VERIFY_ERRORS) as VerifyErrorSlug[]).find((s) => VERIFY_ERRORS[s].code === code) ?? null;
