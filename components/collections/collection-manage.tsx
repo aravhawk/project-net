@@ -76,6 +76,7 @@ export function CollectionManage({
             <Button
               type="button"
               variant="destructive"
+              data-haptic="heavy"
               disabled={pending}
               onClick={() =>
                 start(async () => {

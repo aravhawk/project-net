@@ -7,6 +7,7 @@ import { HandleField } from "@/components/auth/handle-field";
 import { fieldError, formError } from "@/components/forms/form-message";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Field, Input, Textarea } from "@/components/ui/field";
+import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 
 const BIO_MAX = 280;
 
@@ -14,6 +15,7 @@ const BIO_MAX = 280;
 /** Onboarding step 1: official name, handle, optional bio, code of conduct. */
 export function ProfileStep() {
   const [state, action] = useActionState(registerAction, null);
+  useFormHaptics(state);
   const id = useId();
   const [bio, setBio] = useState("");
   const nameError = fieldError(state, "legalName");
@@ -78,6 +80,7 @@ export function ProfileStep() {
             name="coc"
             type="checkbox"
             required
+            data-haptic="selection"
             aria-invalid={cocError ? true : undefined}
             aria-describedby={cocError ? `${id}-coc-error` : undefined}
             className="mt-0.5 size-5 shrink-0 cursor-pointer accent-signal"

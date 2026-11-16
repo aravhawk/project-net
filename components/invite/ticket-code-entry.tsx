@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 import { CODE_BODY_LENGTH, formatCode, isCompleteCode, joinPath, parseCodeInput } from "./code-format";
+import { haptic } from "@/lib/haptics";
 
 /**
  * Invitation code field with a submit button. Client leaf used inside the `entry` Ticket.
@@ -32,6 +33,7 @@ export function TicketCodeEntry({ className }: { className?: string }) {
     event.preventDefault();
     if (pending) return;
     if (!isCompleteCode(body)) {
+      haptic("error");
       setError(
         body.length === 0
           ? "Enter the code from your invitation."

@@ -6,10 +6,12 @@ import { startJoinAction } from "@/app/actions/invites";
 import { Field, Input } from "@/components/ui/field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { fieldError, formError } from "@/components/forms/form-message";
+import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 
 /** Email step on /join/<code>. Bound invitations show their address read-only. */
 export function JoinForm({ code, boundEmail }: { code: string; boundEmail: string | null }) {
   const [state, action] = useActionState(startJoinAction, null);
+  useFormHaptics(state);
   const id = useId();
   const emailError = fieldError(state, "email");
   const generalError = formError(state, ["email"]);

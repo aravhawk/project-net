@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { HapticsSetting } from "@/components/haptics/haptics-setting";
 import { InstallSection } from "@/components/pwa/install-controls";
 import { DigestForm, ThemeChoice } from "@/components/settings/preferences";
 import { SettingsSection } from "@/components/settings/section";
@@ -17,6 +18,7 @@ export default async function PreferencesPage() {
       <SettingsSection title="Appearance">
         <ThemeChoice />
       </SettingsSection>
+      <HapticsSetting />
       <InstallSection />
       <SettingsSection title="Email digest" description="Unread notifications, by email.">
         <DigestForm value={digest} />

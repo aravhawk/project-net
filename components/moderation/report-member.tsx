@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { USER_REPORT_REASON_OPTIONS, type FlagReasonValue } from "@/lib/moderation/labels";
 import { ReasonFields } from "@/components/moderation/reason-fields";
+import { haptic } from "@/lib/haptics";
 
 /**
  * Report a member. Reports are private and never change anything by themselves: moderators read them, group them per
@@ -34,6 +35,7 @@ export function ReportMemberDialog({
     e.preventDefault();
     if (pending) return;
     if (!reason) {
+      haptic("error");
       setError("Choose the reason that fits best.");
       return;
     }
@@ -41,12 +43,14 @@ export function ReportMemberDialog({
     start(async () => {
       const res = await reportMemberAction({ targetId, reason, detail: detail.trim() || undefined });
       if (!res.ok) {
+        haptic("error");
         setError(res.error);
         return;
       }
       onOpenChange(false);
       setReason(null);
       setDetail("");
+      haptic("success");
       toast.success("Thanks. Moderators will review your report.");
     });
   }

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { joinSpaceAction, leaveSpaceAction } from "@/app/actions/spaces";
 import { Button } from "@/components/ui/button";
 import { useSyncedState } from "@/lib/use-synced-state";
+import { haptic } from "@/lib/haptics";
 
 /** Join or leave. Optimistic; reverts with a toast on failure. Joined reads "Joined", and "Leave" on hover or focus. */
 export function JoinButton({ spaceId, name, joined, size = "sm" }: { spaceId: string; name: string; joined: boolean; size?: "sm" | "default" }) {
@@ -22,6 +23,7 @@ export function JoinButton({ spaceId, name, joined, size = "sm" }: { spaceId: st
       onClick={() =>
         start(async () => {
           const next = !on;
+          haptic(next ? "success" : "selection");
           setOn(next);
           const res = next ? await joinSpaceAction(spaceId) : await leaveSpaceAction(spaceId);
           if (!res.ok) {

@@ -6,9 +6,10 @@ import { DesktopIcon, MoonIcon, SunIcon } from "@phosphor-icons/react";
 import { setDigestAction } from "@/app/actions/settings";
 import { FormMessage } from "@/components/forms/form-message";
 import { SubmitButton } from "@/components/forms/submit-button";
+import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 import { cn } from "@/lib/utils";
 
-function RadioRow({
+export function RadioRow({
   name,
   value,
   checked,
@@ -32,7 +33,7 @@ function RadioRow({
         checked && "bg-signal-wash/40",
       )}
     >
-      <input type="radio" name={name} value={value} checked={checked} onChange={onChange} readOnly={!onChange} className="peer sr-only" />
+      <input type="radio" name={name} value={value} checked={checked} onChange={onChange} readOnly={!onChange} data-haptic="selection" className="peer sr-only" />
       <span
         aria-hidden
         className={cn(
@@ -87,6 +88,7 @@ const DIGESTS = [
 /** Email digest of unread notifications. */
 export function DigestForm({ value }: { value: "off" | "daily" | "weekly" }) {
   const [state, action] = useActionState(setDigestAction, null);
+  useFormHaptics(state);
   const [choice, setChoice] = useState<string>(value);
   return (
     <form action={action} className="grid gap-5">

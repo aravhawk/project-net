@@ -110,7 +110,7 @@ export function ReasonDialog({
             <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
-            <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={pending}>
+            <Button type="submit" variant={destructive ? "destructive" : "default"} data-haptic={destructive ? "heavy" : undefined} disabled={pending}>
               {pending ? <SpinnerGapIcon className="animate-spin motion-reduce:animate-none" aria-hidden /> : null}
               {pending ? pendingLabel : confirm}
             </Button>

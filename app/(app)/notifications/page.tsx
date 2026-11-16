@@ -82,7 +82,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         actions={
           unread > 0 ? (
             <form action={markAllReadAction}>
-              <Button type="submit" variant="outline" size="sm">
+              <Button type="submit" variant="outline" size="sm" data-haptic="tap">
                 <ChecksIcon /> Mark all read
               </Button>
             </form>

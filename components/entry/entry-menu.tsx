@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { FlagButton } from "@/components/moderation/flag-button";
 import { deleteEntryAction } from "@/app/(app)/e/actions";
+import { haptic } from "@/lib/haptics";
 
 const item = "normal-case tracking-normal text-sm font-normal rounded-md";
 
@@ -35,6 +36,7 @@ export function EntryMenu({
   async function copy() {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/e/${entryId}`);
+      haptic("success");
       toast.success("Link copied");
     } catch {
       toast.error("Could not copy the link.");
@@ -87,6 +89,7 @@ export function EntryMenu({
             </Button>
             <Button
               variant="destructive"
+              data-haptic="heavy"
               disabled={pending}
               onClick={() =>
                 start(async () => {

@@ -39,6 +39,7 @@ export function NotificationLink({
     <Link
       href={href}
       onClick={onClick}
+      data-haptic="selection"
       className={cn(
         "relative flex items-start gap-3 px-4 py-3.5 transition-colors duration-700 hover:bg-paper-2 sm:px-6",
         read ? "bg-transparent" : "bg-signal-wash",

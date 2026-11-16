@@ -33,6 +33,7 @@ export function LeaveProject({ projectId, viewerId }: { projectId: string; viewe
             <Button
               type="button"
               variant="destructive"
+              data-haptic="heavy"
               disabled={pending}
               onClick={() =>
                 start(async () => {

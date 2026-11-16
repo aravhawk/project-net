@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 function ClerkSignOut(props: React.ComponentProps<typeof Button>) {
   const { signOut } = useClerk();
   return (
-    <Button type="button" onClick={() => signOut({ redirectUrl: "/" })} {...props}>
+    <Button type="button" data-haptic="tap" onClick={() => signOut({ redirectUrl: "/" })} {...props}>
       <SignOutIcon aria-hidden /> Sign out
     </Button>
   );
@@ -17,7 +17,7 @@ function ClerkSignOut(props: React.ComponentProps<typeof Button>) {
 function DevSignOut(props: React.ComponentProps<typeof Button>) {
   return (
     <form action={devSignOutAction}>
-      <Button type="submit" {...props}>
+      <Button type="submit" data-haptic="tap" {...props}>
         <SignOutIcon aria-hidden /> Sign out
       </Button>
     </form>

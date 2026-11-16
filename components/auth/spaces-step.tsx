@@ -53,7 +53,7 @@ export function SpacesStep({ spaces }: { spaces: SpaceChoice[] }) {
                       on && "bg-signal-wash/50",
                     )}
                   >
-                    <input type="checkbox" checked={on} onChange={() => toggle(space.id)} className="peer sr-only" />
+                    <input type="checkbox" checked={on} onChange={() => toggle(space.id)} data-haptic="selection" className="peer sr-only" />
                     <span
                       aria-hidden
                       className={cn(

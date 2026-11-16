@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { followTagAction, muteTagAction } from "@/app/actions/mutes";
 import { Button } from "@/components/ui/button";
 import { useSyncedState } from "@/lib/use-synced-state";
+import { haptic } from "@/lib/haptics";
 
 /**
  * Follow and mute buttons on a tag page. Following puts the tag's entries in your Following feed; muting hides
@@ -20,6 +21,7 @@ export function TagActions({ tag, following, muted }: { tag: string; following: 
   const toggleFollow = () =>
     start(async () => {
       const on = !state.following;
+      haptic(on ? "success" : "selection");
       const before = { following: isFollowing, muted: isMuted };
       setFollowing(on);
       if (on) setMuted(false);
@@ -34,6 +36,7 @@ export function TagActions({ tag, following, muted }: { tag: string; following: 
   const toggleMute = () =>
     start(async () => {
       const on = !state.muted;
+      haptic("selection");
       const before = { following: isFollowing, muted: isMuted };
       setMuted(on);
       if (on) setFollowing(false);

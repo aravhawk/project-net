@@ -13,6 +13,7 @@ function Chip({ href, active, children }: { href: string; active: boolean; child
         href={href}
         scroll={false}
         aria-current={active ? "true" : undefined}
+        data-haptic="selection"
         className={cn(
           "inline-flex h-10 items-center rounded-md border px-3 text-[13px] whitespace-nowrap transition-colors sm:h-8",
           active ? "border-ink bg-ink text-paper" : "border-rule text-ink-2 hover:border-rule-strong hover:bg-paper-2 hover:text-ink",

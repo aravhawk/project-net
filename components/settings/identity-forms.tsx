@@ -6,6 +6,7 @@ import { HandleField } from "@/components/auth/handle-field";
 import { fieldError, formError, FormMessage } from "@/components/forms/form-message";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Field, Input } from "@/components/ui/field";
+import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 
 const unlockDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
@@ -13,6 +14,7 @@ const unlockDate = (iso: string) =>
 /** Change the official name. Re-checked every time, once per 90 days. `lockedUntil` is an ISO date or null. */
 export function NameForm({ legalName, lockedUntil }: { legalName: string; lockedUntil: string | null }) {
   const [state, action] = useActionState(changeNameAction, null);
+  useFormHaptics(state);
   const id = useId();
   const error = fieldError(state, "legalName");
   const general = formError(state, ["legalName"]);
@@ -60,6 +62,7 @@ export function NameForm({ legalName, lockedUntil }: { legalName: string; locked
 /** Change the handle. Screened like a new one, once per 90 days. */
 export function HandleForm({ handle, lockedUntil }: { handle: string; lockedUntil: string | null }) {
   const [state, action] = useActionState(changeHandleAction, null);
+  useFormHaptics(state);
   const id = useId();
   const general = formError(state, ["handle"]);
   const locked = Boolean(lockedUntil);

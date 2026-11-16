@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { relativeTime } from "@/lib/format";
 import type { DomainClaimView } from "@/lib/identity/verify";
+import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 
 function CopyRow({ label, value, mono = true }: { label: string; value: string; mono?: boolean }) {
   return (
@@ -99,6 +100,7 @@ function Claim({ claim }: { claim: DomainClaimView }) {
 /** Domain ownership: add a domain, then prove it with a DNS TXT record or a well-known file. */
 export function DomainVerifier({ claims }: { claims: DomainClaimView[] }) {
   const [state, action] = useActionState(addDomainClaimAction, null);
+  useFormHaptics(state);
   const id = useId();
   const domainError = fieldError(state, "domain");
   const general = formError(state, ["domain"]);

@@ -5,6 +5,7 @@ import { BellIcon, BellRingingIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useSyncedState } from "@/lib/use-synced-state";
+import { haptic } from "@/lib/haptics";
 import { watchProjectAction } from "@/app/(app)/e/actions";
 
 /** Watch a project to be notified when it posts an update. */
@@ -18,6 +19,7 @@ export function WatchButton({ projectId, active }: { projectId: string; active: 
       disabled={pending}
       onClick={() =>
         start(async () => {
+          haptic(!on ? "success" : "selection");
           setOn(!on);
           const res = await watchProjectAction(projectId, !on);
           if (!res.ok) {

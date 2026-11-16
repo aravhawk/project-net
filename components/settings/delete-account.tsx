@@ -7,6 +7,7 @@ import { deleteAccountAction } from "@/app/actions/account";
 import { fieldError, formError, FormMessage } from "@/components/forms/form-message";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Field, Input } from "@/components/ui/field";
+import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 
 /** With Clerk the session lives in the browser, so sign out once the server has recorded the request. */
 function ClerkSignOutAfterDelete() {
@@ -26,6 +27,7 @@ function ClerkSignOutAfterDelete() {
  */
 export function DeleteAccountForm({ handle, clerk }: { handle: string; clerk: boolean }) {
   const [state, action] = useActionState(deleteAccountAction, null);
+  useFormHaptics(state);
   const id = useId();
   const error = fieldError(state, "confirm");
   const general = formError(state, ["confirm"]);
@@ -63,7 +65,7 @@ export function DeleteAccountForm({ handle, clerk }: { handle: string; clerk: bo
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-4">
-        <SubmitButton variant="destructive" size="default" pendingLabel="Deleting" className="h-10 px-5">
+        <SubmitButton variant="destructive" size="default" pendingLabel="Deleting" data-haptic="heavy" className="h-10 px-5">
           Delete my account
         </SubmitButton>
         <FormMessage state={state} />

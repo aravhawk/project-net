@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { followAction } from "@/app/actions/members";
 import { Button } from "@/components/ui/button";
 import { useSyncedState } from "@/lib/use-synced-state";
+import { haptic } from "@/lib/haptics";
 
 /** Follow or unfollow. Optimistic; "Following" reads "Unfollow" on hover or focus. */
 export function FollowButton({ targetId, name, following }: { targetId: string; name: string; following: boolean }) {
@@ -22,6 +23,7 @@ export function FollowButton({ targetId, name, following }: { targetId: string; 
       onClick={() =>
         start(async () => {
           const next = !on;
+          haptic(next ? "success" : "selection");
           setOn(next);
           const res = await followAction(targetId, next);
           if (!res.ok) {

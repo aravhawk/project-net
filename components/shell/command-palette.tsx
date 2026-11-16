@@ -28,6 +28,7 @@ import {
 } from "@phosphor-icons/react";
 import { paletteSearchAction, type PaletteHit } from "@/app/actions/palette";
 import { cn } from "@/lib/utils";
+import { haptic } from "@/lib/haptics";
 
 type Command = { id: string; label: string; group: string; icon: Icon; keys?: string; meta?: string; run: () => void };
 
@@ -189,7 +190,10 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
         next.closest("article")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       }
     };
-    const onOpen = () => setOpen(true);
+    const onOpen = () => {
+      haptic("selection");
+      setOpen(true);
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("pn:palette", onOpen);
     return () => {
@@ -273,6 +277,7 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
                     tabIndex={-1}
                     onMouseMove={() => setActive(i)}
                     onClick={c.run}
+                    data-haptic="selection"
                     className={cn(
                       "flex h-10 w-full items-center gap-3 rounded-md px-2.5 text-left text-[15px] text-ink-2",
                       on && "bg-paper-2 text-ink",

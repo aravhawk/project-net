@@ -8,6 +8,7 @@ import { SubmitButton } from "@/components/forms/submit-button";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { ImageUpload } from "@/components/upload/image-upload";
+import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 
 const BIO_MAX = 280;
 const MAX_LINKS = 5;
@@ -29,6 +30,7 @@ export function ProfileForm({
   projects: { id: string; title: string }[];
 }) {
   const [state, action] = useActionState(updateProfileAction, null);
+  useFormHaptics(state);
   const id = useId();
   const [avatar, setAvatar] = useState(initial.avatar);
   const [bio, setBio] = useState(initial.bio);

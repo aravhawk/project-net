@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { ClerkProvider } from "@clerk/nextjs";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { HapticsProvider } from "@/components/haptics/haptics-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { PwaRuntime } from "@/components/pwa/pwa-runtime";
 import { clerkEnabled } from "@/lib/env";
@@ -24,6 +25,7 @@ export async function Providers({ children }: { children: React.ReactNode }) {
           mobileOffset={{ bottom: "calc(4.5rem + env(safe-area-inset-bottom))" }}
         />
         <PwaRuntime />
+        <HapticsProvider />
       </TooltipProvider>
     </ThemeProvider>
   );

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { haptic } from "@/lib/haptics";
 
 /** Copies text to the clipboard. Falls back to a hidden textarea where the async clipboard API is unavailable. */
 export function CopyButton({
@@ -41,6 +42,7 @@ export function CopyButton({
         el.remove();
       }
       setDone(true);
+      haptic("success");
       toast.success(copiedMessage);
       window.setTimeout(() => setDone(false), 2000);
     } catch {
