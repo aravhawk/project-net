@@ -4,7 +4,6 @@ import { buildCsp, generateNonce } from "@/lib/security/csp";
 import { getMediaBase, isMediaHost } from "@/lib/media-config";
 
 const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
-const clerkOn = Boolean(publishableKey && process.env.CLERK_SECRET_KEY);
 const dev = process.env.NODE_ENV === "development";
 
 /**
@@ -26,7 +25,7 @@ function withCsp(req: NextRequest): NextResponse {
   if (NON_DOCUMENT.some((p) => pathname.startsWith(p))) return NextResponse.next();
 
   const nonce = generateNonce();
-  const csp = buildCsp({ nonce, dev, clerkPublishableKey: clerkOn ? publishableKey : null, mediaOrigin: getMediaBase()?.origin });
+  const csp = buildCsp({ nonce, dev, clerkPublishableKey: publishableKey || null, mediaOrigin: getMediaBase()?.origin });
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
@@ -56,7 +55,9 @@ export default function proxy(req: NextRequest, ev: NextFetchEvent) {
     if (isMediaPath(pathname)) return notFound();
   }
   if (BYPASS.some((p) => req.nextUrl.pathname.startsWith(p))) return NextResponse.next();
-  if (clerkOn) return clerk(req, ev);
+  // When Clerk is configured, always run its middleware. Clerk reports a
+  // missing secret instead of silently skipping authentication.
+  if (publishableKey) return clerk(req, ev);
   return withCsp(req);
 }
 
