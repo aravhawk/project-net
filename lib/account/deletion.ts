@@ -19,6 +19,8 @@ import {
   notificationPrefs,
   notifications,
   projectWatches,
+  pushOutbox,
+  pushSubscriptions,
   rateLimits,
   signals,
   spaceMembers,
@@ -213,6 +215,8 @@ export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now 
     await tx.delete(collectionItems).where(inArray(collectionItems.collectionId, ownCollections));
     await tx.delete(collections).where(eq(collections.ownerId, userId));
     await tx.delete(notificationPrefs).where(eq(notificationPrefs.userId, userId));
+    await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
+    await tx.delete(pushOutbox).where(eq(pushOutbox.userId, userId));
     await tx.delete(verifications).where(eq(verifications.userId, userId));
     await tx.delete(domainClaims).where(eq(domainClaims.userId, userId));
     await tx.delete(nameReviews).where(eq(nameReviews.userId, userId));

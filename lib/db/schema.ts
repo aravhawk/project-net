@@ -428,6 +428,39 @@ export const notificationPrefs = pgTable("notification_prefs", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
+/**
+ * One row per browser that turned on push notifications (Settings > Preferences). The endpoint is the push service URL
+ * the browser handed out (unique: one browser profile belongs to whoever subscribed last); p256dh and auth are the
+ * browser's keys for encrypting payloads. The label is a coarse device name ("Chrome on Android") for the export.
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    label: text("label"),
+    createdAt: createdAt(),
+    lastSuccessAt: ts("last_success_at"),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
+);
+
+/**
+ * Notifications waiting to be pushed (lib/push/deliver.ts). notify() writes the row in the same transaction as the
+ * notification, so a rolled back action leaves nothing to send; the sender runs after the response, and the maintenance
+ * cron retries what it missed. `next_attempt_at` is both the claim lease and the retry time; null means never tried.
+ */
+export const pushOutbox = pgTable("push_outbox", {
+  notificationId: uuid("notification_id").primaryKey(),
+  userId: uuid("user_id").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: ts("next_attempt_at"),
+  createdAt: createdAt(),
+});
+
 export const rateLimits = pgTable(
   "rate_limits",
   {

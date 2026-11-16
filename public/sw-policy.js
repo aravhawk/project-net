@@ -109,6 +109,44 @@
     return keys.length > max ? keys.slice(0, keys.length - max) : [];
   }
 
+  /** Shown when a push message carries nothing we can read. Generic on purpose: it says nothing about anyone. */
+  var PUSH_FALLBACK = { title: "The Project Network", body: "You have a new notification.", url: "/notifications" };
+
+  /**
+   * A path on this site for a notification link, or null. Push payloads come from our own server, but the worker still
+   * refuses anything that would open another origin.
+   */
+  function sitePath(url, origin) {
+    if (typeof url !== "string" || url.charAt(0) !== "/" || url.charAt(1) === "/" || url.charAt(1) === "\\") return null;
+    try {
+      var parsed = new URL(url, origin);
+      return parsed.origin === origin ? parsed.pathname + parsed.search + parsed.hash : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** What showNotification gets for a push message's JSON (lib/push/deliver.ts, pushPayload). */
+  function pushNotification(data, origin) {
+    var d = data && typeof data === "object" ? data : {};
+    var title = typeof d.title === "string" && d.title ? d.title.slice(0, 100) : PUSH_FALLBACK.title;
+    var body = typeof d.body === "string" && d.body ? d.body.slice(0, 300) : PUSH_FALLBACK.body;
+    var options = {
+      body: body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-monochrome-512.png",
+      data: { url: sitePath(d.url, origin) || PUSH_FALLBACK.url },
+    };
+    // The notification id: a retried delivery replaces the copy already shown instead of adding a second one.
+    if (typeof d.tag === "string" && d.tag) options.tag = d.tag.slice(0, 64);
+    return { title: title, options: options };
+  }
+
+  /** The absolute URL a click on a notification opens. */
+  function notificationTarget(data, origin) {
+    return origin + (sitePath(data && data.url, origin) || PUSH_FALLBACK.url);
+  }
+
   return {
     CACHE_PREFIX: CACHE_PREFIX,
     STATIC_CACHE: STATIC_CACHE,
@@ -120,5 +158,7 @@
     shouldStore: shouldStore,
     cachesToDelete: cachesToDelete,
     keysToEvict: keysToEvict,
+    pushNotification: pushNotification,
+    notificationTarget: notificationTarget,
   };
 });

@@ -1,6 +1,7 @@
 import { DEV_SESSION_SECRET, isProductionRuntime, onNetlifyDeployment, onPreviewDeployment } from "@/lib/env";
 import { parseInviteLinkBase } from "@/lib/invites/link";
 import { parseMediaBase } from "@/lib/media-config";
+import { checkPushEnv } from "@/lib/push/config";
 
 /**
  * Production environment validation (SPEC §11). Runs when a production server instance starts (instrumentation.ts)
@@ -139,6 +140,11 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
   if (set(env, "ORCID_CLIENT_ID") !== set(env, "ORCID_CLIENT_SECRET")) warnings.push("ORCID verification is half configured (needs ORCID_CLIENT_ID and ORCID_CLIENT_SECRET).");
   info.push(`Verification providers: GitHub ${github ? "on" : "off"}, ORCID ${orcid ? "on" : "off"}, domain on.`);
   if (!github && !orcid) warnings.push("Only domain verification is available: GitHub and ORCID are not configured.");
+
+  const push = checkPushEnv(env);
+  if (push.state === "invalid") warnings.push(`Push notifications are off: ${push.problems.join(" ")}`);
+  else if (push.state === "on") info.push("Push notifications: members can turn them on in Settings > Preferences.");
+  else warnings.push("Push notifications are not configured (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT). See docs/deployment.md.");
 
   return { errors, warnings, info };
 }

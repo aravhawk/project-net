@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbOrTx } from "@/lib/db";
 import { entries, notifications, uploads, users, verifications, type Notification } from "@/lib/db/schema";
@@ -20,14 +20,15 @@ export type NotificationItem = {
   href: string | null;
 };
 
-/** Types the member muted in-app are neither listed nor counted. */
-const notMuted = sql`not exists (select 1 from notification_prefs p where p.user_id = ${notifications}.user_id and p.muted @> to_jsonb(${notifications}.type::text))`;
+/** Types the member muted in-app are neither listed nor counted (nor pushed, lib/push/deliver.ts). */
+export const notMuted = sql`not exists (select 1 from notification_prefs p where p.user_id = ${notifications}.user_id and p.muted @> to_jsonb(${notifications}.type::text))`;
 
 /**
  * Notifications from members who blocked, or were blocked by, the viewer are dropped, and so are those from
- * members the viewer muted (including ones created before the mute).
+ * members the viewer muted (including ones created before the mute). `viewerId` may be a column
+ * (`notifications.userId`) to apply the rule to many recipients at once.
  */
-const actorVisible = (viewerId: string) =>
+export const actorVisible = (viewerId: string | SQLWrapper) =>
   sql`(${notifications}.actor_id is null or (not exists (select 1 from blocks b where (b.user_id = ${viewerId} and b.blocked_id = ${notifications}.actor_id) or (b.user_id = ${notifications}.actor_id and b.blocked_id = ${viewerId})) and not exists (select 1 from mutes m where m.user_id = ${viewerId} and m.target_type = 'user' and m.target = ${notifications}.actor_id::text)))`;
 
 const mine = (userId: string): SQL =>

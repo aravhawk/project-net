@@ -19,6 +19,8 @@ export const LIMITS = {
   /** Mutes, blocks, tag follows and space joins: cheap, but each changes feed queries for the member. */
   social: { max: 300, windowSec: 86400 },
   profile: { max: 60, windowSec: 86400 },
+  /** Turning push notifications on for a browser. Each call writes a device row. */
+  push: { max: 30, windowSec: 86400 },
   /**
    * Bug reports reach the people who run the network (audit log and support inbox), so they are limited three ways:
    * a short burst window per member (so ten cannot arrive at once), a daily cap per member, and one daily cap for the

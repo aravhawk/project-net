@@ -25,6 +25,7 @@ import {
   verifications,
 } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
+import { listPushDevices } from "@/lib/push/subscriptions";
 
 /**
  * "Download your data" (SPEC §9, §11): everything the member made or holds, as one JSON document.
@@ -55,7 +56,7 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
   ]);
 
   const collectionIds = ownCollections.map((c) => c.id);
-  const [items, issued, verified, ownUploads, prefs, tags, blockRows, muteRows, flagRows, collabs] = await Promise.all([
+  const [items, issued, verified, ownUploads, prefs, tags, blockRows, muteRows, flagRows, collabs, pushDevices] = await Promise.all([
     collectionIds.length
       ? db.select().from(collectionItems).where(inArray(collectionItems.collectionId, collectionIds))
       : Promise.resolve([]),
@@ -68,6 +69,7 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
     db.select().from(mutes).where(eq(mutes.userId, userId)),
     db.select().from(flags).where(eq(flags.userId, userId)).orderBy(asc(flags.createdAt)),
     db.select().from(entryCollaborators).where(eq(entryCollaborators.userId, userId)),
+    listPushDevices(db, userId),
   ]);
 
   // Public identity of the other members mentioned above.
@@ -203,6 +205,8 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
       createdAt: iso(f.createdAt),
     })),
     notificationPreferences: prefs[0] ? { emailDigest: prefs[0].emailDigest, mutedTypes: prefs[0].muted } : null,
+    // Devices with push notifications on: a coarse name and dates. The push address and keys are left out.
+    pushDevices: pushDevices.map((d) => ({ device: d.label, turnedOnAt: iso(d.createdAt), lastDeliveredAt: iso(d.lastSuccessAt) })),
     uploads: ownUploads.map((u) => ({
       id: u.id,
       purpose: u.purpose,

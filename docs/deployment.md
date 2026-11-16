@@ -56,7 +56,7 @@ Required in production (the server refuses to start without them, with one messa
 | `RESEND_API_KEY`, `MAIL_FROM` | Email |
 | `OPENAI_API_KEY` | Image moderation (without it every image is held for human review) |
 
-Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_JWT_KEY`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `INVITE_LINK_BASE_URL` (`https://joinpn.com`, for short invitation links, once the redirect below keeps the path), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up. Optional: `GOOGLE_SITE_VERIFICATION` and `BING_SITE_VERIFICATION` (see Search consoles below).
+Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_JWT_KEY`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `INVITE_LINK_BASE_URL` (`https://joinpn.com`, for short invitation links, once the redirect below keeps the path), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up. Optional: `GOOGLE_SITE_VERIFICATION` and `BING_SITE_VERIFICATION` (see Search consoles below). Recommended: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` for push notifications (`pnpm exec web-push generate-vapid-keys`; subject `mailto:support@joinpn.com`). Generate them once and keep them: new keys stop delivery to every device until each member turns push on again. The private key is a secret: Production context only.
 
 ## Netlify
 
@@ -141,6 +141,7 @@ When connecting GitHub or ORCID fails, the member sees a short code ("Error V110
 - An upload near 4 MB works.
 - The Clerk webhook endpoint shows a successful test delivery (after the site is public).
 - GitHub and ORCID verification have been tried against the live OAuth apps.
+- With the VAPID keys set, turn push on in Settings > Preferences on a phone (on iPhone, from the Home Screen app) and get a notification from another account's comment.
 - `/robots.txt` names the sitemap, `/sitemap.xml` lists the four public pages, and `curl -I https://theprojectnet.com/home` shows `X-Robots-Tag: noindex, nofollow`.
 
 ## Operations

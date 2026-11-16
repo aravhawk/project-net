@@ -1,6 +1,7 @@
 "use client";
 
 import { useClerk } from "@clerk/nextjs";
+import { forgetPushOnSignOut } from "@/lib/push/client";
 import { SignOutIcon } from "@phosphor-icons/react";
 import { devSignOutAction } from "@/app/actions/session";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,7 @@ import { Button } from "@/components/ui/button";
 function ClerkSignOut(props: React.ComponentProps<typeof Button>) {
   const { signOut } = useClerk();
   return (
-    <Button type="button" data-haptic="tap" onClick={() => signOut({ redirectUrl: "/" })} {...props}>
+    <Button type="button" data-haptic="tap" onClick={() => void forgetPushOnSignOut().then(() => signOut({ redirectUrl: "/" }))} {...props}>
       <SignOutIcon aria-hidden /> Sign out
     </Button>
   );

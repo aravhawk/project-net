@@ -108,7 +108,7 @@ Markdown subset (CommonMark + tables, fenced code with syntax highlighting, foot
 Handle (unique, 3–24 chars, immutable-ish: change once/90d), display name, avatar, bio (≤ 280), "Currently working on" (linked project), links, location (optional), pronouns (optional), interests/tags. **Verifications** (optional badges): GitHub OAuth, ORCID, domain ownership via DNS/meta tag. Shows lineage ("Invited by"), join date, project list, research list.
 
 ### 4.6 Notifications
-In-app (polled inbox) and email digest. Events: mention, comment on your entry, reply to your comment, signal, new follower, collaborator invite, invitee joined, moderation action. Per-event preferences, daily/weekly digest option.
+In-app (polled inbox), email digest, and optional web push per device (Settings > Preferences; on iPhone and iPad only in the installed app). Events: mention, comment on your entry, reply to your comment, signal, new follower, collaborator invite, invitee joined, moderation action. Per-event preferences, daily/weekly digest option.
 
 ---
 

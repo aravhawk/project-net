@@ -50,6 +50,13 @@
       "when": 1794858486435,
       "tag": "0006_index_order_backlinks_trigram",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794864927605,
+      "tag": "0007_push_subscriptions",
+      "breakpoints": true
     }
   ]
 }
