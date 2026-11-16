@@ -50,7 +50,7 @@ export default async function JoinPage({ params }: { params: Promise<{ code: str
   return (
     <AuthFrame
       line={LINE}
-      detail="Everyone here uses their real name, and one verified account confirms it."
+      detail="Everyone here uses their real name. Connect GitHub, ORCID or a domain for a verified checkmark."
       width="default"
       headerAction={
         <Button asChild variant="ghost" size="sm">

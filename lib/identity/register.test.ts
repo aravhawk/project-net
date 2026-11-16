@@ -22,12 +22,12 @@ async function reserved(email = "grace@example.com", inviterOverrides: Partial<t
 const base = { legalName: "Grace Hopper", handle: "grace_h", acceptCoc: true };
 
 describe("registerMember", () => {
-  it("creates a pending member, redeems the invite, follows the inviter and records lineage", async () => {
+  it("creates an active member, redeems the invite, follows and notifies the inviter and records lineage", async () => {
     const { inviter, invite, email } = await reserved();
     const user = await registerMember(db, { ...base, identityId: "dev:grace@example.com", email, inviteId: invite.id, bio: " Compilers. " });
 
     expect(user).toMatchObject({
-      status: "pending_verification",
+      status: "active",
       legalName: "Grace Hopper",
       handle: "grace_h",
       invitedById: inviter.id,
@@ -36,7 +36,9 @@ describe("registerMember", () => {
       email,
     });
     expect(user.cocAcceptedAt).not.toBeNull();
-    expect(user.activatedAt).toBeNull();
+    // Verification is optional now: the member is active (and the inviter told) from registration.
+    expect(user.activatedAt).not.toBeNull();
+    expect(user.onboardedAt).toBeNull();
 
     const [row] = await db.select().from(invites).where(eq(invites.id, invite.id));
     expect(row).toMatchObject({ status: "redeemed", redeemedById: user.id });

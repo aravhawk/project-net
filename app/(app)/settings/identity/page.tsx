@@ -48,9 +48,12 @@ export default async function IdentitySettingsPage({ searchParams }: { searchPar
         <HandleForm handle={viewer.handle} lockedUntil={handleLock?.toISOString() ?? null} />
       </SettingsSection>
 
-      <SettingsSection title="Verified accounts">
+      <SettingsSection
+        title="Verified accounts"
+        description={verifications.length === 0 ? "Connect one account to get the verified checkmark next to your name." : "You have the verified checkmark."}
+      >
         {verifications.length === 0 ? (
-          <p className="text-[15px] text-ink-2">Nothing is connected yet.</p>
+          <p className="text-[15px] text-ink-2">Nothing is connected yet, so there is no checkmark.</p>
         ) : (
           <ul className="m-0 list-none divide-y divide-rule border-y border-rule p-0">
             {verifications.map((v) => (
@@ -60,7 +63,7 @@ export default async function IdentitySettingsPage({ searchParams }: { searchPar
         )}
         <div className="mt-10">
           <h3 className="mb-1 text-sm font-medium text-ink">Add another</h3>
-          <p className="mb-6 text-[14px] leading-relaxed text-ink-2">More verified accounts make your profile easier to trust. One is enough to stay active.</p>
+          <p className="mb-6 text-[14px] leading-relaxed text-ink-2">More verified accounts make your profile easier to trust. One earns the checkmark.</p>
           <VerificationPanel next="/settings/identity" claims={claims} feedback={feedback} heading="h4" devSkip={false} />
         </div>
       </SettingsSection>

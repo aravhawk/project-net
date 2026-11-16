@@ -40,7 +40,8 @@ describe("getProfile", () => {
     expect(self?.badges.map((b) => b.provider)).toEqual(["github", "orcid"]);
     expect(self?.badges[1].href).toBe("https://orcid.org/0000-0002-1825-0097");
     expect(self?.links).toEqual([{ label: "Site", url: "https://example.org" }]);
-    expect(self?.invitedBy?.handle).toBe("inviter");
+    // Who invited a member is never part of a public profile.
+    expect(self).not.toHaveProperty("invitedBy");
 
     const other = await getProfile(db, "owner", { id: fan.id, staff: false });
     expect(other?.counts).toBeNull();

@@ -27,7 +27,7 @@ export default async function InvitesPage() {
   ]);
 
   const waiting = mine.filter((i) => i.status === "open");
-  const past = mine.filter((i) => i.status !== "open");
+  const accepted = mine.filter((i) => i.status === "redeemed");
 
   return (
     <Page
@@ -118,14 +118,14 @@ export default async function InvitesPage() {
         </section>
       ) : null}
 
-      {past.length > 0 ? (
-        <section aria-labelledby="past-title" className="border-t border-rule px-4 py-8 sm:px-6">
-          <h2 id="past-title" className="mb-5 text-sm font-semibold text-ink">
-            Accepted, expired and revoked
-            <span className="ml-2 font-mono text-xs font-normal text-ink-3">{past.length}</span>
+      {accepted.length > 0 ? (
+        <section aria-labelledby="accepted-title" className="border-t border-rule px-4 py-8 sm:px-6">
+          <h2 id="accepted-title" className="mb-5 text-sm font-semibold text-ink">
+            Accepted
+            <span className="ml-2 font-mono text-xs font-normal text-ink-3">{accepted.length}</span>
           </h2>
           <ul className="m-0 grid list-none gap-6 p-0">
-            {past.map((invite) => (
+            {accepted.map((invite) => (
               <li key={invite.id}>
                 <InviteTicket invite={invite} inviterName={viewer.legalName} inviterNo={viewer.memberNo} />
               </li>

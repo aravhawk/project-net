@@ -14,7 +14,7 @@ beforeEach(async () => {
 });
 
 describe("listMyInvites", () => {
-  it("shows the member's own invitations with an effective status", async () => {
+  it("shows only live invitations (waiting and accepted); cancelled and expired ones are gone", async () => {
     const me = await makeUser(db);
     const other = await makeUser(db);
     const open = await issueInvite(db, me.id, { email: "ada@example.com", note: "Robotics lab" });
@@ -25,11 +25,11 @@ describe("listMyInvites", () => {
     await revokeInvite(db, { id: me.id, role: "member" }, revoked.id);
 
     const mine = await listMyInvites(db, me.id);
-    expect(mine).toHaveLength(3);
-    const byId = Object.fromEntries(mine.map((i) => [i.id, i]));
-    expect(byId[open.id]).toMatchObject({ status: "open", boundEmail: "ada@example.com", note: "Robotics lab", redeemedBy: null });
-    expect(byId[stale.id].status).toBe("expired");
-    expect(byId[revoked.id].status).toBe("revoked");
+    // The expired-but-not-yet-swept one is hidden at once, and the cancelled one no longer exists.
+    expect(mine.map((i) => i.id)).toEqual([open.id]);
+    expect(mine[0]).toMatchObject({ status: "open", boundEmail: "ada@example.com", note: "Robotics lab", redeemedBy: null });
+    expect(await db.select().from(invites).where(eq(invites.id, revoked.id))).toHaveLength(0);
+    expect(stale.id).toBeTruthy();
   });
 
   it("names the member who redeemed an invitation, and lists direct invitees", async () => {
@@ -37,7 +37,7 @@ describe("listMyInvites", () => {
     const invite = await issueInvite(db, me.id, {});
     const joined = await makeUser(db, { legalName: "Grace Hopper", handle: "grace_h", invitedById: me.id, inviteId: invite.id });
     await db.update(invites).set({ status: "redeemed", redeemedById: joined.id, redeemedAt: new Date() }).where(eq(invites.id, invite.id));
-    const pending = await makeUser(db, { status: "pending_verification", activatedAt: null, invitedById: me.id });
+    const pending = await makeUser(db, { onboardedAt: null, invitedById: me.id });
     await makeUser(db); // unrelated member
 
     const [row] = await listMyInvites(db, me.id);

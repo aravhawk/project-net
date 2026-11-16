@@ -61,7 +61,7 @@ describe("member actions", () => {
     expect(await actions()).toEqual(expect.arrayContaining(["user.suspend", "user.unsuspend"]));
   });
 
-  it("ban revokes open invites and penalizes the inviter on request", async () => {
+  it("ban deletes open invites and penalizes the inviter on request", async () => {
     await db.insert(invites).values([
       { code: "PN-AAAA-AAAA", issuerId: member.id, expiresAt: new Date(Date.now() + 864e5) },
       { code: "PN-BBBB-BBBB", issuerId: member.id, status: "redeemed", expiresAt: new Date(Date.now() + 864e5) },
@@ -70,7 +70,7 @@ describe("member actions", () => {
     expect(res).toEqual({ revokedInvites: 1, inviterPenalized: true });
     expect((await row(member.id)).status).toBe("banned");
     const all = await db.select().from(invites);
-    expect(all.find((i) => i.code === "PN-AAAA-AAAA")?.status).toBe("revoked");
+    expect(all.find((i) => i.code === "PN-AAAA-AAAA")).toBeUndefined();
     expect(all.find((i) => i.code === "PN-BBBB-BBBB")?.status).toBe("redeemed");
     expect((await row(inviter.id)).extraSlots).toBe(-1);
     const grants = await db.select().from(slotGrants).where(eq(slotGrants.userId, inviter.id));

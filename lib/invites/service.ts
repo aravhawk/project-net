@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, gt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, DbOrTx } from "@/lib/db";
-import { invites, users, type Invite } from "@/lib/db/schema";
+import { auditLog, invites, users, type Invite } from "@/lib/db/schema";
 import { INVITE_DAILY_LIMIT, INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN } from "@/lib/env";
 import { isInviteCapExceeded } from "@/lib/db/errors";
 import { UserError } from "@/lib/errors";
@@ -69,10 +69,18 @@ export async function issueInvite(db: Db, issuerId: string, input: IssueInput = 
 
       // Founders invite without limits: no daily limit and no slot cap.
       if (!hasUnlimitedInvites(issuer.role)) {
+        // Counted from the audit log, not the invites table: cancelled and expired invitations are deleted, but
+        // issuing and cancelling in a loop must not get around the daily limit (each issue is also an email).
         const [{ issued }] = await tx
           .select({ issued: sql<number>`count(*)`.mapWith(Number) })
-          .from(invites)
-          .where(and(eq(invites.issuerId, issuerId), gt(invites.createdAt, sql`now() - interval '24 hours'`)));
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.actorId, issuerId),
+              eq(auditLog.action, "invite.issue"),
+              gt(auditLog.createdAt, sql`now() - interval '24 hours'`),
+            ),
+          );
         if (issued >= INVITE_DAILY_LIMIT) {
           throw new UserError(
             `You can issue ${INVITE_DAILY_LIMIT} invitations in 24 hours. Try again later.`,
@@ -117,20 +125,16 @@ export async function revokeInvite(
     const staff = actor.role !== "member";
     if (!invite || (invite.issuerId !== actor.id && !staff)) throw new UserError("Invitation not found.", "not_found");
     if (invite.status === "redeemed") throw new UserError("This invitation has already been accepted.", "already_redeemed");
-    if (invite.status !== "open") return; // already revoked or expired: idempotent
-    await tx
-      .update(invites)
-      .set({ status: "revoked", reservedEmail: null, reservedAt: null })
-      .where(eq(invites.id, inviteId));
+    // A cancelled invitation is deleted outright (code, email and note included): nothing about it is kept.
+    await tx.delete(invites).where(eq(invites.id, inviteId));
     await audit(tx, actor.id, "invite.revoke", { type: "invite", id: inviteId });
   });
 }
 
-/** Cron: flip open invites past their expiry to `expired` (their slot was already free via expires_at). */
+/** Cron: delete open invites past their expiry (their slot was already free via expires_at). Nothing is kept. */
 export async function expireInvites(db: DbOrTx): Promise<number> {
   const rows = await db
-    .update(invites)
-    .set({ status: "expired", reservedEmail: null, reservedAt: null })
+    .delete(invites)
     .where(and(eq(invites.status, "open"), lte(invites.expiresAt, sql`now()`)))
     .returning({ id: invites.id });
   return rows.length;

@@ -29,13 +29,13 @@ export async function addDomainClaimAction(_prev: FormState, form: FormData): Pr
   return result;
 }
 
-export type DomainCheckState = FormState<{ activated: boolean; nameStatus: string }>;
+export type DomainCheckState = FormState<{ nameStatus: string }>;
 
 export async function checkDomainClaimAction(claimId: string): Promise<DomainCheckState> {
   const viewer = await requireMember();
   const result = await runForm(async () => {
     const recorded = await runDomainCheck(await getDb(), viewer.id, id.parse(claimId));
-    return { activated: recorded.activated, nameStatus: recorded.nameStatus };
+    return { nameStatus: recorded.nameStatus };
   });
   refresh();
   return result;

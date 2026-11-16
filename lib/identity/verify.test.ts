@@ -23,11 +23,10 @@ afterEach(() => {
   __setTxtForTests(null);
 });
 
+/** A registered, active member with nothing verified yet (verification is optional and only earns the checkmark). */
 async function pendingMember(overrides: Partial<typeof users.$inferInsert> = {}) {
   const inviter = await makeUser(db);
   const member = await makeUser(db, {
-    status: "pending_verification",
-    activatedAt: null,
     onboardedAt: null,
     legalName: "Ada Lovelace",
     invitedById: inviter.id,
@@ -37,7 +36,7 @@ async function pendingMember(overrides: Partial<typeof users.$inferInsert> = {})
 }
 
 describe("recordVerification", () => {
-  it("activates a pending member, approves a matching name and tells the inviter", async () => {
+  it("earns the checkmark, and approves a matching name", async () => {
     const { inviter, member } = await pendingMember();
     const result = await recordVerification(db, {
       userId: member.id,
@@ -46,15 +45,16 @@ describe("recordVerification", () => {
       handle: "ada",
       providerName: "Ada Lovelace",
     });
-    expect(result).toMatchObject({ activated: true, alreadyLinked: false, nameStatus: "auto_ok" });
+    expect(result).toMatchObject({ alreadyLinked: false, nameStatus: "auto_ok" });
 
     const [after] = await db.select().from(users).where(eq(users.id, member.id));
-    expect(after.status).toBe("active");
-    expect(after.activatedAt).not.toBeNull();
+    expect(after.status).toBe("active"); // unchanged: members are active from registration
     expect(after.nameStatus).toBe("auto_ok");
+    // Verifying does not notify the inviter (that happens at registration).
     const joined = await db.select().from(notifications).where(and(eq(notifications.userId, inviter.id), eq(notifications.type, "invitee_joined")));
-    expect(joined).toHaveLength(1);
-    expect(joined[0].actorId).toBe(member.id);
+    expect(joined).toHaveLength(0);
+    const [v] = await db.select().from(verifications).where(eq(verifications.userId, member.id));
+    expect(v.provider).toBe("github");
   });
 
   it("opens a review instead of rejecting when the provider name differs", async () => {
@@ -65,7 +65,7 @@ describe("recordVerification", () => {
       externalId: "1002",
       providerName: "Grace Hopper",
     });
-    expect(result).toMatchObject({ activated: true, nameStatus: "pending" });
+    expect(result).toMatchObject({ nameStatus: "pending" });
     const reviews = await db.select().from(nameReviews).where(eq(nameReviews.userId, member.id));
     expect(reviews).toHaveLength(1);
     expect(reviews[0]).toMatchObject({ reason: "provider_mismatch", status: "pending", providerNames: ["Grace Hopper"] });
@@ -87,13 +87,13 @@ describe("recordVerification", () => {
     expect(review.status).toBe("approved");
   });
 
-  it("does not activate or notify twice", async () => {
+  it("does not notify the inviter on any verification", async () => {
     const { inviter, member } = await pendingMember();
     await recordVerification(db, { userId: member.id, provider: "github", externalId: "1004", providerName: "Ada Lovelace" });
     const second = await recordVerification(db, { userId: member.id, provider: "orcid", externalId: "0000-0002-0000-0002", providerName: "Ada Lovelace" });
-    expect(second.activated).toBe(false);
+    expect(second.alreadyLinked).toBe(false);
     const joined = await db.select().from(notifications).where(and(eq(notifications.userId, inviter.id), eq(notifications.type, "invitee_joined")));
-    expect(joined).toHaveLength(1);
+    expect(joined).toHaveLength(0);
   });
 
   it("lets one external account verify only one member", async () => {
@@ -104,14 +104,15 @@ describe("recordVerification", () => {
       recordVerification(db, { userId: b.member.id, provider: "github", externalId: "2000", providerName: "Ada Lovelace" }),
     ).rejects.toMatchObject({ code: "already_used" });
     const [still] = await db.select().from(users).where(eq(users.id, b.member.id));
-    expect(still.status).toBe("pending_verification");
+    expect(await db.select().from(verifications).where(eq(verifications.userId, b.member.id))).toHaveLength(0);
+    expect(still.status).toBe("active");
   });
 
   it("is idempotent for the same member and account", async () => {
     const { member } = await pendingMember();
     await recordVerification(db, { userId: member.id, provider: "github", externalId: "3000", providerName: "Ada Lovelace" });
     const again = await recordVerification(db, { userId: member.id, provider: "github", externalId: "3000", providerName: "Ada Lovelace" });
-    expect(again).toMatchObject({ alreadyLinked: true, activated: false });
+    expect(again).toMatchObject({ alreadyLinked: true });
     const rows = await db.select().from(verifications).where(eq(verifications.userId, member.id));
     expect(rows).toHaveLength(1);
   });
@@ -159,14 +160,14 @@ describe("domain claims", () => {
     await expect(createDomainClaim(db, b.member.id, "ada.dev")).rejects.toMatchObject({ code: "already_used" });
   });
 
-  it("verifies through DNS, activates, queues a name review when the page cannot be read, and removes the claim", async () => {
+  it("verifies through DNS, queues a name review when the page cannot be read, and removes the claim", async () => {
     const { member } = await pendingMember();
     const { view, token } = await claimFor(member.id);
     __setTxtForTests(async () => [[`pn-verify=${token}`]]);
     // The home page fetch is refused (loopback), so no network is touched and no name is found.
     __setLookupForTests(async () => [{ address: "127.0.0.1", family: 4 }]);
     const result = await runDomainCheck(db, member.id, view.id);
-    expect(result).toMatchObject({ activated: true, nameStatus: "pending" });
+    expect(result).toMatchObject({ nameStatus: "pending" });
     const [v] = await db.select().from(verifications).where(eq(verifications.userId, member.id));
     expect(v).toMatchObject({ provider: "domain", externalId: "ada.dev" });
     const [review] = await db.select().from(nameReviews).where(eq(nameReviews.userId, member.id));
@@ -200,10 +201,10 @@ describe("domain claims", () => {
 });
 
 describe("recordDevVerification", () => {
-  it("is a fake domain verification that activates the account under development auth", async () => {
+  it("is a fake domain verification under development auth", async () => {
     const { member } = await pendingMember();
     const result = await recordDevVerification(db, member.id);
-    expect(result.activated).toBe(true);
+    expect(result.alreadyLinked).toBe(false);
     const [v] = await db.select().from(verifications).where(eq(verifications.userId, member.id));
     expect(v.provider).toBe("domain");
     expect(v.externalId.endsWith(".localhost")).toBe(true);

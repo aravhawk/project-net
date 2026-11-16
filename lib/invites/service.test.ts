@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { invites, users } from "@/lib/db/schema";
+import { auditLog, invites, users } from "@/lib/db/schema";
 import { getSlotSummary } from "./slots";
 import {
   INVITE_CODE_RE,
@@ -23,12 +23,16 @@ beforeEach(async () => {
   db = await createTestDb();
 });
 
-/** Backdate the rolling 24h window so slot-cap tests can issue more than three invites. */
+/** Backdate the rolling 24h window (it is counted from the audit log) so slot-cap tests can issue more than three invites. */
 async function ageInvites(issuerId: string) {
   await db
     .update(invites)
     .set({ createdAt: sql`now() - interval '2 days'` })
     .where(eq(invites.issuerId, issuerId));
+  await db
+    .update(auditLog)
+    .set({ createdAt: sql`now() - interval '2 days'` })
+    .where(and(eq(auditLog.actorId, issuerId), eq(auditLog.action, "invite.issue")));
 }
 
 describe("invite codes", () => {
@@ -77,13 +81,14 @@ describe("issueInvite", () => {
     await expect(issueInvite(db, issuer.id, { email: issuer.email })).rejects.toMatchObject({ code: "invalid_email" });
   });
 
-  it("allows at most 3 issued in a rolling 24 hours, counting revoked ones", async () => {
+  it("allows at most 3 issued in a rolling 24 hours, even when cancelled ones are deleted", async () => {
     const issuer = await makeUser(db);
     const first = await issueInvite(db, issuer.id);
     await issueInvite(db, issuer.id);
     await issueInvite(db, issuer.id);
     await expect(issueInvite(db, issuer.id)).rejects.toMatchObject({ code: "rate_limited" });
     await revokeInvite(db, issuer, first.id);
+    expect(await db.select().from(invites).where(eq(invites.id, first.id))).toHaveLength(0);
     await expect(issueInvite(db, issuer.id)).rejects.toMatchObject({ code: "rate_limited" });
   });
 
@@ -159,8 +164,9 @@ describe("revoke and expire return slots", () => {
     expect((await getSlotSummary(db, issuer.id)).available).toBe(9);
     await revokeInvite(db, issuer, invite.id);
     expect((await getSlotSummary(db, issuer.id)).available).toBe(10);
-    // idempotent
-    await revokeInvite(db, issuer, invite.id);
+    // the invitation is deleted outright, so a second cancel finds nothing
+    expect(await db.select().from(invites).where(eq(invites.id, invite.id))).toHaveLength(0);
+    await expect(revokeInvite(db, issuer, invite.id)).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("only the issuer (or staff) can revoke, and redeemed invites cannot be revoked", async () => {
@@ -178,14 +184,13 @@ describe("revoke and expire return slots", () => {
     await expect(revokeInvite(db, issuer, second.id)).rejects.toMatchObject({ code: "already_redeemed" });
   });
 
-  it("an expired invite no longer holds a slot, and expireInvites flips its status", async () => {
+  it("an expired invite no longer holds a slot, and expireInvites deletes it", async () => {
     const issuer = await makeUser(db);
     const invite = await issueInvite(db, issuer.id);
     await db.update(invites).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(invites.id, invite.id));
     expect((await getSlotSummary(db, issuer.id)).available).toBe(10);
     expect(await expireInvites(db)).toBe(1);
-    const [row] = await db.select().from(invites).where(eq(invites.id, invite.id));
-    expect(row.status).toBe("expired");
+    expect(await db.select().from(invites).where(eq(invites.id, invite.id))).toHaveLength(0);
     expect(await expireInvites(db)).toBe(0);
   });
 

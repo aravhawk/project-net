@@ -12,7 +12,6 @@ import { devAuthEnabled } from "@/lib/env";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { UserError } from "@/lib/errors";
 import { audit } from "@/lib/audit";
-import { notify } from "@/lib/notify";
 import { rateLimit } from "@/lib/rate-limit";
 import { checkDomainOwnership, claimInstructions, fetchHomepageText, newClaimToken } from "./domain";
 import { checkName, textContainsName } from "./names";
@@ -36,7 +35,6 @@ export type RecordVerificationInput = {
 };
 
 export type RecordVerificationResult = {
-  activated: boolean;
   alreadyLinked: boolean;
   nameStatus: "unchecked" | "auto_ok" | "pending" | "approved" | "rejected";
 };
@@ -54,7 +52,7 @@ function alreadyUsed(provider: Provider) {
  * Record a verified credential (SPEC §3.1). In one transaction:
  *  - one external identity can verify one member (unique per provider + external id)
  *  - name check: a match auto-approves; a mismatch or a provider with no name opens a review, never a rejection
- *  - the first verification activates the account and notifies the inviter
+ *  - the member's first verification earns the checkmark (members are active from registration; verifying is optional)
  */
 export async function recordVerification(db: Db, input: RecordVerificationInput): Promise<RecordVerificationResult> {
   const providerName = input.providerName?.trim() || null;
@@ -76,7 +74,7 @@ export async function recordVerification(db: Db, input: RecordVerificationInput)
           .update(verifications)
           .set({ handle: input.handle ?? existing.handle, profileUrl: input.profileUrl ?? existing.profileUrl, providerName: providerName ?? existing.providerName })
           .where(eq(verifications.id, existing.id));
-        return { activated: false, alreadyLinked: true, nameStatus: user.nameStatus };
+        return { alreadyLinked: true, nameStatus: user.nameStatus };
       }
 
       const [created] = await tx
@@ -134,23 +132,8 @@ export async function recordVerification(db: Db, input: RecordVerificationInput)
         }
       }
 
-      // ---- activation
-      let activated = false;
-      if (user.status === "pending_verification") {
-        await tx.update(users).set({ status: "active", activatedAt: new Date() }).where(eq(users.id, user.id));
-        activated = true;
-        if (user.invitedById) {
-          await notify(tx, {
-            userId: user.invitedById,
-            type: "invitee_joined",
-            actorId: user.id,
-            data: { handle: user.handle },
-          });
-        }
-        await audit(tx, user.id, "user.activate", { type: "user", id: user.id }, { provider: input.provider });
-      }
       await audit(tx, user.id, "verification.add", { type: "verification", id: created.id }, { provider: input.provider });
-      return { activated, alreadyLinked: false, nameStatus };
+      return { alreadyLinked: false, nameStatus };
     });
   } catch (err) {
     if (isUniqueViolation(err, "verifications_provider_external_uq")) throw alreadyUsed(input.provider);

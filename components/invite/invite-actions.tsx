@@ -34,22 +34,22 @@ export function RevokeInvite({ inviteId, code }: { inviteId: string; code: strin
         return;
       }
       setOpen(false);
-      toast.success("Invitation revoked");
+      toast.success("Invitation cancelled");
     });
   }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" aria-label={`Revoke ${code}`} className="h-10 sm:h-8">
-          <ProhibitIcon aria-hidden /> Revoke
+        <Button type="button" variant="ghost" size="sm" aria-label={`Cancel ${code}`} className="h-10 sm:h-8">
+          <ProhibitIcon aria-hidden /> Cancel
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Revoke this invitation?</DialogTitle>
+          <DialogTitle>Cancel this invitation?</DialogTitle>
           <DialogDescription>
-            The code <span className="font-mono text-ink">{code}</span> stops working right away and the slot comes back to you. Anyone who has the link will see that it is no longer valid.
+            The code <span className="font-mono text-ink">{code}</span> stops working right away, is deleted, and the slot comes back to you. Anyone who has the link will see that it is no longer valid.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -59,7 +59,7 @@ export function RevokeInvite({ inviteId, code }: { inviteId: string; code: strin
             </Button>
           </DialogClose>
           <Button type="button" variant="destructive" onClick={revoke} disabled={pending} aria-busy={pending}>
-            {pending ? "Revoking" : "Revoke invitation"}
+            {pending ? "Cancelling" : "Cancel invitation"}
           </Button>
         </DialogFooter>
       </DialogContent>

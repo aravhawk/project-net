@@ -1,9 +1,10 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt, or, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import { invites, users } from "@/lib/db/schema";
 
-export type InviteStatusView = "open" | "redeemed" | "expired" | "revoked";
+/** Only live invitations exist: cancelled and expired ones are deleted, so a member only ever sees these two. */
+export type InviteStatusView = "open" | "redeemed";
 
 export type MyInvite = {
   id: string;
@@ -17,7 +18,10 @@ export type MyInvite = {
   redeemedBy: { handle: string; legalName: string } | null;
 };
 
-/** The member's own invitations, newest first. An open invitation past its expiry reads as expired before the cron flips it. */
+/**
+ * The member's own invitations, newest first: waiting (open, not yet expired) and accepted. An open invitation past
+ * its expiry is hidden at once (the cron deletes it shortly after), so it never shows up as a leftover.
+ */
 export async function listMyInvites(db: DbOrTx, userId: string, now = new Date()): Promise<MyInvite[]> {
   const rows = await db
     .select({
@@ -34,12 +38,17 @@ export async function listMyInvites(db: DbOrTx, userId: string, now = new Date()
     })
     .from(invites)
     .leftJoin(users, eq(users.id, invites.redeemedById))
-    .where(eq(invites.issuerId, userId))
+    .where(
+      and(
+        eq(invites.issuerId, userId),
+        or(eq(invites.status, "redeemed"), and(eq(invites.status, "open"), gt(invites.expiresAt, sql`${now.toISOString()}::timestamptz`))),
+      ),
+    )
     .orderBy(desc(invites.createdAt));
   return rows.map((r) => ({
     id: r.id,
     code: r.code,
-    status: r.status === "open" && r.expiresAt.getTime() <= now.getTime() ? "expired" : r.status,
+    status: r.status === "redeemed" ? "redeemed" : "open",
     boundEmail: r.boundEmail,
     note: r.note,
     createdAt: r.createdAt,
@@ -55,7 +64,7 @@ export type Invitee = {
   legalName: string;
   memberNo: number;
   joinedAt: Date;
-  /** Registered but not yet verified. */
+  /** Registered but has not finished setting up (onboarding). */
   settingUp: boolean;
 };
 
@@ -69,7 +78,7 @@ export async function listInvitees(db: DbOrTx, userId: string): Promise<Invitee[
       memberNo: users.memberNo,
       createdAt: users.createdAt,
       activatedAt: users.activatedAt,
-      status: users.status,
+      onboardedAt: users.onboardedAt,
     })
     .from(users)
     .where(eq(users.invitedById, userId))
@@ -80,6 +89,6 @@ export async function listInvitees(db: DbOrTx, userId: string): Promise<Invitee[
     legalName: r.legalName,
     memberNo: r.memberNo,
     joinedAt: r.activatedAt ?? r.createdAt,
-    settingUp: r.status === "pending_verification",
+    settingUp: r.onboardedAt === null,
   }));
 }

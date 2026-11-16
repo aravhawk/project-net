@@ -13,6 +13,7 @@ import { Page, PageHeader, EmptyState } from "@/components/shell/page";
 import { Avatar } from "@/components/member/avatar";
 import { Button } from "@/components/ui/button";
 import { MarkSeen } from "@/components/notifications/mark-seen";
+import { NotificationLink } from "@/components/notifications/notification-link";
 
 export const metadata: Metadata = { title: "Notifications" };
 
@@ -28,24 +29,27 @@ function dayLabel(d: Date, now: Date) {
  * Several signals on the same entry on the same day read as one row ("Karim Haddad and 2 others signaled ...").
  * The newest signal leads; the row is unread while any of them is.
  */
-function collapseSignals(items: NotificationItem[]): NotificationItem[] {
-  const out: NotificationItem[] = [];
+type RowItem = NotificationItem & { ids: string[] };
+
+function collapseSignals(items: NotificationItem[]): RowItem[] {
+  const out: RowItem[] = [];
   const lead = new Map<string, { index: number; others: number }>();
   for (const item of items) {
     if (item.type !== "signal" || !item.href) {
-      out.push(item);
+      out.push({ ...item, ids: [item.id] });
       continue;
     }
     const seen = lead.get(item.href);
     if (!seen) {
       lead.set(item.href, { index: out.length, others: 0 });
-      out.push(item);
+      out.push({ ...item, ids: [item.id] });
       continue;
     }
     seen.others += 1;
     const first = out[seen.index];
     out[seen.index] = {
       ...first,
+      ids: [...first.ids, item.id],
       read: first.read && item.read,
       parts: { ...first.parts, actor: `${first.actor?.legalName ?? "Someone"} and ${seen.others} ${seen.others === 1 ? "other" : "others"}` },
     };
@@ -60,15 +64,15 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const [{ items, nextCursor }, unread] = await Promise.all([listNotifications(db, viewer.id, { cursor }), unreadCount(db, viewer.id)]);
 
   const now = new Date();
-  const groups: { label: string; items: NotificationItem[] }[] = [];
+  const dayGroups: { label: string; items: NotificationItem[] }[] = [];
   for (const item of items) {
     const label = dayLabel(item.createdAt, now);
-    const last = groups[groups.length - 1];
+    const last = dayGroups[dayGroups.length - 1];
     if (last && last.label === label) last.items.push(item);
-    else groups.push({ label, items: [item] });
+    else dayGroups.push({ label, items: [item] });
   }
   const unreadIds = items.filter((i) => !i.read).map((i) => i.id);
-  for (const g of groups) g.items = collapseSignals(g.items);
+  const groups: { label: string; items: RowItem[] }[] = dayGroups.map((g) => ({ label: g.label, items: collapseSignals(g.items) }));
 
   return (
     <Page>
@@ -127,7 +131,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   );
 }
 
-function Row({ n, now }: { n: NotificationItem; now: Date }) {
+function Row({ n, now }: { n: RowItem; now: Date }) {
   const body = (
     <>
       {n.actor ? (
@@ -162,10 +166,9 @@ function Row({ n, now }: { n: NotificationItem; now: Date }) {
     </>
   ) : null;
   return n.href ? (
-    <Link href={n.href} className={cn(cls, "hover:bg-paper-2")}>
-      {marker}
+    <NotificationLink href={n.href} ids={n.ids} unread={!n.read}>
       {body}
-    </Link>
+    </NotificationLink>
   ) : (
     <div className={cls}>
       {marker}

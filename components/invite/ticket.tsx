@@ -22,7 +22,7 @@ export { TicketCodeEntry };
  *   inviterName="Name As Registered"
  *   inviterNo={42}
  *   expiresAt={new Date("2026-11-20")}
- *   status="open"          // optional: "open" | "redeemed" | "expired" | "revoked"
+ *   status="open"          // optional: "open" | "redeemed"
  *   actions={<CopyButton />} // optional slot under the code, e.g. copy / revoke
  * />
  * ```
@@ -33,7 +33,7 @@ export { TicketCodeEntry };
  * `--ticket-ground` on the ticket (or an ancestor) to that surface color.
  */
 
-export type TicketStatus = "open" | "redeemed" | "expired" | "revoked";
+export type TicketStatus = "open" | "redeemed";
 
 type TicketBase = { className?: string };
 
@@ -59,8 +59,6 @@ export type TicketProps = EntryTicketProps | DisplayTicketProps;
 
 const STATUS_LABEL: Record<Exclude<TicketStatus, "open">, string> = {
   redeemed: "Redeemed",
-  expired: "Expired",
-  revoked: "Revoked",
 };
 
 function Notch({ position }: { position: "a" | "b" }) {

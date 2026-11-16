@@ -114,20 +114,7 @@ export default async function ProfilePage({
 
 function ProfileHeader({ profile }: { profile: Profile }) {
   const { ref } = profile;
-  const founding = profile.role === "founder" && !profile.invitedBy;
   const details: { label: string; value: React.ReactNode }[] = [];
-  if (profile.invitedBy) {
-    details.push({
-      label: "Invited by",
-      value: (
-        <Link href={`/u/${profile.invitedBy.handle}`} className="inline-block text-ink hover:underline max-sm:-my-2.5 max-sm:py-2.5">
-          {profile.invitedBy.legalName} <span className="text-ink-3">@{profile.invitedBy.handle}</span>
-        </Link>
-      ),
-    });
-  } else if (founding) {
-    details.push({ label: "Role", value: "Founding member" });
-  }
   details.push({ label: "Joined", value: longDate(profile.joinedAt) });
   if (profile.location) details.push({ label: "Location", value: profile.location });
   if (profile.pronouns) details.push({ label: "Pronouns", value: profile.pronouns });

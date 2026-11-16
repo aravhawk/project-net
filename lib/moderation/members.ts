@@ -77,7 +77,7 @@ export type ReinstateOptions = {
 /**
  * Lift a suspension or a ban inside an open transaction. Back to active when the member had been activated before,
  * otherwise back to pending verification. Suspensions can be lifted by any staff member, bans only by a founder.
- * Closes any appeal still waiting, notifies the member and audits. Open invites revoked by a ban stay revoked and
+ * Closes any appeal still waiting, notifies the member and audits. Open invites deleted by a ban stay deleted and
  * a slot taken from the inviter is not given back automatically (a founder can do that from Invite slots).
  */
 export async function reinstateInTx(tx: Tx, actor: User, target: User, opts: ReinstateOptions) {
@@ -167,9 +167,9 @@ export async function banMember(db: Db, actorId: string, targetId: string, opts:
     if (target.status === "banned") throw new UserError("This member is already banned.", "invalid");
 
     await tx.update(users).set({ status: "banned" }).where(eq(users.id, target.id));
+    // A banned member's unaccepted invitations are deleted (nothing is kept) so nobody can join under them.
     const revoked = await tx
-      .update(invites)
-      .set({ status: "revoked", reservedEmail: null, reservedAt: null })
+      .delete(invites)
       .where(and(eq(invites.issuerId, target.id), eq(invites.status, "open")))
       .returning({ id: invites.id });
 

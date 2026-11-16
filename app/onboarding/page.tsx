@@ -5,6 +5,7 @@ import { asc, isNull } from "drizzle-orm";
 import { AuthFrame, AuthHeading } from "@/components/auth/frame";
 import { ProfileStep } from "@/components/auth/profile-step";
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { Button } from "@/components/ui/button";
 import { SpacesStep } from "@/components/auth/spaces-step";
 import { StepProgress } from "@/components/auth/step-progress";
 import { VerificationPanel } from "@/components/verify/verification-panel";
@@ -16,7 +17,7 @@ import { clerkEnabled } from "@/lib/env";
 import { pick, type SearchParams } from "@/lib/feed/params";
 import { memberNo } from "@/lib/format";
 import { verifyFeedback } from "@/lib/identity/oauth";
-import { listDomainClaims } from "@/lib/identity/verify";
+import { listDomainClaims, listVerifications } from "@/lib/identity/verify";
 import { findReservedInvite } from "@/lib/invites/service";
 import { loadMemberRef } from "@/lib/members/refs";
 
@@ -25,8 +26,9 @@ export const metadata: Metadata = { title: "Set up your account", robots: { inde
 const STEPS = ["You", "Verify", "Spaces", "Basics"];
 
 /**
- * One route, three steps, decided by the database: no member row yet (details), pending verification (verify),
- * active but not onboarded (spaces). The users row is the gate; this page never grants access by itself.
+ * One route, three steps, decided by the database: no member row yet (details), registered but with nothing verified
+ * yet (an optional verify step, skipped with ?step=spaces), then spaces. Members are active from registration;
+ * verifying only earns the checkmark. The users row is the gate; this page never grants access by itself.
  */
 export default async function OnboardingPage({ searchParams }: { searchParams: SearchParams }) {
   const identity = await getIdentity();
@@ -36,7 +38,9 @@ export default async function OnboardingPage({ searchParams }: { searchParams: S
   if (viewer) {
     if (viewer.status === "suspended" || viewer.status === "banned") redirect("/suspended");
     if (viewer.status === "active" && viewer.onboardedAt) redirect("/home");
-    return viewer.status === "pending_verification" ? <VerifyStep viewer={viewer} searchParams={searchParams} /> : <SpacesStepPage viewer={viewer} />;
+    const sp = await searchParams;
+    const verified = (await listVerifications(await getDb(), viewer.id)).length > 0;
+    return !verified && pick(sp.step) !== "spaces" ? <VerifyStep viewer={viewer} searchParams={searchParams} /> : <SpacesStepPage viewer={viewer} />;
   }
   return <DetailsStep identity={identity} />;
 }
@@ -99,10 +103,18 @@ async function VerifyStep({ viewer, searchParams }: { viewer: User; searchParams
       headerAction={<SignOutButton clerk={clerkEnabled} variant="ghost" size="sm" />}
     >
       <StepProgress steps={STEPS} current={1} className="mb-10" />
-      <AuthHeading title="Verify your identity" eyebrow={`Registered as ${viewer.legalName}`}>
-        <p>Connect one account that carries your name. If the names differ, a person takes a look. Nothing is rejected automatically.</p>
+      <AuthHeading title="Get your verified checkmark" eyebrow={`Registered as ${viewer.legalName}`}>
+        <p>
+          Optional. Connect GitHub, ORCID or a domain you own and a checkmark appears next to your name. If the names
+          differ, a person takes a look; nothing is rejected automatically. You can do this any time in Settings.
+        </p>
       </AuthHeading>
       <VerificationPanel next="/onboarding" claims={claims} feedback={feedback} />
+      <div className="mt-8 border-t border-rule pt-6">
+        <Button asChild variant="ghost" size="lg" className="h-11">
+          <Link href="/onboarding?step=spaces">Skip for now</Link>
+        </Button>
+      </div>
     </AuthFrame>
   );
 }

@@ -25,7 +25,6 @@ export type Profile = {
   pronouns: string | null;
   links: MemberLink[];
   joinedAt: Date;
-  invitedBy: MemberRef | null;
   working: { id: string; title: string } | null;
   badges: ProfileBadge[];
   isSelf: boolean;
@@ -79,7 +78,7 @@ export async function getProfile(
   if (!isSelf && (u.status !== "active" || u.deletionRequestedAt) && !viewer.staff) return null;
   if (!isSelf && (await isBlockedBy(db, viewer.id, u.id))) return null;
 
-  const [ref, vs, inviter, working, viewerFollows, viewerBlocked, viewerMuted, counts, bioHtml] = await Promise.all([
+  const [ref, vs, working, viewerFollows, viewerBlocked, viewerMuted, counts, bioHtml] = await Promise.all([
     loadMemberRef(db, u.id),
     db
       .select({
@@ -91,7 +90,6 @@ export async function getProfile(
       .from(verifications)
       .where(eq(verifications.userId, u.id))
       .orderBy(asc(verifications.verifiedAt)),
-    u.invitedById ? loadMemberRef(db, u.invitedById) : Promise.resolve(null),
     u.currentProjectId
       ? db
           .select({ id: entries.id, title: entries.title })
@@ -126,7 +124,6 @@ export async function getProfile(
     pronouns: u.pronouns,
     links: (u.links ?? []).filter((l) => safeUrl(l.url)),
     joinedAt: u.activatedAt ?? u.createdAt,
-    invitedBy: inviter,
     working: w?.title ? { id: w.id, title: w.title } : null,
     badges,
     isSelf,

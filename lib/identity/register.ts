@@ -5,6 +5,7 @@ import { follows, invites, nameReviews, users, type User } from "@/lib/db/schema
 import { isUniqueViolation } from "@/lib/db/errors";
 import { UserError } from "@/lib/errors";
 import { audit } from "@/lib/audit";
+import { notify } from "@/lib/notify";
 import { INVALID_INVITE_MESSAGE, redeemInvite } from "@/lib/invites/service";
 import { checkHandleAvailable, HANDLE_MESSAGES } from "./handles";
 import { normalizeHandle, screenName } from "./screening";
@@ -21,9 +22,9 @@ export type RegisterInput = {
 };
 
 /**
- * Onboarding step 1 (SPEC §9): in one transaction lock the invite, create the member as pending_verification,
- * mark the invite redeemed, follow the inviter, queue anything ambiguous for human review, and audit.
- * The users row is the gate to the app; nothing else grants access.
+ * Onboarding step 1 (SPEC §9): in one transaction lock the invite, create the member (active at once: verification is
+ * optional and only earns the checkmark), mark the invite redeemed, follow the inviter, tell the inviter, queue
+ * anything ambiguous for human review, and audit. The users row is the gate to the app; nothing else grants access.
  */
 export async function registerMember(db: Db, input: RegisterInput): Promise<User> {
   if (!input.acceptCoc) throw new UserError("Please read and accept the code of conduct to continue.", "coc_required");
@@ -56,7 +57,8 @@ export async function registerMember(db: Db, input: RegisterInput): Promise<User
           handle,
           legalName,
           bio,
-          status: "pending_verification",
+          status: "active",
+          activatedAt: new Date(),
           nameStatus: nameFlag ? "pending" : "unchecked",
           invitedById: invite.issuerId,
           inviteId: invite.id,
@@ -73,6 +75,7 @@ export async function registerMember(db: Db, input: RegisterInput): Promise<User
       if (availability.review) {
         await tx.insert(nameReviews).values({ userId: user.id, submittedName: `@${handle}`, reason: "screening" });
       }
+      await notify(tx, { userId: invite.issuerId, type: "invitee_joined", actorId: user.id, data: { handle: user.handle } });
       await audit(tx, user.id, "user.register", { type: "user", id: user.id }, { inviteId: invite.id, invitedBy: invite.issuerId });
       return user;
     });

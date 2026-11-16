@@ -64,11 +64,8 @@ export async function requestAccountDeletion(
       return { requestedAt: user.deletionRequestedAt, deletesOn: deletionDate(user.deletionRequestedAt), alreadyRequested: true };
     }
     await tx.update(users).set({ deletionRequestedAt: now }).where(eq(users.id, userId));
-    // Nobody should join under a member who is leaving: open invitations are cancelled now (their slots free up).
-    await tx
-      .update(invites)
-      .set({ status: "revoked", reservedEmail: null, reservedAt: null })
-      .where(and(eq(invites.issuerId, userId), eq(invites.status, "open")));
+    // Nobody should join under a member who is leaving: open invitations are deleted now (their slots free up).
+    await tx.delete(invites).where(and(eq(invites.issuerId, userId), eq(invites.status, "open")));
     await audit(tx, userId, "account.deletion_requested", { type: "user", id: userId }, { source: opts.source });
     return { requestedAt: now, deletesOn: deletionDate(now), alreadyRequested: false };
   });
@@ -236,13 +233,9 @@ export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now 
         .where(inArray(entries.id, ids));
     }
 
-    // ---- invitations: open ones are revoked, private notes and mailboxes are cleared, lineage ids stay
-    await tx
-      .update(invites)
-      .set({ status: "revoked", reservedEmail: null, reservedAt: null })
-      .where(and(eq(invites.issuerId, userId), eq(invites.status, "open")));
+    // ---- invitations: open ones are deleted, private notes and mailboxes are cleared, lineage ids stay
+    await tx.delete(invites).where(and(eq(invites.issuerId, userId), eq(invites.status, "open")));
     await tx.update(invites).set({ note: null }).where(and(eq(invites.issuerId, userId), isNotNull(invites.note)));
-    await tx.update(invites).set({ boundEmail: null }).where(and(eq(invites.issuerId, userId), eq(invites.status, "revoked")));
     await tx.update(invites).set({ boundEmail: null, reservedEmail: null }).where(eq(invites.redeemedById, userId));
 
     // ---- uploads (objects were removed above)

@@ -140,8 +140,8 @@ describe("account deletion", () => {
     expect(again.alreadyRequested).toBe(true);
     expect(again.requestedAt.getTime()).toBe(first.requestedAt.getTime());
 
-    const [open] = await db.select().from(invites).where(eq(invites.id, w.open.id));
-    expect(open.status).toBe("revoked");
+    // The open invitation is deleted outright, not kept as a revoked one.
+    expect(await db.select().from(invites).where(eq(invites.id, w.open.id))).toHaveLength(0);
     const [redeemed] = await db.select().from(invites).where(eq(invites.id, w.redeemed.id));
     expect(redeemed.status).toBe("redeemed");
 
@@ -211,8 +211,7 @@ describe("account deletion", () => {
     expect(b.invitedById).toBe(w.a.id);
     const [redeemed] = await db.select().from(invites).where(eq(invites.id, w.redeemed.id));
     expect(redeemed).toMatchObject({ status: "redeemed", redeemedById: w.b.id, note: null });
-    const [open] = await db.select().from(invites).where(eq(invites.id, w.open.id));
-    expect(open).toMatchObject({ status: "revoked", note: null, boundEmail: null, reservedEmail: null });
+    expect(await db.select().from(invites).where(eq(invites.id, w.open.id))).toHaveLength(0);
 
     // entries, and the collaborator update under the member's project, are gone; other members' entries stay
     const remaining = (await db.select({ id: entries.id }).from(entries)).map((r) => r.id);
