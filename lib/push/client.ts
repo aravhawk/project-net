@@ -53,10 +53,33 @@ function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+/**
+ * Whether the running service worker shows push notifications. An installed app can still run a worker from before push
+ * was added while the update waits for the member's Refresh (lib/pwa/register.ts); that worker never answers.
+ */
+async function workerHandlesPush(reg: ServiceWorkerRegistration, waitMs = 1500): Promise<boolean> {
+  const worker = reg.active;
+  if (!worker) return false;
+  return new Promise<boolean>((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(false), waitMs);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer);
+      resolve(Boolean(event.data?.push));
+    };
+    worker.postMessage({ type: "CAPABILITIES" }, [channel.port2]);
+  });
+}
+
 /** Must run from a tap or click: browsers only show the permission prompt for a user gesture. */
 export async function enablePush(publicKey: string): Promise<{ ok: true } | { ok: false; state?: PushState; error: string }> {
   const reg = await registration();
   if (!reg) return { ok: false, state: "unavailable", error: "Push notifications are not available in this browser." };
+  if (!(await workerHandlesPush(reg))) {
+    // Fetch the new version now, so the Refresh prompt appears.
+    await reg.update().catch(() => undefined);
+    return { ok: false, state: "off", error: "A newer version of the app is needed. Refresh when asked, then turn push notifications on." };
+  }
   const permission = await Notification.requestPermission();
   if (permission === "denied") return { ok: false, state: "blocked", error: "Notifications are blocked for this site in your browser settings." };
   if (permission !== "granted") return { ok: false, state: "off", error: "Push notifications stay off until you allow them." };

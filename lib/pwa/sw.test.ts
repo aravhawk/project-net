@@ -180,6 +180,12 @@ describe("public/sw.js", () => {
     expect(update.flags.skipWaiting).toBe(0);
     update.handlers.message({ data: { type: "SKIP_WAITING" } });
     expect(update.flags.skipWaiting).toBe(1);
+
+    // Settings asks whether this worker shows push notifications.
+    const replies: unknown[] = [];
+    update.handlers.message({ data: { type: "CAPABILITIES" }, ports: [{ postMessage: (m: unknown) => replies.push(m) }] });
+    update.handlers.message({ data: { type: "CAPABILITIES" } }); // no port: nothing to answer
+    expect(replies).toEqual([{ push: true }]);
   });
 
   it("on activate removes old pn- caches, keeps the current ones and anyone else's, claims clients, turns navigation preload off", async () => {

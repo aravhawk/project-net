@@ -64,6 +64,9 @@ self.addEventListener("activate", function (event) {
 
 self.addEventListener("message", function (event) {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+  // Settings asks before turning push on: a worker from before push was added never answers, so the page knows to
+  // update first (lib/push/client.ts).
+  else if (event.data && event.data.type === "CAPABILITIES" && event.ports && event.ports[0]) event.ports[0].postMessage({ push: true });
 });
 
 self.addEventListener("fetch", function (event) {
