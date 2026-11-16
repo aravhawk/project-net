@@ -115,7 +115,7 @@ export default async function AdminMembersPage({ searchParams }: { searchParams:
 function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: string }) {
   const cell = "block px-4 py-0.5 before:mr-2 before:text-xs before:text-ink-3 before:content-[attr(data-label)] md:table-cell md:px-3 md:py-3 md:align-middle md:before:content-none";
   return (
-    <div className="border-y border-rule">
+    <div className="overflow-x-auto border-y border-rule">
       <table role="table" className="block w-full text-left text-[14px] md:table">
         <caption className="sr-only">Members</caption>
         <thead role="rowgroup" className="hidden md:table-header-group">
