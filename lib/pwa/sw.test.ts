@@ -255,7 +255,7 @@ describe("public/sw.js", () => {
   });
 
   it("never stores a response that says it is private, even from an allowed URL (it is still delivered)", async () => {
-    for (const headers of [{ "Cache-Control": "private" }, { "Cache-Control": "no-store" }, { Vary: "*" }]) {
+    for (const headers of <Record<string, string>[]>[{ "Cache-Control": "private" }, { "Cache-Control": "no-store" }, { Vary: "*" }]) {
       const sw = boot({ respond: () => basic("body", { status: 200, headers }) });
       const res = await sw.fetchEvent("/_next/static/chunks/p.js");
       expect(await res.response!.text()).toBe("body");

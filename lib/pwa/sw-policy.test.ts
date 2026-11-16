@@ -73,7 +73,7 @@ describe("classifyRequest: what the worker may touch", () => {
   });
 
   it("never touches Next.js client requests: RSC payloads, prefetches, server action headers", () => {
-    for (const headers of [{ RSC: "1" }, { "Next-Router-Prefetch": "1" }, { "Next-Router-State-Tree": "x" }, { "Next-Url": "/home" }, { Accept: "text/x-component" }]) {
+    for (const headers of <Record<string, string>[]>[{ RSC: "1" }, { "Next-Router-Prefetch": "1" }, { "Next-Router-State-Tree": "x" }, { "Next-Url": "/home" }, { Accept: "text/x-component" }]) {
       expect(kind("/_next/static/chunks/a.js", { headers }), JSON.stringify(headers)).toBe("bypass");
       expect(kind("/home", { headers }), JSON.stringify(headers)).toBe("bypass");
     }
