@@ -71,7 +71,7 @@ docs/         Spec, architecture, design language, deployment, screenshots
 
 ## Documentation
 
-| | |
+| Document | What it covers |
 | --- | --- |
 | [Product and engineering spec](docs/SPEC.md) | What the network is and why, as built |
 | [Architecture](docs/architecture.md) | Stack facts, shared modules, security model, background jobs |
