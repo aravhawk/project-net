@@ -7,3 +7,50 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+# The Project Network
+
+An invite-only network where members share projects and research under their real names. Next.js 16 App Router, Drizzle on Postgres, Clerk, Netlify. This file holds what is not obvious from the code: commands, decisions, and where to look. Keep it short, and change it when a decision changes.
+
+## Commands
+
+```bash
+pnpm dev                      # local app: embedded database, development sign-in, console email
+pnpm seed:dev                 # demo members, entries and invitation codes
+pnpm lint && pnpm typecheck && pnpm test
+pnpm vitest run <path> --pool=forks --maxWorkers=1    # one file; the safe form on a small machine
+pnpm db:generate | pnpm db:migrate                    # schema changes; see CONTRIBUTING.md
+```
+
+## Where to look
+
+- `docs/architecture.md`: modules, auth helpers, uploads, jobs, security model. Read before adding a feature.
+- `docs/design.md`: tokens, type, copy rules. Read before touching UI.
+- `docs/SPEC.md`: what the product is and why. `docs/deployment.md`: services, DNS, launch checklist.
+- `CONTRIBUTING.md`: workflow and conventions. `.env.example`: every variable.
+
+## Product decisions (ask before reversing)
+
+- **Invitations.** Each member has 10 for life; founders are unlimited and exempt from the daily limit. Cancelled and expired invitations are deleted, never kept.
+- **Verification is optional.** Members are active when they register. GitHub, ORCID or a domain earns a checkmark; do not gate features on it without asking.
+- **Privacy of lineage.** Never show publicly who invited whom, and avoid public rank or privilege labels (no "founder" badges or role rows).
+- **Real names** are always shown. There are no passwords; passkeys are off (they need Clerk Pro).
+- **One reaction**, the Signal. No ads, no algorithmic ranking.
+- **Copy and look.** Calm sentence case, no em or en dashes in visible text, one accent color, 4px radius. Details in `docs/design.md`.
+
+## Platform decisions
+
+- **Hosting is Netlify**, with Neon as the database. Not Vercel; no Netlify Database. Production secrets are production-only; deploy previews are build checks and do not run the app.
+- **Two domains.** `theprojectnet.com` is the app. `joinpn.com` lives on Cloudflare: media (`media.joinpn.com`), a redirect to the app, and email. Keep media off the app domain so session cookies never reach it.
+- **Uploads cap at 4 MB** (Netlify accepts about 4.5 MB of request body). Every image is served by our own routes; storage has no public URLs.
+- **Production deploys cost Netlify credits.** Batch changes; docs-only pushes are skipped.
+- **The service worker must never cache signed-in pages, API calls, media or anything with cookies.**
+- **Haptics** are added with `data-haptic="kind"` or `haptic(kind)`, never alongside a `toast.error` (it already fires `error`).
+
+## Working agreements
+
+- Branch, open a pull request, merge with a merge commit. Run lint, typecheck and tests first.
+- Look at neighboring code and reuse the existing helpers before writing new ones. The conventions here are defaults, not dogma: if one does not fit your case, do the sensible thing and say why in the pull request.
+- Prefer small, focused changes. Do not restyle or restructure code outside your task.
+- Never commit secrets or personal data. New environment variables go in `.env.example` and `docs/deployment.md`.
+- When you learn something a future agent would trip over, add one line here instead of a new document.

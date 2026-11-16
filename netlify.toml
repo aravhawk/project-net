@@ -10,6 +10,11 @@
   # CACHED_COMMIT_REF) always builds.
   ignore = "[ -n \"$CACHED_COMMIT_REF\" ] && [ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet \"$CACHED_COMMIT_REF\" \"$COMMIT_REF\" -- . ':(exclude)*.md' ':(exclude)docs/' ':(exclude).github/' ':(exclude)*.png'"
 
+# Production builds apply pending database migrations first (DATABASE_URL is a production-only secret, so previews
+# never touch the database). If a migration fails the build fails and the live site stays on the previous deploy.
+[context.production]
+  command = "pnpm db:migrate && pnpm build"
+
 [build.environment]
   NODE_VERSION = "24"
   PNPM_VERSION = "11.3.0"

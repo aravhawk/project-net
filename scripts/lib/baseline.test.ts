@@ -1,0 +1,73 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { baselineJournal, type Sql } from "./baseline";
+
+const sqlFor = (db: PGlite): Sql => async (q) => (await db.query(q)).rows as Record<string, unknown>[];
+const FULL = path.resolve("drizzle");
+
+/** A copy of the migrations folder cut off after `count` migrations, to stand in for an older database. */
+function truncatedFolder(count: number): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pn-migrations-"));
+  fs.mkdirSync(path.join(dir, "meta"));
+  const journal = JSON.parse(fs.readFileSync(path.join(FULL, "meta", "_journal.json"), "utf8"));
+  journal.entries = journal.entries.slice(0, count);
+  fs.writeFileSync(path.join(dir, "meta", "_journal.json"), JSON.stringify(journal));
+  for (const e of journal.entries) fs.copyFileSync(path.join(FULL, `${e.tag}.sql`), path.join(dir, `${e.tag}.sql`));
+  return dir;
+}
+
+async function journalRows(db: PGlite) {
+  return Number(((await db.query("select count(*)::int as n from drizzle.__drizzle_migrations")).rows[0] as { n: number }).n);
+}
+
+describe("baselineJournal", () => {
+  it("does nothing on a fresh database", async () => {
+    const db = new PGlite();
+    expect(await baselineJournal(sqlFor(db), FULL)).toBeNull();
+    await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
+    expect(await journalRows(db)).toBe(5);
+  });
+
+  it("does nothing when Drizzle already has a journal", async () => {
+    const db = new PGlite();
+    await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
+    expect(await baselineJournal(sqlFor(db), FULL)).toBeNull();
+  });
+
+  it("records a current schema that has no journal, so migrate only applies what is missing", async () => {
+    const db = new PGlite();
+    await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
+    await db.exec('drop table "drizzle"."__drizzle_migrations"');
+    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0003_founders_unlimited_invites");
+    await migrate(drizzle({ client: db }), { migrationsFolder: FULL }); // would throw on 0000 if replayed
+    expect(await journalRows(db)).toBe(2); // the baseline row plus 0004
+  });
+
+  it("baselines an older schema at the newest migration present, and migrate brings it up to date", async () => {
+    const db = new PGlite();
+    await migrate(drizzle({ client: db }), { migrationsFolder: truncatedFolder(3) }); // through 0002
+    await db.exec('drop table "drizzle"."__drizzle_migrations"');
+    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0002_completeness");
+    await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
+    const fn = (await db.query("select prosrc from pg_proc where proname = 'pn_enforce_invite_cap'")).rows[0] as { prosrc: string };
+    expect(fn.prosrc).toContain("founder"); // 0003 ran
+    expect(await journalRows(db)).toBe(3); // baseline row, 0003, 0004
+  });
+
+  it("activates members left pending when 0004 runs", async () => {
+    const db = new PGlite();
+    await migrate(drizzle({ client: db }), { migrationsFolder: truncatedFolder(4) }); // through 0003
+    await db.exec(
+      `insert into users (email, handle, legal_name, status, identity_id) values ('p@example.org', 'pending_p', 'Pending P', 'pending_verification', 'dev:p')`,
+    );
+    await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
+    const row = (await db.query("select status, activated_at from users where handle = 'pending_p'")).rows[0] as { status: string; activated_at: unknown };
+    expect(row.status).toBe("active");
+    expect(row.activated_at).not.toBeNull();
+  });
+});

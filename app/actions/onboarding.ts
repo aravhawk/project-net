@@ -76,11 +76,11 @@ export async function registerAction(_prev: FormState, form: FormData): Promise<
 
 const spaceIds = z.array(z.uuid()).max(24);
 
-/** Onboarding step 3: join chosen spaces and finish. Requires a verified (active) account. */
+/** Onboarding step 3: join chosen spaces and finish. Needs an active account; verification is optional. */
 export async function completeOnboardingAction(rawSpaceIds: string[]): Promise<FormState> {
   const viewer = await requireMember();
   const result = await runForm(async () => {
-    if (viewer.status !== "active") throw new UserError("Verify your account before finishing.", "not_active");
+    if (viewer.status !== "active") throw new UserError("This account can’t finish setting up right now.", "not_active");
     const ids = spaceIds.parse([...new Set(rawSpaceIds)]);
     const db = await getDb();
     for (const id of ids) {

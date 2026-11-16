@@ -1,0 +1,57 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+/** Runs one SQL string and returns its rows. A `pg` Pool, a PGlite client or a Neon pool all fit with a one line wrapper. */
+export type Sql = (query: string) => Promise<Record<string, unknown>[]>;
+
+/**
+ * Probes for what each migration leaves behind, in journal order. Used only when a database has our tables but no
+ * Drizzle journal rows (it was set up outside `drizzle-kit migrate`). Add a probe when a migration adds structure that
+ * later migrations rely on; data-only migrations need none.
+ */
+const PROBES: ((sql: Sql) => Promise<boolean>)[] = [
+  async (sql) => exists(sql, "select to_regclass('public.users') as t"),
+  async (sql) => exists(sql, "select to_regproc('pn_enforce_invite_cap') as t"),
+  async (sql) => exists(sql, "select to_regclass('public.collections') as t"),
+  async (sql) => {
+    const rows = await sql("select prosrc from pg_proc where proname = 'pn_enforce_invite_cap'");
+    return typeof rows[0]?.prosrc === "string" && (rows[0].prosrc as string).includes("founder");
+  },
+];
+
+async function exists(sql: Sql, query: string): Promise<boolean> {
+  return (await sql(query))[0]?.t != null;
+}
+
+/**
+ * If the database already has our schema but Drizzle has recorded no migrations, record the ones that are already in
+ * place so `migrate` applies only what is missing instead of replaying `0000_init` into existing tables. Drizzle only
+ * compares the newest recorded timestamp, so one journal row for the newest migration already present is enough.
+ * Returns the tag it baselined at, or null when nothing was needed.
+ */
+export async function baselineJournal(sql: Sql, migrationsFolder: string): Promise<string | null> {
+  const journalTable = await exists(sql, "select to_regclass('drizzle.__drizzle_migrations') as t");
+  if (journalTable) {
+    const [{ n }] = (await sql("select count(*)::int as n from drizzle.__drizzle_migrations")) as { n: number }[];
+    if (n > 0) return null;
+  }
+  if (!(await exists(sql, "select to_regclass('public.users') as t"))) return null; // a fresh database
+
+  let newest = -1;
+  for (let i = 0; i < PROBES.length; i++) {
+    if (!(await PROBES[i](sql))) break;
+    newest = i;
+  }
+  if (newest < 0) return null;
+
+  const journal = JSON.parse(fs.readFileSync(path.join(migrationsFolder, "meta", "_journal.json"), "utf8")) as {
+    entries: { tag: string; when: number }[];
+  };
+  const entry = journal.entries[newest];
+  const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(migrationsFolder, `${entry.tag}.sql`), "utf8")).digest("hex");
+  await sql('create schema if not exists "drizzle"');
+  await sql('create table if not exists "drizzle"."__drizzle_migrations" (id serial primary key, hash text not null, created_at bigint)');
+  await sql(`insert into "drizzle"."__drizzle_migrations" (hash, created_at) values ('${hash}', ${entry.when})`);
+  return entry.tag;
+}

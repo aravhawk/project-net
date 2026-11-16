@@ -5,6 +5,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { users, type User } from "@/lib/db/schema";
 import { getIdentity, getIdentityEmail } from "./identity";
+import { activateLegacyPending } from "./legacy";
 
 /**
  * Resolve the current member (our users row) for this request. Cached per request.
@@ -16,7 +17,7 @@ export const getViewer = cache(async (): Promise<User | null> => {
   const db = await getDb();
   const [row] = await db.select().from(users).where(eq(users.identityId, identity.id)).limit(1);
   // A tombstone ("Former member") is never a viewer, whatever session is presented.
-  if (row) return row.status === "deleted" ? null : row;
+  if (row) return row.status === "deleted" ? null : activateLegacyPending(db, row);
   const email = await getIdentityEmail(identity);
   if (!email) return null;
   const [linked] = await db
@@ -24,7 +25,7 @@ export const getViewer = cache(async (): Promise<User | null> => {
     .set({ identityId: identity.id })
     .where(and(eq(users.email, email), isNull(users.identityId)))
     .returning();
-  return linked ?? null;
+  return linked ? activateLegacyPending(db, linked) : null;
 });
 
 export function isStaff(user: Pick<User, "role">) {
