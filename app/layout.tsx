@@ -17,7 +17,7 @@ const newsreader = Newsreader({
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
   title: { default: "The Project Network", template: "%s / The Project Network" },
-  description: "A private, invitation-only network for people who build and research.",
+  description: "An invitation-only site where members post projects and research under their real names.",
   robots: { index: false, follow: false },
   applicationName: "The Project Network",
   // Installed on an iPhone or iPad. "default" keeps the status bar readable on the paper background in both themes.

@@ -284,10 +284,21 @@ html:has([data-composer]) {
 }
 .pn-reveal-scroll {
   opacity: 0;
-  transform: translateY(var(--pn-y, 14px));
+  transform: translateY(var(--pn-y, 10px));
   transition:
-    opacity 700ms cubic-bezier(0.22, 1, 0.36, 1) var(--pn-delay, 0s),
-    transform 700ms cubic-bezier(0.22, 1, 0.36, 1) var(--pn-delay, 0s);
+    opacity 550ms cubic-bezier(0.22, 1, 0.36, 1) var(--pn-delay, 0s),
+    transform 550ms cubic-bezier(0.22, 1, 0.36, 1) var(--pn-delay, 0s);
+}
+/*
+ * Notebook dots behind the landing hero: one quiet texture so the paper is not perfectly flat. Pure CSS, fades out
+ * toward the edges so it never reads as a pattern fill.
+ */
+.pn-dots {
+  background-image: radial-gradient(circle, var(--rule-strong) 1px, transparent 1.4px);
+  background-size: 24px 24px;
+  opacity: 0.6;
+  -webkit-mask-image: radial-gradient(ellipse 65% 75% at 70% 45%, #000, transparent 78%);
+  mask-image: radial-gradient(ellipse 65% 75% at 70% 45%, #000, transparent 78%);
 }
 .pn-reveal-scroll[data-in] {
   opacity: 1;

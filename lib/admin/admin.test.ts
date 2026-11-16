@@ -2,13 +2,13 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/mod-fixtures";
-import { auditLog, slotGrants, spaces, users } from "@/lib/db/schema";
+import { auditLog, entries, slotGrants, spaces, users } from "@/lib/db/schema";
 import { makeEntry, makeComment } from "@/test/mod-fixtures";
 import type { Db } from "@/lib/db/core";
 import type { User } from "@/lib/db/schema";
 import { grantSlots, listMembers, setMemberRole } from "./members";
 import { issueInvite } from "@/lib/invites/service";
-import { createSpace, setSpaceArchived, slugify, updateSpace } from "./spaces";
+import { createSpace, listAdminSpaces, setSpaceArchived, slugify, updateSpace } from "./spaces";
 import { getInviteTree } from "./tree";
 import { listAuditLog } from "./audit";
 import { getSlotSummary } from "@/lib/invites/slots";
@@ -92,6 +92,17 @@ describe("admin services", () => {
     await setSpaceArchived(db, founder.id, a.id, true);
     expect((await db.select().from(spaces).where(eq(spaces.id, a.id)))[0].archivedAt).not.toBeNull();
     await expect(createSpace(db, founder.id, { name: "x" })).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("counts each space's own live entries and members", async () => {
+    const a = await createSpace(db, founder.id, { name: "Systems" });
+    const b = await createSpace(db, founder.id, { name: "Biology" });
+    const row = (spaceId: string, over: Partial<typeof entries.$inferInsert> = {}) =>
+      ({ kind: "note", authorId: member.id, spaceId, bodyMd: "x", bodyHtml: "<p>x</p>", tags: ["x"], ...over }) as typeof entries.$inferInsert;
+    await db.insert(entries).values([row(a.id), row(a.id), row(a.id, { deletedAt: new Date() }), row(b.id)]);
+    const counts = Object.fromEntries((await listAdminSpaces(db)).map((s) => [s.slug, s.entries]));
+    expect(counts[a.slug]).toBe(2);
+    expect(counts[b.slug]).toBe(1);
   });
 
   it("pages and filters the audit log", async () => {

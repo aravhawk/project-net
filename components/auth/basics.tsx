@@ -27,7 +27,7 @@ export function Basics({ slots, shortcut }: { slots: number | null; shortcut: st
   return (
     <div className="grid gap-8">
       <ul className="m-0 list-none divide-y divide-rule border-y border-rule p-0">
-        <Row term="Signal" line="The only reaction here. It says: this deserves attention.">
+        <Row term="Signal" line="The only reaction here. Authors see who sent one; everyone else sees the count.">
           <TrySignal />
         </Row>
         <Row term="Entries" line="Everything posted is one of five kinds, filed in one space.">
@@ -41,8 +41,8 @@ export function Basics({ slots, shortcut }: { slots: number | null; shortcut: st
           term="Invitations"
           line={
             slots === null
-              ? "As a founder you can invite without limit. Whoever joins carries your name."
-              : `You hold ${slots}, for life. Whoever joins carries your name.`
+              ? "You can invite without limit. If someone you invite is removed for serious abuse, you get a warning."
+              : `You have ${slots} invitations for life. If someone you invite is removed for serious abuse, you get a warning.`
           }
         >
           <span aria-hidden className="grid grid-flow-col gap-[3px]">

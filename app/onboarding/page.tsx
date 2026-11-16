@@ -76,7 +76,7 @@ async function DetailsStep({ identity }: { identity: NonNullable<Awaited<ReturnT
 
   if (!invite) {
     return (
-      <AuthFrame line="Membership is by invitation." width="default">
+      <AuthFrame line="An account starts from an invitation." width="default">
         <AuthHeading title="No invitation is linked to this account">
           <p>
             An account here starts from an invitation link. If someone invited you, open their link again and use the
@@ -95,7 +95,7 @@ async function DetailsStep({ identity }: { identity: NonNullable<Awaited<ReturnT
 
   return (
     <AuthFrame
-      line="Real names. Real work."
+      line="Your name goes on everything you post."
       width="wide"
     >
       <StepProgress steps={STEPS} current={0} className="mb-10" />
@@ -113,7 +113,7 @@ async function VerifyStep({ viewer }: { viewer: User }) {
 
   return (
     <AuthFrame
-      line="One account confirms it’s you."
+      line="A connected account confirms your name."
       width="wide"
       headerAction={<SignOutButton clerk={clerkEnabled} variant="ghost" size="sm" />}
     >

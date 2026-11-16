@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Deletion scheduled", robots: { index
 /** Public confirmation shown after a member asks to delete their account and has been signed out. */
 export default function AccountDeletedPage() {
   return (
-    <AuthFrame line="Thank you for the work you shared here." width="default">
+    <AuthFrame line="Your account is scheduled for deletion." width="default">
       <StatusPanel
         label="Scheduled"
         title={`Your account will be deleted in ${ACCOUNT_DELETION_GRACE_DAYS} days`}

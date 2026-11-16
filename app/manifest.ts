@@ -12,7 +12,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     name: "The Project Network",
     short_name: "Project Network",
-    description: "A private, invitation-only network for people who build and research.",
+    description: "An invitation-only site where members post projects and research under their real names.",
     // The signed-in home. Signed-out visitors are sent on to sign in.
     start_url: "/home",
     scope: "/",

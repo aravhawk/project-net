@@ -91,8 +91,8 @@ export async function listAdminSpaces(db: DbOrTx): Promise<AdminSpace[]> {
   const rows = await db
     .select({
       space: spaces,
-      members: sql<number>`(select count(*) from ${spaceMembers} m where m.space_id = ${spaces.id})`.mapWith(Number),
-      entries: sql<number>`(select count(*) from ${entries} e where e.space_id = ${spaces.id} and e.deleted_at is null)`.mapWith(Number),
+      members: sql<number>`(select count(*) from ${spaceMembers} m where m.space_id = ${spaces}.id)`.mapWith(Number),
+      entries: sql<number>`(select count(*) from ${entries} e where e.space_id = ${spaces}.id and e.deleted_at is null)`.mapWith(Number),
     })
     .from(spaces)
     .orderBy(asc(spaces.position), asc(spaces.name));

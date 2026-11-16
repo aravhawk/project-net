@@ -38,7 +38,7 @@ export default async function SignInPage() {
         <p className="text-[15px] leading-relaxed text-ink-2">Sign in is not available right now. Try again in a moment.</p>
       )}
       <p className="mt-10 border-t border-rule pt-5 text-[15px] text-ink-2">
-        New here? Membership is by invitation.{" "}
+        New here? You need an invitation code.{" "}
         <Link href="/sign-up" className="text-signal underline underline-offset-4">
           Enter your code
         </Link>

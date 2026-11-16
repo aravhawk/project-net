@@ -31,6 +31,24 @@ Calm, precise and plain, in sentence case.
 - No filler words ("seamless", "elevate", "unleash"), no exclamation marks, no emoji, no "Oops".
 - No visible developer notes or placeholder text.
 
+## Writing like a person who knows the product
+
+Generic copy is the quickest tell that a page was generated. The test: if a sentence would fit any other product, rewrite it.
+
+- Say what happens and who does it. "Members publish projects under their real names" beats "a network for builders".
+- State only what the code does. Check a claim against the product before writing it (the lineage rules in AGENTS.md are the usual trap).
+- No slogans or aphorisms, no "X, not Y" or "less X, more Y", no lists of three fragments for rhythm ("No ads. No reposts. No feed."). Write one sentence with the facts in it.
+- No headline with one emphasized word, no section whose heading is a mood ("Made for work in progress"). A heading says what the section contains.
+- Name the real thing: the 21-day Discover window, the 500 character note, the 90 day name change. A number or a mechanism is what makes a sentence ours.
+- Do not underline text that is not a link.
+
+## Layout tells to avoid
+
+- Identical sections stacked with the same rule, padding and fade-in. Alternate the column that carries the visual, and alternate the ground (`bg-paper-2/50` bands, never a dark or tinted jump).
+- Fading every element in on scroll. Reveal a section once, with about 10px of travel; the hero settles on load and never waits for JavaScript.
+- Three equal cards with an icon on top, a pill badge above the headline, gradient or glow backgrounds, sparkle iconography.
+- Visitor-facing sections that show nothing true. Show the real component (the invitation stubs, the status tracks, a working Signal) rather than a picture of one.
+
 ## States and forms
 
 - Every list needs designed empty, loading and error states. Skeletons should match the shape of the content and live inside the page, around the part that is slow (not as a route-level `loading.tsx`; see AGENTS.md).

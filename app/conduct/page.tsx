@@ -11,14 +11,14 @@ export const metadata: Metadata = {
 const RULES: { title: string; body: string }[] = [
   {
     title: "Use your real name",
-    body: "Every member registers with their official name and verifies it through GitHub, ORCID, or a domain they own. A handle can be informal, but the real name is always shown beside it. Do not impersonate another person, a lab, or an organization. Impersonation is grounds for removal.",
+    body: "Every member registers with their official name. Connecting GitHub, ORCID, or a domain they own adds a verified checkmark, but the real name is required either way. A handle can be informal, but the real name is always shown beside it. Do not impersonate another person, a lab, or an organization. Impersonation is grounds for removal.",
   },
   {
     title: "Credit other people’s work",
     body: "Say who made what. Link the sources of the ideas, code, data, and figures you build on, and present collaborators as collaborators. Do not pass off someone else’s work as yours, and do not post results you know to be fabricated.",
   },
   {
-    title: "Critique the work, not the person",
+    title: "Critique the work",
     body: "Disagree as firmly as the evidence allows. Be specific about what is wrong and what would fix it. Do not comment on someone’s character, background, or competence. Answer questions in good faith, including the basic ones.",
   },
   {
@@ -26,16 +26,16 @@ const RULES: { title: string; body: string }[] = [
     body: "No threats, stalking, slurs, sexual advances, or repeated contact after someone has asked you to stop. Blocking and muting are there for everyone to use. Do not work around a block through other members or other channels.",
   },
   {
-    title: "Bring substance, not promotion",
-    body: "Posts are about a project or research. Sharing your own work is the point, and showing real detail is the requirement. Advertising, referral links, repeated links to the same thing, and duplicate posts are treated as spam, as is sending invitations in bulk.",
+    title: "No advertising or spam",
+    body: "Posts are about a project or research. Sharing your own work is welcome, and showing real detail is required. Advertising, referral links, repeated links to the same thing, and duplicate posts are treated as spam, as is sending invitations in bulk.",
   },
   {
     title: "Keep it safe",
     body: "Do not post sexual content involving minors, graphic violence, instructions meant to cause serious harm, malware, or anyone’s private information. Images are scanned before they are shown, and uploads that fail the scan are not published. Material that exploits children is reported to the authorities.",
   },
   {
-    title: "An invitation is a promise",
-    body: "You can invite ten people, ever, so invite people you would vouch for. If someone you invited is removed for serious abuse, you are warned too, and after a ban for spam or abuse you may lose an invitation slot for good.",
+    title: "Invite people you would vouch for",
+    body: "You can invite ten people, ever. If someone you invited is removed for serious abuse, you are warned too, and after a ban for spam or abuse you may lose an invitation slot for good.",
   },
 ];
 
@@ -54,8 +54,8 @@ export default function ConductPage() {
           Code of conduct
         </h1>
         <p className="mt-5 text-lg leading-relaxed text-ink-2">
-          The Project Network is a small, closed place for people who build and research. These rules keep it useful.
-          Every member agrees to them when they join.
+          The Project Network is a closed site for people who build and research. Every member agrees to these rules when
+          they join.
         </p>
 
         <ol className="m-0 mt-12 list-none divide-y divide-rule border-y border-rule p-0">
