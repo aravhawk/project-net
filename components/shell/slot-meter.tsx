@@ -42,7 +42,7 @@ export function SlotMeter({ slots, className }: { slots: SlotSummary; className?
           <span
             key={i}
             className={cn(
-              "h-2.5 rounded-[1px]",
+              "h-2.5 rounded-[2px]",
               state === "redeemed" && "bg-ink",
               state === "pending" && "border border-signal bg-signal-wash",
               state === "open" && "border border-rule-strong",

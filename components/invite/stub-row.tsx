@@ -31,7 +31,7 @@ export function StubRow({
               key={i}
               data-state={s}
               className={cn(
-                "relative flex h-16 items-end justify-center rounded-[3px] border pb-1.5 font-mono text-[11px] leading-none sm:h-20 sm:pb-2 sm:text-xs",
+                "relative flex h-16 items-end justify-center rounded-md border pb-1.5 font-mono text-[11px] leading-none sm:h-20 sm:pb-2 sm:text-xs",
                 // perforation near the top of each stub
                 "before:absolute before:inset-x-1 before:top-3 before:h-px before:bg-[repeating-linear-gradient(to_right,currentColor_0_3px,transparent_3px_6px)] before:opacity-40 sm:before:top-4",
                 s === "accepted" && "border-ink bg-ink text-paper",
@@ -46,15 +46,15 @@ export function StubRow({
       </ol>
       <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-ink-2">
         <span className="inline-flex items-center gap-2">
-          <span aria-hidden className="h-2.5 w-4 rounded-[1px] bg-ink" />
+          <span aria-hidden className="h-2.5 w-4 rounded-[2px] bg-ink" />
           Accepted
         </span>
         <span className="inline-flex items-center gap-2">
-          <span aria-hidden className="h-2.5 w-4 rounded-[1px] border border-signal bg-signal-wash" />
+          <span aria-hidden className="h-2.5 w-4 rounded-[2px] border border-signal bg-signal-wash" />
           Waiting
         </span>
         <span className="inline-flex items-center gap-2">
-          <span aria-hidden className="h-2.5 w-4 rounded-[1px] border border-rule-strong" />
+          <span aria-hidden className="h-2.5 w-4 rounded-[2px] border border-rule-strong" />
           Available
         </span>
       </figcaption>

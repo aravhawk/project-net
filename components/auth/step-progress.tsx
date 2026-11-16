@@ -15,7 +15,7 @@ export function StepProgress({ steps, current, className }: { steps: string[]; c
               <span
                 aria-hidden
                 className={cn(
-                  "h-[3px] rounded-[1px]",
+                  "h-[3px] rounded-[2px]",
                   state === "done" && "bg-ink",
                   state === "current" && "bg-signal",
                   state === "todo" && "bg-rule-strong",

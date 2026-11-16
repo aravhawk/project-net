@@ -87,7 +87,7 @@ export function RailSkeleton() {
           <Bar className="h-4 w-28" />
           {Array.from({ length: n }, (_, j) => (
             // The first block stands in for "Your spaces", which is tiles (SpaceTiles), not text rows.
-            <Bar key={j} className={i === 0 ? "h-14 w-full" : "h-5 w-full"} />
+            <Bar key={j} className={i === 0 ? "h-14 w-full rounded-md" : "h-5 w-full"} />
           ))}
         </div>
       ))}

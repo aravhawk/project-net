@@ -15,7 +15,8 @@
 /*
  * The Project Network design tokens.
  * Language: lab notebook on paper. Cool ink, one cobalt accent ("signal"), hairline rules.
- * Shape lock: controls + surfaces use --radius (4px); avatars are square stamps (--radius); pills are never used.
+ * Shape: soft, never pill. Controls and tiles use --radius-md (10px), floating surfaces (menus, popovers) --radius-lg (14px),
+ * dialogs and the command palette --radius-xl (18px); avatars are rounded-square stamps whose radius scales with their size.
  * Do not introduce new hues. Semantic danger is the only other color.
  */
 
@@ -60,17 +61,17 @@
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
 
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 4px;
-  --radius-xl: 6px;
-  --radius-2xl: 6px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 22px;
 
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root {
-  --radius: 4px;
+  --radius: 10px;
 
   --background: oklch(0.965 0.005 100);
   --paper-2: oklch(0.94 0.006 100);
@@ -182,8 +183,8 @@ html:has([data-composer]) {
   }
   .shadow-paper {
     box-shadow:
-      0 1px 0 hsl(var(--shadow-color) / 0.04),
-      0 8px 24px -12px hsl(var(--shadow-color) / 0.18);
+      0 1px 2px hsl(var(--shadow-color) / 0.05),
+      0 12px 32px -14px hsl(var(--shadow-color) / 0.2);
   }
 
   /* Rendered markdown (entries, comments). */
@@ -216,7 +217,7 @@ html:has([data-composer]) {
     font-size: 0.86em;
     background: var(--paper-2);
     border: 1px solid var(--border);
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     padding: 0.08em 0.35em;
   }
   .prose-pn pre {
@@ -224,7 +225,7 @@ html:has([data-composer]) {
     font-size: 0.84rem;
     line-height: 1.6;
     padding: 1rem 1.1rem;
-    border-radius: var(--radius);
+    border-radius: var(--radius-lg);
     border: 1px solid var(--border);
     overflow-x: auto;
     background: var(--paper-2) !important;

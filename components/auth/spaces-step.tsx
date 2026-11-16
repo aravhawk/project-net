@@ -57,7 +57,7 @@ export function SpacesStep({ spaces }: { spaces: SpaceChoice[] }) {
                     <span
                       aria-hidden
                       className={cn(
-                        "mt-0.5 grid size-5 shrink-0 place-items-center rounded-[3px] border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-signal",
+                        "mt-0.5 grid size-5 shrink-0 place-items-center rounded-sm border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-signal",
                         on ? "border-signal bg-signal text-signal-ink" : "border-rule-strong bg-card",
                       )}
                     >

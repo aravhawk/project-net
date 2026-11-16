@@ -81,8 +81,8 @@ function Stub({ children }: { children: ReactNode }) {
   return (
     <div
       className={cn(
-        "relative order-first flex items-center justify-between gap-4 rounded-t-[3px] bg-paper-2 px-5 py-3",
-        "sm:order-none sm:w-[7.25rem] sm:flex-col sm:items-start sm:justify-between sm:rounded-t-none sm:rounded-r-[3px] sm:px-4 sm:py-6",
+        "relative order-first flex items-center justify-between gap-4 rounded-t-[9px] bg-paper-2 px-5 py-3",
+        "sm:order-none sm:w-[7.25rem] sm:flex-col sm:items-start sm:justify-between sm:rounded-t-none sm:rounded-r-[9px] sm:px-4 sm:py-6",
         // Perforation: a dashed gradient line along the edge facing the body.
         "before:absolute before:inset-x-0 before:bottom-0 before:h-px before:bg-[repeating-linear-gradient(to_right,var(--rule-strong)_0_5px,transparent_5px_10px)]",
         "sm:before:inset-x-auto sm:before:inset-y-0 sm:before:left-0 sm:before:h-auto sm:before:w-px sm:before:bg-[repeating-linear-gradient(to_bottom,var(--rule-strong)_0_5px,transparent_5px_10px)]",

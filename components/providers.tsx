@@ -41,7 +41,7 @@ export async function Providers({ children }: { children: React.ReactNode }) {
         cssLayerName: "clerk",
         variables: {
           colorPrimary: "oklch(0.47 0.19 264)",
-          borderRadius: "4px",
+          borderRadius: "10px",
           fontFamily: "var(--font-geist-sans)",
         },
       }}

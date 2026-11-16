@@ -49,7 +49,7 @@ export function ProjectStatusTrack({ status, className }: { status: ProjectStatu
           {STAGES.map((s, i) => (
             <span
               key={s}
-              className={cn("h-1.5 w-3 rounded-[1px]", i <= idx ? "bg-signal" : "bg-rule-strong")}
+              className={cn("h-1.5 w-3 rounded-[2px]", i <= idx ? "bg-signal" : "bg-rule-strong")}
             />
           ))}
         </span>

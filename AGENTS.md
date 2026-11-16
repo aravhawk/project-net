@@ -36,7 +36,7 @@ pnpm db:generate | pnpm db:migrate                    # schema changes; see CONT
 - **Privacy of lineage.** Never show publicly who invited whom, and avoid public rank or privilege labels (no "founder" badges or role rows).
 - **Real names** are always shown. There are no passwords; passkeys are off (they need Clerk Pro).
 - **One reaction**, the Signal. No ads, no algorithmic ranking.
-- **Copy and look.** Calm sentence case, no em or en dashes in visible text, one accent color, 4px radius. Details in `docs/design.md`.
+- **Copy and look.** Calm sentence case, no em or en dashes in visible text, one accent color, soft 10px corners (never pills). Details in `docs/design.md`.
 
 ## Platform decisions
 

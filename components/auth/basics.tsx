@@ -47,7 +47,7 @@ export function Basics({ slots, shortcut }: { slots: number | null; shortcut: st
         >
           <span aria-hidden className="grid grid-flow-col gap-[3px]">
             {Array.from({ length: Math.min(slots ?? 12, 12) }, (_, i) => (
-              <span key={i} className="h-5 w-2.5 rounded-[1px] border border-rule-strong" />
+              <span key={i} className="h-5 w-2.5 rounded-[2px] border border-rule-strong" />
             ))}
           </span>
         </Row>
