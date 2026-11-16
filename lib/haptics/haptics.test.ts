@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { detectHapticChannel, isIos, parseIosVersion } from "./detect";
 import { hapticKindFromTarget, type ElementLike } from "./delegate";
 import { createHaptics, type HapticsEnv } from "./engine";
@@ -135,7 +135,7 @@ function setup(overrides: Partial<HapticsEnv> = {}) {
   } satisfies HapticsEnv;
   const haptics = createHaptics(env);
   return {
-    env,
+    env: env as typeof env & { vibrate: Mock; tick: Mock },
     play: haptics.play,
     advance(ms: number) {
       t += ms;
