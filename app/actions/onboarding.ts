@@ -40,6 +40,8 @@ const FIELDS: Record<string, string> = {
   invalid_name: "legalName",
   handle_unavailable: "handle",
   coc_required: "coc",
+  terms_required: "terms",
+  age_required: "age",
   too_long: "bio",
   screened: "bio",
 };
@@ -66,6 +68,8 @@ export async function registerAction(_prev: FormState, form: FormData): Promise<
       handle: text(form, "handle"),
       bio: text(form, "bio"),
       acceptCoc: form.get("coc") === "on",
+      acceptTerms: form.get("terms") === "on",
+      confirmAge: form.get("age") === "on",
     });
   }, FIELDS);
 

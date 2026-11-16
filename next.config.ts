@@ -34,7 +34,11 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@electric-sql/pglite", "sharp"],
   // The local development database and uploads (.data, see lib/db/core.ts and lib/storage.ts) are reached through
   // process.cwd() paths, which file tracing would otherwise copy into the server function bundle.
-  outputFileTracingExcludes: { "*": [".data/**"] },
+  // pglite (the local database, about 20 MB) is only ever loaded when DATABASE_URL is unset, which production refuses to
+  // do (lib/db/core.ts). Left in the trace it ships inside the server function and makes every cold start unpack it.
+  outputFileTracingExcludes: {
+    "*": [".data/**", "node_modules/@electric-sql/pglite/**", "node_modules/.pnpm/@electric-sql+pglite*/**"],
+  },
   turbopack: {
     rules: {
       "*.css": {

@@ -11,7 +11,8 @@
 - **Entries, not posts.** Five kinds: projects (with status and updates), research, asks, notes and updates. Markdown with code, math and images.
 - **Spaces and signal.** Join topic spaces, follow people, and give one reaction, a *Signal*, that says "this deserves attention". No ads, no algorithmic feed.
 - **Safety built in.** Name and image screening, flags, reports and appeals, a moderator console, an audit log, and CSAM scanning of approved images through Cloudflare.
-- **Your data is yours.** Download everything as JSON, or delete your account with a 30 day grace period.
+- **Your data is yours.** Download everything as JSON, or delete your account with a 30 day grace period. Members must be at least 13, and agree to the [terms of service](app/terms/page.tsx), [privacy policy](app/privacy/page.tsx) and [code of conduct](app/conduct/page.tsx) when they join.
+- **Installable.** It installs as an app on phones and desktops, with light haptic feedback on supported phones. Nothing personal is ever cached on the device.
 
 <table>
   <tr>
@@ -35,6 +36,7 @@
 | Email | Resend |
 | Moderation | OpenAI moderation for images, plus our own name and text screening |
 | Hosting | Netlify (functions, edge middleware, scheduled functions) |
+| Installable app | Web app manifest and a small hand written service worker, no PWA library |
 
 ## Getting started
 
@@ -61,7 +63,7 @@ To try real Clerk locally, see [Contributing](CONTRIBUTING.md#working-with-clerk
 
 ```
 app/          Next.js routes: public pages, the signed-in shell (app/(app)), API routes
-components/   UI by area (shell, entry, member, invite, moderation, admin, ...)
+components/   UI by area (shell, entry, member, invite, legal, moderation, admin, ...)
 lib/          Domain logic by area (invites, identity, entries, feed, moderation, ...)
 drizzle/      SQL migrations
 scripts/      migrate, seed, founders:create

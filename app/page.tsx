@@ -158,7 +158,7 @@ function Identity() {
           </Reveal>
           <Reveal inView delay={0.08}>
             <p className="type-display mt-6 text-balance text-[1.5rem] leading-[1.3] text-ink-2 sm:text-[1.875rem]">
-              Accounts activate once{" "}
+              Connect{" "}
               <span className="text-ink underline decoration-rule-strong decoration-1 underline-offset-[6px]">
                 a GitHub profile
               </span>
@@ -170,7 +170,7 @@ function Identity() {
               <span className="text-ink underline decoration-rule-strong decoration-1 underline-offset-[6px]">
                 a domain you own
               </span>{" "}
-              confirms who you are.
+              to earn a verified checkmark.
             </p>
           </Reveal>
         </div>
@@ -266,6 +266,12 @@ function Footer() {
         <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
           <Link href="/conduct" className="inline-flex h-10 items-center text-ink-2 transition-colors hover:text-ink">
             Code of conduct
+          </Link>
+          <Link href="/terms" className="inline-flex h-10 items-center text-ink-2 transition-colors hover:text-ink">
+            Terms
+          </Link>
+          <Link href="/privacy" className="inline-flex h-10 items-center text-ink-2 transition-colors hover:text-ink">
+            Privacy
           </Link>
           <Link href="/sign-in" className="inline-flex h-10 items-center text-ink-2 transition-colors hover:text-ink">
             Sign in

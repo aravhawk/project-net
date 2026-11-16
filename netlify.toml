@@ -37,3 +37,9 @@
   for = "/sw-policy.js"
   [headers.values]
     Cache-Control = "no-cache, max-age=0, must-revalidate"
+
+# Install screenshots (public/screenshots) only change when someone retakes them, so let the CDN and browser keep them.
+[[headers]]
+  for = "/screenshots/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"

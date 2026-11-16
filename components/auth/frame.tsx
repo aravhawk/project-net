@@ -40,6 +40,12 @@ export function AuthFrame({
           <Link href="/conduct" className="inline-flex h-10 items-center text-ink-2 transition-colors hover:text-ink">
             Code of conduct
           </Link>
+          <Link href="/terms" className="inline-flex h-10 items-center text-ink-2 transition-colors hover:text-ink">
+            Terms
+          </Link>
+          <Link href="/privacy" className="inline-flex h-10 items-center text-ink-2 transition-colors hover:text-ink">
+            Privacy
+          </Link>
         </nav>
       </aside>
 

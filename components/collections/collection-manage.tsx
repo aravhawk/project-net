@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { deleteCollectionAction, updateCollectionAction } from "@/app/actions/collections";
-import type { CollectionVisibility } from "@/lib/collections/validation";
+import type { CollectionVisibility } from "@/lib/collections/limits";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CollectionForm } from "./collection-form";

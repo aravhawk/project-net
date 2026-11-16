@@ -36,6 +36,13 @@
       "when": 1794589294612,
       "tag": "0004_forget_cancelled_invites_optional_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794847069192,
+      "tag": "0005_terms_and_age_confirmation",
+      "breakpoints": true
     }
   ]
 }

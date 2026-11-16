@@ -22,19 +22,29 @@ export async function loadMemberRefs(db: DbOrTx, ids: string[]): Promise<Map<str
     .from(users)
     .leftJoin(uploads, and(eq(uploads.id, users.avatarUploadId)))
     .where(inArray(users.id, unique));
-  return new Map(
-    rows.map((r) => [
-      r.id,
-      {
-        id: r.id,
-        handle: r.handle,
-        legalName: r.legalName,
-        memberNo: r.memberNo,
-        avatarUrl: r.avatarStatus === "approved" ? approvedMediaUrl(r.avatarUploadId, "thumb") : null,
-        verified: Boolean(r.verified),
-      },
-    ]),
-  );
+  return new Map(rows.map((r) => [r.id, toMemberRef(r)]));
+}
+
+/** The columns `toMemberRef` reads. Selected here, and by queries that join the author in (lib/entries/cards.ts). */
+export type MemberRefRow = {
+  id: string;
+  handle: string;
+  legalName: string;
+  memberNo: number;
+  avatarUploadId: string | null;
+  avatarStatus: string | null;
+  verified: boolean | null;
+};
+
+export function toMemberRef(r: MemberRefRow): MemberRef {
+  return {
+    id: r.id,
+    handle: r.handle,
+    legalName: r.legalName,
+    memberNo: r.memberNo,
+    avatarUrl: r.avatarStatus === "approved" ? approvedMediaUrl(r.avatarUploadId, "thumb") : null,
+    verified: Boolean(r.verified),
+  };
 }
 
 export async function loadMemberRef(db: DbOrTx, id: string) {
