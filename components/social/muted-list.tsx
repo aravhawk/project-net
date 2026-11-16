@@ -75,7 +75,7 @@ export function MutedList({ members: initialMembers, tags: initialTags }: { memb
             {members.map((m) => (
               <li key={m.id} className="flex items-center gap-3 py-2.5">
                 <Avatar name={m.legalName} src={m.avatarUrl} size={32} />
-                <MemberName member={m} className="min-w-0 flex-1 text-sm" />
+                <MemberName member={m} showHandle className="min-w-0 flex-1 text-sm" />
                 <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => unmuteMember(m)} aria-label={`Unmute ${m.legalName}`}>
                   Unmute
                 </Button>

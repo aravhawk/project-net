@@ -7,7 +7,7 @@ import { getDb } from "@/lib/db";
 import { activeTags, countTagEntries, normalizeTag, searchMembers, searchTags } from "@/lib/feed/queries";
 import { buildHref, parseKind, parseStatus, pick, type SearchParams } from "@/lib/feed/params";
 import { feedViewer, loadFeedPage, type FeedScope } from "@/lib/feed/scope";
-import { excerpt, memberNo, plural } from "@/lib/format";
+import { excerpt, plural } from "@/lib/format";
 import { hasMutedTag } from "@/lib/social/mutes";
 import { isFollowingTag } from "@/lib/social/tags";
 import { Page, PageHeader, EmptyState } from "@/components/shell/page";
@@ -185,11 +185,9 @@ async function Results({
                     <span className="flex items-center gap-1 text-[15px] font-medium text-ink">
                       <span className="truncate">{m.legalName}</span>
                       {m.verified ? <VerifiedMark /> : null}
-                      <span className="truncate font-normal text-ink-3">@{m.handle}</span>
                     </span>
                     <span className="block truncate text-[13px] text-ink-2">{m.bio ? excerpt(m.bio, 120) : m.location || " "}</span>
                   </span>
-                  <span className="type-meta hidden shrink-0 sm:block">{memberNo(m.memberNo)}</span>
                 </Link>
               </li>
             ))}

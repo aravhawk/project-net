@@ -9,7 +9,6 @@ import { buildHref, parseKind, parseStatus, pick, type SearchParams } from "@/li
 import { feedViewer, loadFeedPage, type FeedScope } from "@/lib/feed/scope";
 import { recentMembers } from "@/lib/feed/queries";
 import { listJoinedSpaces } from "@/lib/spaces/queries";
-import { memberNo } from "@/lib/format";
 import { Page, PageHeader, RailSection, EmptyState } from "@/components/shell/page";
 import { SlotMeter } from "@/components/shell/slot-meter";
 import { Avatar } from "@/components/member/avatar";
@@ -171,9 +170,6 @@ async function HomeRail({ viewer }: { viewer: Pick<User, "id" | "role" | "extraS
                     <span className="flex items-center gap-1 text-sm font-medium text-ink">
                       <span className="truncate group-hover:underline">{m.legalName}</span>
                       {m.verified ? <VerifiedMark /> : null}
-                    </span>
-                    <span className="block truncate font-mono text-xs text-ink-3">
-                      @{m.handle} · {memberNo(m.memberNo)}
                     </span>
                   </span>
                 </Link>

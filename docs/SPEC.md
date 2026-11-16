@@ -55,7 +55,7 @@ Federation/ActivityPub, native mobile apps, DMs, video hosting, paid tiers, publ
 - Email changes must re-verify through Clerk; bound invites check the verified Clerk email.
 
 ### 3.1 Real identity and verification **[DECIDED by owner]**
-- **No anonymity.** Every member registers with their official (real) name, shown as their display name. Handles may be nickname-style slugs, but the real name is always displayed beside it.
+- **No anonymity.** Every member registers with their official (real) name, shown as their display name. Handles may be nickname-style slugs; they and the member number appear on profiles, while posts and lists show only the name and verified checkmark.
 - **Verification is optional and earns a checkmark.** Members are active from the moment they register. Connecting GitHub, ORCID or a domain (DNS TXT or `.well-known` file) shows a verified checkmark beside their name; any combination is allowed and more verifications show more badges. Most members will not own a domain, so GitHub and ORCID are the common routes. Unverified members can do everything a verified one can; the checkmark tells others the name was confirmed.
 - The onboarding verify step can be skipped, and verifying is always available later in Settings > Identity.
 - **Name consistency check**: the entered name is fuzzy-compared (normalized, diacritic/transliteration-aware, token-order-insensitive) to the name on the verified provider (GitHub profile name, ORCID record name; for domains, name found on the page where available). When a member verifies, a match auto-approves the name. Mismatch or provider has no name -> **name review queue** for a founder/moderator, never auto-rejected.

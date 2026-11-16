@@ -102,7 +102,7 @@ export function EntryRow({
 
       <footer className="flex min-w-0 items-center gap-2 text-[13px] max-sm:-my-2.5">
         <Avatar name={card.author.legalName} src={card.author.avatarUrl} size={20} />
-        <MemberName member={card.author} className="min-w-0 max-sm:py-2.5" handleClassName="max-sm:hidden" />
+        <MemberName member={card.author} className="min-w-0 max-sm:py-2.5" />
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           {collectionId ? <RemoveFromCollection collectionId={collectionId} entryId={card.id} /> : null}
           <SignalButton entryId={card.id} count={card.signalCount} active={card.viewerSignaled} />
