@@ -58,8 +58,8 @@ export async function registerAction(_prev: FormState, form: FormData): Promise<
     if (!email) throw new UserError("We couldn’t confirm the email address on this account. Sign out and sign in again.", "no_email");
     const meta = await getIdentityMetadata(identity);
     const claim = await claimGoogleJoinSession(identity, meta);
-    if (claim === "not_newest_session") {
-      throw new UserError("Finish joining on the device where you signed in most recently.", "session_superseded");
+    if (claim === "reauthenticate") {
+      throw new UserError("To keep this account safe, we signed it out everywhere. Sign in again with Google, then finish joining.", "reauthenticate");
     }
     if (claim === "unexpected_credentials") {
       throw new UserError("This account can’t be set up this way. Write to us and we’ll sort it out.", "unexpected_credentials");
