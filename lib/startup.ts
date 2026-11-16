@@ -1,4 +1,5 @@
 import { DEV_SESSION_SECRET, isProductionRuntime, onNetlifyDeployment, onPreviewDeployment } from "@/lib/env";
+import { parseInviteLinkBase } from "@/lib/invites/link";
 import { parseMediaBase } from "@/lib/media-config";
 
 /**
@@ -72,6 +73,14 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
     } catch {
       errors.push("NEXT_PUBLIC_APP_URL is not a valid URL.");
     }
+  }
+
+  // ---- short invitation links (optional)
+  const linkRaw = env.INVITE_LINK_BASE_URL?.trim();
+  if (linkRaw) {
+    const linkBase = parseInviteLinkBase(linkRaw);
+    if (linkBase) info.push(`Invitation links: ${linkBase}/<code> (long links under /join/ keep working).`);
+    else warnings.push("INVITE_LINK_BASE_URL is ignored: it must be an https origin with no path (https://joinpn.com). Invitation links use NEXT_PUBLIC_APP_URL/join/<code>.");
   }
 
   // ---- media host (Cloudflare CSAM scanning)

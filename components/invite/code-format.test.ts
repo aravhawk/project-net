@@ -20,6 +20,19 @@ describe("parseCodeInput", () => {
     expect(parseCodeInput("https://theprojectnet.com/join/PN-7K2M-QX9D%20")).toBe("7K2MQX9D");
   });
 
+  it("extracts the code from a short link", () => {
+    expect(parseCodeInput("https://joinpn.com/PN-7K2M-QX9D")).toBe("7K2MQX9D");
+    expect(parseCodeInput("joinpn.com/pn-7k2m-qx9d")).toBe("7K2MQX9D");
+    expect(parseCodeInput(" https://joinpn.com/PN-7K2M-QX9D/?ref=email#top ")).toBe("7K2MQX9D");
+    expect(parseCodeInput("http://localhost:3000/PN-7K2M-QX9D")).toBe("7K2MQX9D");
+  });
+
+  it("does not mistake a typed code for a short link", () => {
+    expect(parseCodeInput("PN-7K2M-QX9D")).toBe("7K2MQX9D");
+    expect(parseCodeInput("7K2M/QX9D")).toBe("7K2MQX9D");
+    expect(parseCodeInput("PN/7K2M-QX9D")).toBe("7K2MQX9D");
+  });
+
   it("keeps a body that starts with PN when it is a complete code", () => {
     expect(parseCodeInput("PN-PN12-ABCD")).toBe("PN12ABCD");
     expect(parseCodeInput("PN12ABCD")).toBe("PN12ABCD");

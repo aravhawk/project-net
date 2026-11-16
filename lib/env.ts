@@ -1,3 +1,5 @@
+import { parseInviteLinkBase } from "@/lib/invites/link";
+
 /**
  * Runtime configuration flags. Server-only values must not be imported into client components
  * (use NEXT_PUBLIC_* there).
@@ -5,6 +7,9 @@
 
 export const APP_NAME = "The Project Network";
 export const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+
+/** Origin for short invitation links (https://joinpn.com), or null to use `<app url>/join/<code>`. See lib/invites/link.ts. */
+export const inviteLinkBase = parseInviteLinkBase(process.env.INVITE_LINK_BASE_URL);
 
 /** Clerk is the production auth provider. Enabled when both keys are present. */
 export const clerkEnabled = Boolean(

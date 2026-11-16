@@ -3,7 +3,8 @@
  *
  * A code looks like `PN-7K2M-QX9D`: the fixed prefix `PN`, then eight characters in two groups of four.
  * `parseCodeInput` accepts whatever a person might type or paste: lower case, missing hyphens, a
- * missing prefix, or a full invitation link such as `https://theprojectnet.com/join/PN-7K2M-QX9D`.
+ * missing prefix, or a full invitation link such as `https://theprojectnet.com/join/PN-7K2M-QX9D` or the short form
+ * `https://joinpn.com/PN-7K2M-QX9D`.
  */
 
 export const CODE_PREFIX = "PN";
@@ -11,9 +12,12 @@ export const CODE_BODY_LENGTH = 8;
 
 const clean = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-/** Pull the code portion out of a pasted `/join/<code>` link, or return the input unchanged. */
+/** A short link: `https://joinpn.com/PN-7K2M-QX9D`, with or without the scheme. The code must follow a host and a slash. */
+const SHORT_LINK = /^(?:[a-z][a-z\d+.-]*:\/\/)?[^/\s?#]+\/(PN-[A-Z\d]{4}-[A-Z\d]{4})(?![A-Z\d])/i;
+
+/** Pull the code portion out of a pasted `/join/<code>` or short link, or return the input unchanged. */
 function fromLink(raw: string): string {
-  const match = /\/join\/([^?#/\s]*)/i.exec(raw);
+  const match = /\/join\/([^?#/\s]*)/i.exec(raw) ?? SHORT_LINK.exec(raw);
   if (!match) return raw;
   try {
     return decodeURIComponent(match[1]);

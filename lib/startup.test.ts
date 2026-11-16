@@ -28,6 +28,19 @@ describe("validateEnv", () => {
     expect(r.info.join(" ")).toContain("GitHub on, ORCID off");
   });
 
+  it("reports short invitation links when set, and warns (without failing) when the value is unusable", () => {
+    const on = validateEnv({ ...good, INVITE_LINK_BASE_URL: "https://joinpn.com" });
+    expect(on.errors).toEqual([]);
+    expect(on.warnings).toEqual([]);
+    expect(on.info.join(" ")).toContain("Invitation links: https://joinpn.com/<code>");
+
+    const bad = validateEnv({ ...good, INVITE_LINK_BASE_URL: "joinpn.com/join" });
+    expect(bad.errors).toEqual([]);
+    expect(bad.warnings.join(" ")).toContain("INVITE_LINK_BASE_URL is ignored");
+
+    expect(validateEnv(good).info.join(" ")).not.toContain("Invitation links");
+  });
+
   it("lists everything that is missing in one report", () => {
     const r = validateEnv({});
     const text = formatReport(r);

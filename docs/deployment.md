@@ -56,7 +56,7 @@ Required in production (the server refuses to start without them, with one messa
 | `RESEND_API_KEY`, `MAIL_FROM` | Email |
 | `OPENAI_API_KEY` | Image moderation (without it every image is held for human review) |
 
-Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up.
+Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `INVITE_LINK_BASE_URL` (`https://joinpn.com`, for short invitation links, once the redirect below keeps the path), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up.
 
 ## Netlify
 
@@ -85,7 +85,7 @@ Cloudflare's free CSAM Scanning Tool hashes images **as they enter Cloudflare's 
    - `CNAME` `media` to `theprojectnet.netlify.app`: **DNS only** until Netlify shows HTTPS provisioned for `media.joinpn.com`, then **Proxied**.
    - `A` `@` to `192.0.2.1` and `CNAME` `www` to `joinpn.com`, both **Proxied** (placeholders so Cloudflare can answer the redirect).
    - Resend and Email Routing records: **DNS only**.
-3. **Redirect rule:** hostname is `joinpn.com` or `www.joinpn.com` redirects (301, preserve query string) to `concat("https://theprojectnet.com", http.request.uri.path)`. It must not match `media.joinpn.com`.
+3. **Redirect rule:** hostname is `joinpn.com` or `www.joinpn.com` redirects (301, preserve query string) to `concat("https://theprojectnet.com", http.request.uri.path)`. It must not match `media.joinpn.com`. The path must be kept: with `INVITE_LINK_BASE_URL=https://joinpn.com`, an invitation link is `https://joinpn.com/PN-XXXX-XXXX`, which Cloudflare sends to `https://theprojectnet.com/PN-XXXX-XXXX`, and the app (`proxy.ts`) sends on to `/join/PN-XXXX-XXXX`. Check `curl -sI https://joinpn.com/PN-TEST-0000` answers a redirect whose `location` ends in `/PN-TEST-0000`, and only then set the variable. A rule that redirects to a fixed URL drops the code.
 4. **SSL/TLS:** mode **Full (strict)**. Leave "Always Use HTTPS" off and do not redirect `media.joinpn.com`, because Netlify renews its certificate over HTTP.
 5. **Cache rule** for hostname `media.joinpn.com`: eligible for cache, Edge TTL "use cache-control header if present, bypass cache if not", Browser TTL "respect origin", and leave the **query string in the cache key** (the signature lives there).
 6. **CSAM Scanning Tool** (Caching > Configuration): enable it with a monitored notification address.

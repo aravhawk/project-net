@@ -36,6 +36,27 @@ describe("proxy and the media host", () => {
     expect((await run("/home", "theprojectnet.com")).status).toBe(200);
   });
 
+  it("a short invitation link goes to the join page, on the main host and without a session", async () => {
+    const res = await run("/PN-TK6J-1B6F", "theprojectnet.com");
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/join/PN-TK6J-1B6F");
+    expect(new URL(res.headers.get("location")!).host).toBe("theprojectnet.com");
+    expect(res.headers.get("content-security-policy")).toBeNull();
+    // Lower case and a trailing slash still land on the upper case code.
+    expect(new URL((await run("/pn-tk6j-1b6f/", "theprojectnet.com")).headers.get("location")!).pathname).toBe("/join/PN-TK6J-1B6F");
+  });
+
+  it("only a bare code is a short link: other paths are left alone", async () => {
+    for (const path of ["/home", "/join/PN-TK6J-1B6F", "/PN-TK6J", "/PN-TK6J-1B6F/extra", "/sign-in"]) {
+      expect((await run(path, "theprojectnet.com")).status, path).toBe(200);
+    }
+  });
+
+  it("the media host never serves short links", async () => {
+    vi.stubEnv("MEDIA_BASE_URL", "https://media.joinpn.com");
+    expect((await run("/PN-TK6J-1B6F", "media.joinpn.com")).status).toBe(404);
+  });
+
   it("the CSP on the main host allows images from the media origin", async () => {
     vi.stubEnv("MEDIA_BASE_URL", "https://media.joinpn.com");
     const page = await run("/home", "theprojectnet.com");

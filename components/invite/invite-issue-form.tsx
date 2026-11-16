@@ -15,11 +15,12 @@ import { useFormHaptics } from "@/components/haptics/use-form-haptics";
  */
 export function InviteIssueForm({
   available,
-  baseUrl,
+  linkPrefix,
   ttlDays,
 }: {
   available: number;
-  baseUrl: string;
+  /** Everything before the code in a shareable link (lib/invites/link.ts), computed on the server. */
+  linkPrefix: string;
   ttlDays: { bound: number; open: number };
 }) {
   const [state, action] = useActionState(issueInviteAction, null);
@@ -84,7 +85,7 @@ export function InviteIssueForm({
           <p className="text-[14px] leading-snug text-ink-2">{state.message}</p>
           <p className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-[15px] tracking-[0.06em] text-ink">{state.data.code}</span>
-            <CopyButton value={`${baseUrl}/join/${state.data.code}`} label="Copy link" copiedMessage="Link copied" size="xs" className="h-10 px-3 sm:h-7 sm:px-2.5" />
+            <CopyButton value={`${linkPrefix}${state.data.code}`} label="Copy link" copiedMessage="Link copied" size="xs" className="h-10 px-3 sm:h-7 sm:px-2.5" />
           </p>
         </div>
       ) : null}

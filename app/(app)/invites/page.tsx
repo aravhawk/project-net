@@ -7,9 +7,10 @@ import { Ticket } from "@/components/invite/ticket";
 import { Page, PageHeader, RailSection } from "@/components/shell/page";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
-import { APP_URL, INVITE_DAILY_LIMIT, INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN } from "@/lib/env";
+import { APP_URL, INVITE_DAILY_LIMIT, INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN, inviteLinkBase } from "@/lib/env";
 import { longDate, memberNo, plural } from "@/lib/format";
 import { inviteUrl } from "@/lib/invites/email";
+import { inviteLinkPrefix } from "@/lib/invites/link";
 import { listInvitees, listMyInvites, type MyInvite } from "@/lib/invites/queries";
 import { getSlotSummary } from "@/lib/invites/slots";
 import { loadMemberRef } from "@/lib/members/refs";
@@ -96,7 +97,7 @@ export default async function InvitesPage() {
         <h2 id="issue-title" className="mb-5 text-sm font-semibold text-ink">
           Invite someone
         </h2>
-        <InviteIssueForm available={slots.unlimited ? 1 : slots.available} baseUrl={APP_URL} ttlDays={{ bound: INVITE_TTL_DAYS_BOUND, open: INVITE_TTL_DAYS_OPEN }} />
+        <InviteIssueForm available={slots.unlimited ? 1 : slots.available} linkPrefix={inviteLinkPrefix(inviteLinkBase, APP_URL)} ttlDays={{ bound: INVITE_TTL_DAYS_BOUND, open: INVITE_TTL_DAYS_OPEN }} />
         <p className="mt-5 max-w-[56ch] text-[13px] leading-relaxed text-ink-3">
           Invite people you’d vouch for.{slots.unlimited ? null : ` Up to ${INVITE_DAILY_LIMIT} a day.`}
         </p>
