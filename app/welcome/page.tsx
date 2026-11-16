@@ -21,7 +21,7 @@ export default async function WelcomePage() {
     <AuthFrame line={`Welcome, ${viewer.legalName.split(/\s+/)[0]}.`} width="wide">
       <StepProgress steps={STEPS} current={3} className="mb-10" />
       <AuthHeading title="How it works here" eyebrow={`Member ${memberNo(viewer.memberNo)}`} />
-      <Basics slots={slots.unlimited ? null : slots.cap} shortcut={mac ? "⌘ K" : "Ctrl K"} />
+      <Basics slots={slots.unlimited ? null : slots.cap} shortcut={mac ? ["⌘", "K"] : ["Ctrl", "K"]} />
     </AuthFrame>
   );
 }

@@ -38,7 +38,7 @@ export async function blockAction(targetId: string, on: boolean) {
   if (res.ok) {
     revalidatePath("/u/[handle]", "page");
     revalidatePath("/home");
-    revalidatePath("/search");
+    revalidatePath("/tags/[tag]", "page");
   }
   return res;
 }

@@ -17,6 +17,8 @@ import {
   type Icon,
 } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
+import { openPalette } from "@/components/shell/command-palette";
+import { SearchShortcut, useModifierKey } from "@/components/shell/shortcut";
 
 export type NavViewer = {
   handle: string;
@@ -29,13 +31,14 @@ export type NavViewer = {
   invitesAvailable: number;
 };
 
-type Item = { href: string; label: string; icon: Icon; match?: (p: string) => boolean; badge?: "notifications" };
+type Item = { href: string; label: string; icon: Icon; match?: (p: string) => boolean; badge?: "notifications"; palette?: true };
 
 export function navItems(v: NavViewer): Item[] {
   const items: Item[] = [
     { href: "/home", label: "Home", icon: HouseSimpleIcon },
     { href: "/spaces", label: "Spaces", icon: SquaresFourIcon, match: (p) => p.startsWith("/spaces") || p.startsWith("/s/") },
-    { href: "/search", label: "Search", icon: MagnifyingGlassIcon },
+    // Search is the command palette, not a page: this row opens it.
+    { href: "#search", label: "Search", icon: MagnifyingGlassIcon, palette: true },
     { href: "/notifications", label: "Notifications", icon: BellSimpleIcon, badge: "notifications" },
     { href: "/saved", label: "Saved", icon: BookmarkSimpleIcon },
     { href: "/invites", label: "Invites", icon: TicketIcon },
@@ -136,24 +139,37 @@ function useIntendedPath(path: string) {
   return { intended: pressed && pressed.from === path ? pressed.href : path, onPress };
 }
 
+const RAIL_ROW = "relative flex h-10 items-center gap-3 rounded-md px-2.5 text-[15px] transition-colors md:justify-center lg:justify-start";
+
 /** Desktop rail (md: icons only, lg+: labels). */
 export function RailNav({ viewer }: { viewer: NavViewer }) {
   const path = usePathname();
   const { intended, onPress } = useIntendedPath(path);
   const unread = useUnread();
-  // The shortcut hint depends on the platform, which the server cannot know: draw it once the client has chosen
-  // (fading in) rather than printing a Mac key and swapping it for "Ctrl" right after hydration.
-  const mod = useSyncExternalStore(
-    () => () => {},
-    () => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl "),
-    () => "",
-  );
+  const mod = useModifierKey();
   const items = navItems(viewer);
   return (
     <nav aria-label="Primary" className="grid gap-0.5">
       {items.map((item) => {
         const active = isActive(item, intended);
         const Icon = item.icon;
+        if (item.palette) {
+          return (
+            <button
+              key={item.href}
+              type="button"
+              onClick={openPalette}
+              aria-haspopup="dialog"
+              aria-keyshortcuts={mod === "⌘" ? "Meta+K" : "Control+K"}
+              title={mod ? `${item.label} (${mod === "⌘" ? "⌘K" : "Ctrl+K"})` : item.label}
+              className={cn(RAIL_ROW, "w-full text-left text-ink-2 hover:bg-paper-2/70 hover:text-ink")}
+            >
+              <Icon className="size-5 shrink-0" />
+              <span className="md:sr-only lg:not-sr-only">{item.label}</span>
+              <SearchShortcut className="ml-auto hidden lg:inline-flex" />
+            </button>
+          );
+        }
         return (
           <Link
             key={item.href}
@@ -162,18 +178,10 @@ export function RailNav({ viewer }: { viewer: NavViewer }) {
             aria-current={isActive(item, path) ? "page" : undefined}
             data-haptic="selection"
             title={item.label}
-            className={cn(
-              "relative flex h-10 items-center gap-3 rounded-md px-2.5 text-[15px] transition-colors md:justify-center lg:justify-start",
-              active ? "bg-paper-2 font-medium text-ink" : "text-ink-2 hover:bg-paper-2/70 hover:text-ink",
-            )}
+            className={cn(RAIL_ROW, active ? "bg-paper-2 font-medium text-ink" : "text-ink-2 hover:bg-paper-2/70 hover:text-ink")}
           >
             <Icon weight={active ? "fill" : "regular"} className="size-5 shrink-0" />
             <span className="md:sr-only lg:not-sr-only">{item.label}</span>
-            {item.href === "/search" && mod ? (
-              <kbd aria-hidden className="ml-auto hidden font-mono text-[11px] text-ink-3 animate-in fade-in-0 duration-300 lg:block">
-                {mod}K
-              </kbd>
-            ) : null}
             {item.badge ? <UnreadDot show={unread > 0} className="md:absolute md:top-2 md:right-2 lg:static lg:ml-auto" /> : null}
           </Link>
         );

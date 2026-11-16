@@ -10,7 +10,6 @@ import {
   followingFeed,
   profileFeed,
   savedFeed,
-  searchEntries,
   spaceFeed,
   tagFeed,
   collectionFeed,
@@ -31,7 +30,6 @@ export const feedScopeSchema = z.discriminatedUnion("feed", [
   z.object({ feed: z.literal("space"), slug: z.string().min(1).max(80), kind, status }),
   z.object({ feed: z.literal("profile"), handle: z.string().min(1).max(40), kind, status }),
   z.object({ feed: z.literal("tag"), tag: z.string().min(1).max(60), kind, status }),
-  z.object({ feed: z.literal("search"), q: z.string().min(1).max(200), kind, status }),
   z.object({ feed: z.literal("saved"), kind, status }),
   z.object({ feed: z.literal("collection"), id: z.uuid(), kind, status }),
 ]);
@@ -66,8 +64,6 @@ export async function loadFeedPage(
     }
     case "tag":
       return tagFeed(db, viewer, scope.tag, f);
-    case "search":
-      return searchEntries(db, viewer, scope.q, f);
     case "saved":
       return savedFeed(db, viewer, f);
     case "collection": {

@@ -95,7 +95,7 @@ export function MutedList({ members: initialMembers, tags: initialTags }: { memb
           <ul className="divide-y divide-rule border-y border-rule">
             {tags.map((t) => (
               <li key={t} className="flex items-center gap-3 py-2.5">
-                <Link href={`/search?tag=${encodeURIComponent(t)}`} className="min-w-0 flex-1 truncate font-mono text-sm text-ink hover:underline">
+                <Link href={`/tags/${encodeURIComponent(t)}`} className="min-w-0 flex-1 truncate font-mono text-sm text-ink hover:underline">
                   #{t}
                 </Link>
                 <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => unmuteTag(t)} aria-label={`Unmute tag ${t}`}>

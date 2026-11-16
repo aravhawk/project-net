@@ -14,6 +14,7 @@ import {
   FileTextIcon,
   FlaskIcon,
   GearSixIcon,
+  HashIcon,
   HouseSimpleIcon,
   LightbulbIcon,
   MagnifyingGlassIcon,
@@ -31,6 +32,7 @@ import { paletteSearchAction, type PaletteHit } from "@/app/actions/palette";
 import { cn } from "@/lib/utils";
 import { haptic } from "@/lib/haptics";
 import { startNavigationProgress } from "@/components/shell/navigation-progress";
+import { Keycap } from "@/components/ui/kbd";
 
 type Command = { id: string; label: string; group: string; icon: Icon; keys?: string; meta?: string; run: () => void };
 
@@ -39,14 +41,15 @@ const isTyping = (el: EventTarget | null) => {
   return Boolean(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)));
 };
 
-/** Open the palette from anywhere (the rail's search row uses this). */
+/** Open the palette from anywhere (the rail's search row and the phone's search button use this). */
 export function openPalette() {
   window.dispatchEvent(new Event("pn:palette"));
 }
 
 /**
- * Command palette and keyboard shortcuts for the whole app.
- * Cmd/Ctrl+K or "/" opens it. "g" then a letter goes to a page, "n" starts an entry, "j" and "k" walk a feed.
+ * Search and commands for the whole app: members, tags and entries as you type, plus pages and actions. There is no
+ * separate search page. Cmd/Ctrl+K or "/" opens it, and so does any page URL with `?search=1` (the installed app's
+ * Search shortcut). "g" then a letter goes to a page, "n" starts an entry, "j" and "k" walk a feed.
  */
 export function CommandPalette({ handle, staff }: { handle: string; staff: boolean }) {
   const router = useRouter();
@@ -55,6 +58,8 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [hits, setHits] = useState<PaletteHit[]>([]);
+  // The query `hits` answers, so "nothing found" waits for the answer instead of flashing while it loads.
+  const [answered, setAnswered] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
   const pendingG = useRef(0);
 
@@ -115,19 +120,13 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
       id: `hit-${i}-${h.href}`,
       label: h.title,
       meta: h.meta,
-      group: h.type === "member" ? "Members" : "Entries",
-      icon: h.type === "member" ? UserIcon : FileTextIcon,
+      group: h.type === "member" ? "Members" : h.type === "tag" ? "Tags" : "Entries",
+      icon: h.type === "member" ? UserIcon : h.type === "tag" ? HashIcon : FileTextIcon,
       run: () => go(h.href),
     }));
-    const search: Command = {
-      id: "search",
-      label: `Search for “${q}”`,
-      group: "Search",
-      icon: MagnifyingGlassIcon,
-      run: () => go(q.startsWith("#") ? `/search?tag=${encodeURIComponent(q.slice(1))}` : `/search?q=${encodeURIComponent(q)}`),
-    };
-    return [...matched, ...found, search];
+    return [...matched, ...found];
   }, [q, commands, hits, go]);
+  const waiting = q.length >= 2 && answered !== q;
 
   // Live results, debounced. Stale responses are dropped.
   useEffect(() => {
@@ -135,7 +134,9 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
     let alive = true;
     const t = setTimeout(async () => {
       const res = await paletteSearchAction(q);
-      if (alive && res.ok) setHits(res.data);
+      if (!alive) return;
+      if (res.ok) setHits(res.data);
+      setAnswered(q);
     }, 140);
     return () => {
       alive = false;
@@ -206,11 +207,21 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
     };
   }, [handle, router]);
 
+  // The installed app's Search shortcut opens any page with ?search=1. Open once, then take the parameter off the URL.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("search")) return;
+    url.searchParams.delete("search");
+    window.history.replaceState(window.history.state, "", url);
+    openPalette();
+  }, []);
+
   const onOpenChange = (v: boolean) => {
     setOpen(v);
     if (!v) {
       setQuery("");
       setHits([]);
+      setAnswered("");
       setActive(0);
     }
   };
@@ -240,7 +251,7 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
               aria-label="Search or run a command"
               autoComplete="off"
               spellCheck={false}
-              placeholder="Search people, entries, pages"
+              placeholder="Search people, entries, tags, pages"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -261,7 +272,7 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
               }}
               className="h-13 min-w-0 flex-1 bg-transparent py-4 text-base text-ink outline-none placeholder:text-ink-3"
             />
-            <kbd className="hidden rounded-sm border border-rule px-1.5 py-0.5 font-mono text-[11px] text-ink-3 sm:block">Esc</kbd>
+            <Keycap className="hidden sm:inline-flex">Esc</Keycap>
           </div>
           <ul id="pn-palette-list" ref={listRef} role="listbox" className="m-0 max-h-[min(24rem,56vh)] list-none overflow-y-auto p-1.5">
             {items.map((c, i) => {
@@ -290,13 +301,26 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
                     <Icon aria-hidden className={cn("size-[18px] shrink-0", on ? "text-signal" : "text-ink-3")} />
                     <span className="min-w-0 flex-1 truncate">{c.label}</span>
                     {c.meta ? <span className="max-w-[40%] shrink-0 truncate text-[13px] text-ink-3">{c.meta}</span> : null}
-                    {c.keys ? <kbd className="shrink-0 font-mono text-[11px] tracking-wide text-ink-3">{c.keys}</kbd> : null}
+                    {c.keys ? (
+                      <span aria-hidden className="hidden shrink-0 items-center gap-1 sm:flex">
+                        {c.keys.split(" ").map((k) => (
+                          <Keycap key={k} className="h-5 min-w-5 px-1 text-[11px]">
+                            {k}
+                          </Keycap>
+                        ))}
+                      </span>
+                    ) : null}
                     {on && !c.keys ? <ArrowElbowDownLeftIcon aria-hidden className="size-3.5 shrink-0 text-ink-3" /> : null}
                   </button>
                 </li>
               );
             })}
           </ul>
+          {items.length === 0 && !waiting ? (
+            <p role="status" className="px-4 pt-1 pb-5 text-[15px] text-ink-2">
+              Nothing found for “{q}”. Check the spelling, try fewer words, or search for a handle without the @.
+            </p>
+          ) : null}
           <p className="hidden items-center gap-4 border-t border-rule px-4 py-2 font-mono text-[11px] text-ink-3 sm:flex">
             <span>↑↓ move</span>
             <span>↵ open</span>

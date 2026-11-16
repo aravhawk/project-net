@@ -3,10 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
+import { requireActiveMember } from "@/lib/auth/viewer";
 import { toResult } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
-import { searchTags } from "@/lib/feed/queries";
 import { muteMember, muteTag, unmuteMember, unmuteTag } from "@/lib/social/mutes";
 import { followTag, unfollowTag } from "@/lib/social/tags";
 
@@ -15,7 +14,7 @@ const tagText = z.string().max(80);
 
 function fresh() {
   revalidatePath("/home");
-  revalidatePath("/search");
+  revalidatePath("/tags/[tag]", "page");
   revalidatePath("/notifications");
   revalidatePath("/settings", "layout");
   revalidatePath("/u/[handle]", "page");
@@ -55,14 +54,5 @@ export async function muteMemberAction(targetId: string, on: boolean) {
     if (on) await muteMember(db, viewer.id, target);
     else await unmuteMember(db, viewer.id, target);
     fresh();
-  });
-}
-
-/** As-you-type tag suggestions for the search box. */
-export async function suggestTagsAction(query: string) {
-  const viewer = await requireActiveMember();
-  return toResult(async () => {
-    const q = z.string().max(60).parse(query);
-    return searchTags(await getDb(), { id: viewer.id, staff: isStaff(viewer) }, q, 6);
   });
 }

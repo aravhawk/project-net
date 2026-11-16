@@ -207,19 +207,6 @@ export async function countTagEntries(db: DbOrTx, viewer: FeedViewer, tag: strin
   return row?.n ?? 0;
 }
 
-/** Most used tags over the last 30 days, for the empty search state. */
-export async function activeTags(db: DbOrTx, limit = 12) {
-  const rows = await db.execute<{ tag: string; n: number }>(sql`
-    select t.tag, count(*)::int as n
-    from ${entries} e, unnest(e.tags) as t(tag)
-    where e.deleted_at is null and e.hidden_at is null and e.published_at > now() - interval '30 days'
-    group by t.tag
-    order by n desc, t.tag asc
-    limit ${limit}
-  `);
-  return rows.rows.map((r) => ({ tag: r.tag, count: Number(r.n) }));
-}
-
 export type TagResult = { tag: string; count: number };
 
 function escapeLikeTag(s: string) {
@@ -228,7 +215,7 @@ function escapeLikeTag(s: string) {
 
 /**
  * Tags matching what the viewer typed (prefix matches first, then contains), with how many visible entries carry
- * each. Used for search results and as-you-type suggestions.
+ * each. Used by the search palette.
  */
 export async function searchTags(db: DbOrTx, viewer: FeedViewer, query: string, limit = 8): Promise<TagResult[]> {
   const q = query.trim().replace(/^#+/, "").toLowerCase().replace(/[\s_]+/g, "-").slice(0, 32);

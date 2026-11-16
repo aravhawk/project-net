@@ -34,7 +34,7 @@ export function ProjectRow({ card }: { card: EntryCard }) {
             {card.commentCount}
           </span>
           {card.tags.slice(0, 4).map((t) => (
-            <Link key={t} href={`/search?tag=${encodeURIComponent(t)}`} className="relative z-10 font-mono text-ink-3 hover:text-ink hover:underline max-sm:-my-3 max-sm:py-3">
+            <Link key={t} href={`/tags/${encodeURIComponent(t)}`} className="relative z-10 font-mono text-ink-3 hover:text-ink hover:underline max-sm:-my-3 max-sm:py-3">
               #{t}
             </Link>
           ))}
