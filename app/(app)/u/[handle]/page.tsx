@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -31,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import { UnderlineTabs } from "@/components/feed/tabs";
 import { MoreEntries } from "@/components/feed/more-entries";
 import { ProjectRow } from "@/components/feed/project-row";
-import { FeedSkeleton } from "@/components/feed/skeleton";
+import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
 
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
   const { handle } = await params;
@@ -57,6 +56,9 @@ export default async function ProfilePage({
   const db = await getDb();
   const profile = await getProfile(db, handle, { id: viewer.id, staff: viewer.role !== "member" });
   if (!profile) notFound();
+  // Collections sit above the tabs, so they must be known before the first paint: streaming them in later pushed
+  // the tabs and the feed down by a whole section.
+  const collections = profile.viewerBlocked ? [] : await listMemberCollections(db, feedViewer({ id: viewer.id, role: viewer.role }), profile.ref.id);
 
   const tabParam = pick(sp.tab);
   const tab: Tab = (TABS as readonly string[]).includes(tabParam ?? "") ? (tabParam as Tab) : "projects";
@@ -80,11 +82,7 @@ export default async function ProfilePage({
           <UnmuteButton targetId={profile.ref.id} name={profile.ref.legalName} />
         </div>
       ) : null}
-      {!profile.viewerBlocked ? (
-        <Suspense fallback={null}>
-          <ProfileCollectionsSection viewer={{ id: viewer.id, role: viewer.role }} profile={profile} />
-        </Suspense>
-      ) : null}
+      {!profile.viewerBlocked ? <ProfileCollections collections={collections} isSelf={profile.isSelf} /> : null}
       {profile.viewerBlocked ? (
         <div className="mx-4 mt-2 flex flex-wrap items-center justify-between gap-3 border-y border-rule py-4 sm:mx-6">
           <p className="inline-flex items-center gap-2 text-[15px] text-ink-2">
@@ -102,9 +100,9 @@ export default async function ProfilePage({
             />
           </div>
           <div className="mt-5">
-            <Suspense key={tab} fallback={<FeedSkeleton rows={3} />}>
+            <FeedSuspense key={tab} fallback={<FeedSkeleton rows={3} />}>
               <ProfileFeed viewer={{ id: viewer.id, role: viewer.role }} scope={scope} tab={tab} profile={profile} />
-            </Suspense>
+            </FeedSuspense>
           </div>
         </>
       )}
@@ -199,11 +197,6 @@ function ProfileHeader({ profile }: { profile: Profile }) {
       </dl>
     </header>
   );
-}
-
-async function ProfileCollectionsSection({ viewer, profile }: { viewer: { id: string; role: "member" | "moderator" | "founder" }; profile: Profile }) {
-  const collections = await listMemberCollections(await getDb(), feedViewer(viewer), profile.ref.id);
-  return <ProfileCollections collections={collections} isSelf={profile.isSelf} />;
 }
 
 function VerificationBadge({ badge }: { badge: ProfileBadge }) {
