@@ -100,7 +100,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
 }
 
 function AuditEntry({ row: r }: { row: AuditRow }) {
-  const reason = typeof r.meta.reason === "string" ? r.meta.reason : null;
+  // Moderation rows carry a reason; bug reports carry the member's one line summary.
+  const reason = typeof r.meta.reason === "string" ? r.meta.reason : typeof r.meta.summary === "string" ? r.meta.summary : null;
   const hasMeta = Object.keys(r.meta).length > 0;
   return (
     <div className="grid gap-x-6 gap-y-1 px-4 py-3 sm:px-6 md:grid-cols-[11rem_minmax(0,1fr)_14rem] md:items-baseline">

@@ -101,6 +101,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "clerk.user_rejected": "Sign-up rejected",
   "founder.create": "Founder created",
   "founder.update": "Founder updated",
+  "bug.report": "Bug reported",
 };
 
 export function auditActionLabel(action: string) {

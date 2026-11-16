@@ -8,6 +8,7 @@ import {
   ArrowElbowDownLeftIcon,
   BellSimpleIcon,
   BookmarkSimpleIcon,
+  BugIcon,
   CompassIcon,
   CubeIcon,
   FileTextIcon,
@@ -97,6 +98,7 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
       { id: "light", label: "Light theme", group: "Appearance", icon: SunIcon, run: () => (setTheme("light"), setOpen(false)) },
       { id: "dark", label: "Dark theme", group: "Appearance", icon: MoonIcon, run: () => (setTheme("dark"), setOpen(false)) },
       { id: "basics", label: "How it works here", group: "Help", icon: LightbulbIcon, run: () => go("/welcome") },
+      { id: "report-bug", label: "Report a bug", group: "Help", icon: BugIcon, run: () => go("/report-bug") },
     ];
     if (staff) list.splice(8, 0, nav("mod", "Moderation", "/mod", ShieldCheckIcon));
     return list;

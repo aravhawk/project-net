@@ -56,7 +56,7 @@ Required in production (the server refuses to start without them, with one messa
 | `RESEND_API_KEY`, `MAIL_FROM` | Email |
 | `OPENAI_API_KEY` | Image moderation (without it every image is held for human review) |
 
-Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `SUPPORT_EMAIL` (shown to suspended members), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up.
+Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up.
 
 ## Netlify
 

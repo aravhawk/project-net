@@ -19,6 +19,8 @@ export const LIMITS = {
   /** Mutes, blocks, tag follows and space joins: cheap, but each changes feed queries for the member. */
   social: { max: 300, windowSec: 86400 },
   profile: { max: 60, windowSec: 86400 },
+  /** Bug reports reach the people who run the network (audit log and support inbox), so keep them occasional. */
+  bugReport: { max: 10, windowSec: 86400 },
 } as const;
 
 export async function rateLimit(db: DbOrTx, action: keyof typeof LIMITS, userId: string) {
