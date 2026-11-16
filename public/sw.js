@@ -20,7 +20,7 @@ var policy = self.PnSwPolicy;
  * the precache, so changing the offline page makes this file change, which makes browsers install a fresh worker.
  * lib/pwa/sw.test.ts fails with the new value when the files change without it.
  */
-var PRECACHE_REVISION = "515701447f96";
+var PRECACHE_REVISION = "ee7cdd05a701";
 
 var PRECACHE = policy.PRECACHE_PREFIX + PRECACHE_REVISION;
 var STATIC = policy.STATIC_CACHE;
