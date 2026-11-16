@@ -69,9 +69,14 @@ export function GoogleJoin({ ticket }: { ticket: string | null }) {
     );
   }
   return (
-    <p role="status" className="inline-flex items-center gap-2 text-[15px] text-ink-2">
-      <GoogleLogoIcon aria-hidden className="size-4" /> Taking you to Google
-    </p>
+    <div className="grid gap-4">
+      <p role="status" className="inline-flex items-center gap-2 text-[15px] text-ink-2">
+        <GoogleLogoIcon aria-hidden className="size-4" /> Taking you to Google
+      </p>
+      {/* Clerk's bot protection shows its challenge here when it is unsure. Without this element it falls back to an
+          invisible check that blocks a flagged visitor outright, with no way to prove they are human. */}
+      <div id="clerk-captcha" />
+    </div>
   );
 }
 
