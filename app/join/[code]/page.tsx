@@ -61,8 +61,8 @@ export default async function JoinPage({ params }: { params: Promise<{ code: str
     >
       <AuthHeading title="You have been invited" eyebrow="Invitation">
         <p>
-          {invite.issuer.legalName} invited you to The Project Network. Confirm your email address, with a link or with
-          Google, to start setting up your account.
+          {invite.issuer.legalName} invited you to The Project Network. Confirm your email address with a link or with
+          Google, then set up your account.
         </p>
       </AuthHeading>
       <Ticket

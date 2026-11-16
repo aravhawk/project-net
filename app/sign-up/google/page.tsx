@@ -11,7 +11,7 @@ export default async function GoogleJoinPage({ searchParams }: { searchParams: S
   return (
     <AuthFrame line="Confirm your email, then add your name." width="narrow">
       <AuthHeading title="Continue with Google">
-        <p>Use the Google account with the email address your invitation was sent to.</p>
+        <p>Use the Google account that has the email address you entered.</p>
       </AuthHeading>
       <GoogleJoin ticket={ticket} />
     </AuthFrame>

@@ -16,6 +16,7 @@ const PROCESSORS: { name: string; job: string }[] = [
   { name: "Cloudflare", job: "serving images, scanning them for known child sexual abuse material, and receiving mail sent to our address" },
   { name: "Resend", job: "sending the emails we send you, such as sign-in links and digests" },
   { name: "OpenAI", job: "automated moderation: images you upload are sent to its moderation service" },
+  { name: "Google", job: "only if you choose to sign in or join with it, to confirm your email address" },
   { name: "GitHub and ORCID", job: "only if you choose to connect them to earn a verified checkmark" },
 ];
 
