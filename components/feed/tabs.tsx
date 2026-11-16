@@ -33,6 +33,7 @@ export function UnderlineTabs({ items, label, id, className }: { items: TabItem[
                 href={item.href}
                 scroll={false}
                 aria-current={item.active ? "page" : undefined}
+                data-haptic="selection"
                 onClick={() => setClicked(item.href)}
                 className={cn(
                   "relative inline-flex h-11 items-center text-[15px] transition-colors",

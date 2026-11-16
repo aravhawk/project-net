@@ -35,6 +35,7 @@ export function StatusControl({
             value={status}
             checked={value === status}
             onChange={() => onChange(status)}
+            data-haptic="selection"
             className="sr-only"
           />
           {PROJECT_STATUS_LABEL[status]}

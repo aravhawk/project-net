@@ -104,6 +104,7 @@ export function RailNav({ viewer }: { viewer: NavViewer }) {
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
+            data-haptic="selection"
             title={item.label}
             className={cn(
               "relative flex h-10 items-center gap-3 rounded-md px-2.5 text-[15px] transition-colors md:justify-center lg:justify-start",
@@ -161,6 +162,7 @@ export function TabBar({ viewer }: { viewer: NavViewer }) {
               <Link
                 href={t.href}
                 aria-current={active ? "page" : undefined}
+                data-haptic="selection"
                 className={cn(
                   "relative flex h-14 flex-col items-center justify-center gap-0.5 text-[11px]",
                   active ? "text-ink" : "text-ink-3",

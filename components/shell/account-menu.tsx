@@ -22,7 +22,7 @@ import type { NavViewer } from "./nav";
 function ClerkSignOutItem() {
   const { signOut } = useClerk();
   return (
-    <DropdownMenuItem onSelect={() => signOut({ redirectUrl: "/" })}>
+    <DropdownMenuItem data-haptic="tap" onSelect={() => signOut({ redirectUrl: "/" })}>
       <SignOutIcon /> Sign out
     </DropdownMenuItem>
   );
@@ -30,7 +30,7 @@ function ClerkSignOutItem() {
 
 function DevSignOutItem() {
   return (
-    <DropdownMenuItem onSelect={() => devSignOutAction()}>
+    <DropdownMenuItem data-haptic="tap" onSelect={() => devSignOutAction()}>
       <SignOutIcon /> Sign out
     </DropdownMenuItem>
   );

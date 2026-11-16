@@ -96,6 +96,7 @@ export function MarkdownEditor({
             aria-selected={tab === "write"}
             aria-controls={`${uid}-panel`}
             tabIndex={tab === "write" ? 0 : -1}
+            data-haptic="selection"
             className={tabClass(tab === "write")}
             onClick={() => setTab("write")}
           >
@@ -108,6 +109,7 @@ export function MarkdownEditor({
             aria-selected={tab === "preview"}
             aria-controls={`${uid}-panel`}
             tabIndex={tab === "preview" ? 0 : -1}
+            data-haptic="selection"
             className={tabClass(tab === "preview")}
             onClick={() => void showPreview()}
           >
