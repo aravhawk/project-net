@@ -30,7 +30,7 @@ describe("baselineJournal", () => {
     const db = new PGlite();
     expect(await baselineJournal(sqlFor(db), FULL)).toBeNull();
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
-    expect(await journalRows(db)).toBe(5);
+    expect(await journalRows(db)).toBe(6);
   });
 
   it("does nothing when Drizzle already has a journal", async () => {
@@ -43,9 +43,9 @@ describe("baselineJournal", () => {
     const db = new PGlite();
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     await db.exec('drop table "drizzle"."__drizzle_migrations"');
-    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0003_founders_unlimited_invites");
+    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0005_terms_and_age_confirmation");
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL }); // would throw on 0000 if replayed
-    expect(await journalRows(db)).toBe(2); // the baseline row plus 0004
+    expect(await journalRows(db)).toBe(1); // only the baseline row: nothing is missing
   });
 
   it("baselines an older schema at the newest migration present, and migrate brings it up to date", async () => {
@@ -56,7 +56,7 @@ describe("baselineJournal", () => {
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     const fn = (await db.query("select prosrc from pg_proc where proname = 'pn_enforce_invite_cap'")).rows[0] as { prosrc: string };
     expect(fn.prosrc).toContain("founder"); // 0003 ran
-    expect(await journalRows(db)).toBe(3); // baseline row, 0003, 0004
+    expect(await journalRows(db)).toBe(4); // baseline row, 0003, 0004, 0005
   });
 
   it("activates members left pending when 0004 runs", async () => {

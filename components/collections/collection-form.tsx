@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { COLLECTION_LIMITS, type CollectionVisibility } from "@/lib/collections/validation";
+import { COLLECTION_LIMITS, type CollectionVisibility } from "@/lib/collections/limits";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { cn } from "@/lib/utils";

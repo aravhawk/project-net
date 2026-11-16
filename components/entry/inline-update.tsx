@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PlusIcon, SpinnerGapIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { LIMITS } from "@/lib/entries/validation";
+import { LIMITS } from "@/lib/entries/limits";
 import { createEntryAction } from "@/app/(app)/new/actions";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";

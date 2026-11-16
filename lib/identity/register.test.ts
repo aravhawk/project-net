@@ -19,7 +19,7 @@ async function reserved(email = "grace@example.com", inviterOverrides: Partial<t
   return { inviter, invite, email };
 }
 
-const base = { legalName: "Grace Hopper", handle: "grace_h", acceptCoc: true };
+const base = { legalName: "Grace Hopper", handle: "grace_h", acceptCoc: true, acceptTerms: true, confirmAge: true };
 
 describe("registerMember", () => {
   it("creates an active member, redeems the invite, follows and notifies the inviter and records lineage", async () => {
@@ -36,6 +36,8 @@ describe("registerMember", () => {
       email,
     });
     expect(user.cocAcceptedAt).not.toBeNull();
+    expect(user.termsAcceptedAt).not.toBeNull();
+    expect(user.ageConfirmedAt).not.toBeNull();
     // Verification is optional now: the member is active (and the inviter told) from registration.
     expect(user.activatedAt).not.toBeNull();
     expect(user.onboardedAt).toBeNull();
@@ -53,6 +55,23 @@ describe("registerMember", () => {
     await expect(registerMember(db, { ...base, acceptCoc: false, identityId: "dev:x", email, inviteId: invite.id })).rejects.toMatchObject({
       code: "coc_required",
     });
+  });
+
+  it("requires the terms and privacy policy", async () => {
+    const { invite, email } = await reserved();
+    await expect(registerMember(db, { ...base, acceptTerms: false, identityId: "dev:x", email, inviteId: invite.id })).rejects.toMatchObject({
+      code: "terms_required",
+    });
+  });
+
+  it("requires confirming the minimum age, and creates nobody when it is missing", async () => {
+    const { invite, email } = await reserved();
+    await expect(registerMember(db, { ...base, confirmAge: false, identityId: "dev:x", email, inviteId: invite.id })).rejects.toMatchObject({
+      code: "age_required",
+    });
+    expect(await db.select().from(users).where(eq(users.email, email))).toHaveLength(0);
+    const [row] = await db.select().from(invites).where(eq(invites.id, invite.id));
+    expect(row.status).toBe("open");
   });
 
   it("only redeems for the email the invitation was reserved for", async () => {

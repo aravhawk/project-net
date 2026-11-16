@@ -5,6 +5,9 @@ import path from "node:path";
 /** Runs one SQL string and returns its rows. A `pg` Pool, a PGlite client or a Neon pool all fit with a one line wrapper. */
 export type Sql = (query: string) => Promise<Record<string, unknown>[]>;
 
+const TERMS_COLUMN =
+  "select column_name as t from information_schema.columns where table_name = 'users' and column_name = 'terms_accepted_at'";
+
 /**
  * Probes for what each migration leaves behind, in journal order. Used only when a database has our tables but no
  * Drizzle journal rows (it was set up outside `drizzle-kit migrate`). Add a probe when a migration adds structure that
@@ -18,6 +21,9 @@ const PROBES: ((sql: Sql) => Promise<boolean>)[] = [
     const rows = await sql("select prosrc from pg_proc where proname = 'pn_enforce_invite_cap'");
     return typeof rows[0]?.prosrc === "string" && (rows[0].prosrc as string).includes("founder");
   },
+  // 0004 only changed data and left nothing to probe, so it counts as applied when its successor's structure is there.
+  async (sql) => exists(sql, TERMS_COLUMN),
+  async (sql) => exists(sql, TERMS_COLUMN),
 ];
 
 async function exists(sql: Sql, query: string): Promise<boolean> {

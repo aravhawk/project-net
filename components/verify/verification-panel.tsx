@@ -36,6 +36,7 @@ export function VerificationPanel({
   feedback,
   heading = "h2",
   devSkip = true,
+  connected = [],
   className,
 }: {
   next: "/onboarding" | "/settings/identity";
@@ -45,6 +46,8 @@ export function VerificationPanel({
   heading?: "h2" | "h4";
   /** Offer the development skip (still only under development auth). Off in settings, where the member is already verified. */
   devSkip?: boolean;
+  /** Providers the member has already linked. They are not offered again; a domain can always be added. */
+  connected?: ("github" | "orcid")[];
   className?: string;
 }) {
   const query = `?next=${encodeURIComponent(next)}`;
@@ -53,7 +56,7 @@ export function VerificationPanel({
       <VerifyNotice feedback={feedback ?? null} canReport={next === "/settings/identity"} />
 
       <div className="divide-y divide-rule">
-        {github.enabled ? (
+        {github.enabled && !connected.includes("github") ? (
           <Method icon={<GithubLogoIcon />} title="GitHub" heading={heading}>
             <p className={copy}>We read your public name and account number. We cannot see your repositories and never post anything.</p>
             <Button asChild variant="outline" className="h-11 w-full sm:w-auto sm:justify-self-start sm:px-5">
@@ -64,7 +67,7 @@ export function VerificationPanel({
           </Method>
         ) : null}
 
-        {orcid.enabled ? (
+        {orcid.enabled && !connected.includes("orcid") ? (
           <Method icon={<IdentificationCardIcon />} title="ORCID" heading={heading}>
             <p className={copy}>ORCID confirms your iD and the name on your record. We ask for the authenticate permission only, which reads nothing else.</p>
             <Button asChild variant="outline" className="h-11 w-full sm:w-auto sm:justify-self-start sm:px-5">

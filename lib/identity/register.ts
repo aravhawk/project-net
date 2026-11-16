@@ -19,7 +19,14 @@ export type RegisterInput = {
   handle: string;
   bio?: string | null;
   acceptCoc: boolean;
+  /** Accepted the Terms of Service and the Privacy Policy. */
+  acceptTerms: boolean;
+  /** Confirmed they are at least MIN_AGE years old. */
+  confirmAge: boolean;
 };
+
+/** Youngest age at which anyone may join. The Terms of Service and the sign-up form state the same number. */
+export const MIN_AGE = 13;
 
 /**
  * Onboarding step 1 (SPEC §9): in one transaction lock the invite, create the member (active at once: verification is
@@ -27,11 +34,16 @@ export type RegisterInput = {
  * anything ambiguous for human review, and audit. The users row is the gate to the app; nothing else grants access.
  */
 export async function registerMember(db: Db, input: RegisterInput): Promise<User> {
+  if (!input.confirmAge) throw new UserError(`You must be at least ${MIN_AGE} years old to join.`, "age_required");
+  if (!input.acceptTerms) {
+    throw new UserError("Please read and accept the terms of service and privacy policy to continue.", "terms_required");
+  }
   if (!input.acceptCoc) throw new UserError("Please read and accept the code of conduct to continue.", "coc_required");
   const legalName = cleanLegalName(input.legalName);
   const bio = cleanProfileText("Bio", input.bio, 280);
   const handle = normalizeHandle(input.handle);
   const email = input.email.trim().toLowerCase();
+  const now = new Date();
 
   try {
     return await db.transaction(async (tx) => {
@@ -58,11 +70,13 @@ export async function registerMember(db: Db, input: RegisterInput): Promise<User
           legalName,
           bio,
           status: "active",
-          activatedAt: new Date(),
+          activatedAt: now,
           nameStatus: nameFlag ? "pending" : "unchecked",
           invitedById: invite.issuerId,
           inviteId: invite.id,
-          cocAcceptedAt: new Date(),
+          cocAcceptedAt: now,
+          termsAcceptedAt: now,
+          ageConfirmedAt: now,
         })
         .returning();
 

@@ -10,18 +10,72 @@ import { Field, Input, Textarea } from "@/components/ui/field";
 import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 
 const BIO_MAX = 280;
+/** Mirrors MIN_AGE in lib/identity/register.ts (that module is server only). */
+const MIN_AGE = 13;
+
+function LegalLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener" className="text-signal underline underline-offset-4">
+      {children}
+    </a>
+  );
+}
+
+function Agreement({
+  id,
+  name,
+  checked,
+  onChange,
+  error,
+  children,
+}: {
+  id: string;
+  name: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  error?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid gap-2">
+      <label htmlFor={id} className="flex cursor-pointer items-start gap-3 text-[15px] leading-snug text-ink">
+        <input
+          id={id}
+          name={name}
+          type="checkbox"
+          required
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          data-haptic="selection"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          className="mt-0.5 size-5 shrink-0 cursor-pointer accent-signal"
+        />
+        <span>{children}</span>
+      </label>
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="text-[13px] leading-snug text-danger">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 
-/** Onboarding step 1: official name, handle, optional bio, code of conduct. */
+/** Onboarding step 1: official name, handle, optional bio, age, terms and code of conduct. */
 export function ProfileStep() {
   const [state, action] = useActionState(registerAction, null);
   useFormHaptics(state);
   const id = useId();
   const [bio, setBio] = useState("");
+  // React clears uncontrolled fields after a form action finishes, even a failed one, so the typed name stays in state.
+  const [name, setName] = useState("");
+  const [agreed, setAgreed] = useState({ age: false, terms: false, coc: false });
   const nameError = fieldError(state, "legalName");
   const bioError = fieldError(state, "bio");
   const cocError = fieldError(state, "coc");
-  const general = formError(state, ["legalName", "handle", "bio", "coc"]);
+  const general = formError(state, ["legalName", "handle", "bio", "coc", "terms", "age"]);
 
   return (
     <form action={action} noValidate className="grid gap-7">
@@ -34,6 +88,8 @@ export function ProfileStep() {
         <Input
           id={`${id}-name`}
           name="legalName"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
           autoComplete="name"
           required
           maxLength={100}
@@ -73,31 +129,17 @@ export function ProfileStep() {
       </Field>
 
       <fieldset className="grid gap-4 border-t border-rule pt-6">
-        <legend className="sr-only">Code of conduct</legend>
-        <label htmlFor={`${id}-coc`} className="flex cursor-pointer items-start gap-3 text-[15px] leading-snug text-ink">
-          <input
-            id={`${id}-coc`}
-            name="coc"
-            type="checkbox"
-            required
-            data-haptic="selection"
-            aria-invalid={cocError ? true : undefined}
-            aria-describedby={cocError ? `${id}-coc-error` : undefined}
-            className="mt-0.5 size-5 shrink-0 cursor-pointer accent-signal"
-          />
-          <span>
-            I agree to the{" "}
-            <a href="/conduct" target="_blank" rel="noopener" className="text-signal underline underline-offset-4">
-              code of conduct
-            </a>
-            .
-          </span>
-        </label>
-        {cocError ? (
-          <p id={`${id}-coc-error`} role="alert" className="text-[13px] leading-snug text-danger">
-            {cocError}
-          </p>
-        ) : null}
+        <legend className="sr-only">Age, terms and code of conduct</legend>
+        <Agreement id={`${id}-age`} name="age" checked={agreed.age} onChange={(v) => setAgreed((a) => ({ ...a, age: v }))} error={fieldError(state, "age")}>
+          I am at least {MIN_AGE} years old.
+        </Agreement>
+        <Agreement id={`${id}-terms`} name="terms" checked={agreed.terms} onChange={(v) => setAgreed((a) => ({ ...a, terms: v }))} error={fieldError(state, "terms")}>
+          I agree to the <LegalLink href="/terms">terms of service</LegalLink> and the{" "}
+          <LegalLink href="/privacy">privacy policy</LegalLink>.
+        </Agreement>
+        <Agreement id={`${id}-coc`} name="coc" checked={agreed.coc} onChange={(v) => setAgreed((a) => ({ ...a, coc: v }))} error={cocError}>
+          I agree to the <LegalLink href="/conduct">code of conduct</LegalLink>.
+        </Agreement>
       </fieldset>
 
       {general ? (

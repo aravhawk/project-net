@@ -60,6 +60,8 @@ const unreadStore = (() => {
   let timer: number | undefined;
   const subs = new Set<() => void>();
   const load = async () => {
+    // A tab nobody is looking at does not need to ask; the focus and visibility handlers below catch up on return.
+    if (document.visibilityState === "hidden") return;
     try {
       const res = await fetch("/api/notifications/unread", { cache: "no-store" });
       if (!res.ok) return;
@@ -78,12 +80,14 @@ const unreadStore = (() => {
         void load();
         timer = window.setInterval(load, 30_000);
         window.addEventListener("focus", load);
+        document.addEventListener("visibilitychange", load);
       }
       return () => {
         subs.delete(notify);
         if (subs.size === 0) {
           window.clearInterval(timer);
           window.removeEventListener("focus", load);
+          document.removeEventListener("visibilitychange", load);
         }
       };
     },

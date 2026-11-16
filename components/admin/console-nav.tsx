@@ -20,7 +20,7 @@ export type ConsoleNavItem = {
 export function ConsoleNav({ items, label, className }: { items: ConsoleNavItem[]; label: string; className?: string }) {
   const path = usePathname();
   return (
-    <nav aria-label={label} className={cn("-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6", className)}>
+    <nav aria-label={label} className={cn("-mx-4 no-scrollbar overflow-x-auto px-4 sm:-mx-6 sm:px-6", className)}>
       <ul className="flex min-w-max gap-6 border-b border-rule">
         {items.map((item) => {
           const active = item.exact ? path === item.href : path === item.href || path.startsWith(`${item.href}/`);

@@ -1,0 +1,181 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { LegalPage, type LegalSection } from "@/components/legal/legal-page";
+import { LEGAL_MIN_AGE, legalContactEmail } from "@/lib/legal";
+
+export const metadata: Metadata = {
+  title: "Privacy policy",
+  description: "What The Project Network collects, why, who handles it and how you control it.",
+  robots: { index: false, follow: false },
+};
+
+const PROCESSORS: { name: string; job: string }[] = [
+  { name: "Clerk", job: "sign-in: your email address and your sessions" },
+  { name: "Neon", job: "our database, which holds the account and content described above" },
+  { name: "Netlify", job: "hosting, and storage for uploaded images" },
+  { name: "Cloudflare", job: "serving images, scanning them for known child sexual abuse material, and receiving mail sent to our address" },
+  { name: "Resend", job: "sending the emails we send you, such as sign-in links and digests" },
+  { name: "OpenAI", job: "automated moderation: images you upload are sent to its moderation service" },
+  { name: "GitHub and ORCID", job: "only if you choose to connect them to earn a verified checkmark" },
+];
+
+export default function PrivacyPage() {
+  const email = legalContactEmail();
+  const sections: LegalSection[] = [
+    {
+      title: "What we collect",
+      body: (
+        <>
+          <p>
+            <strong className="font-medium text-ink">What you give us.</strong> Your email address, your real name and
+            handle, and anything you add to your profile: a bio, location, pronouns, links and a photo. Everything you
+            post or do: entries, comments, images, signals, follows, saves, collections, mutes, blocks, flags and appeals,
+            and your notification settings. If you connect GitHub, ORCID or a domain, the account name or identifier it
+            gives us.
+          </p>
+          <p>
+            <strong className="font-medium text-ink">What we record.</strong> When you registered and accepted these
+            policies, when you were last active, which invitation you joined with, and an audit log of significant actions
+            such as moderation decisions. To limit abuse we keep short-lived rate limit counters keyed to a hashed form of
+            your network address, not the address itself.
+          </p>
+          <p>
+            <strong className="font-medium text-ink">What stays on your device.</strong> A sign-in session cookie, and
+            preferences such as light or dark theme and haptic feedback. We do not use advertising or analytics cookies,
+            and we load no third-party tracking scripts.
+          </p>
+        </>
+      ),
+    },
+    {
+      title: "Who sees what",
+      body: (
+        <>
+          <p>
+            Your name, handle, profile and posts are visible to signed-in members, not to the public. Your real name is
+            always shown. We never show publicly who invited whom. Your email address is not shown to other members, though moderators can see it when they handle a report.
+            Saves, mutes, blocks and private collections are visible only to you.
+          </p>
+        </>
+      ),
+    },
+    {
+      title: "Why we use it",
+      body: (
+        <ul>
+          <li>to run your account and the network, and to show you the work of the people you follow;</li>
+          <li>to send sign-in links, notifications and the daily digest you have not turned off;</li>
+          <li>to keep the network safe: moderation, abuse prevention and security;</li>
+          <li>to meet legal obligations and answer valid requests from the authorities.</li>
+        </ul>
+      ),
+    },
+    {
+      title: "We do not sell your data",
+      body: (
+        <p>
+          We do not sell or rent personal information, we show no ads, and we do not use your content to train
+          artificial intelligence models. There is no algorithmic ranking built on profiles of you.
+        </p>
+      ),
+    },
+    {
+      title: "Services that handle it for us",
+      body: (
+        <>
+          <p>We use a small number of providers, who may process data only to provide their service to us:</p>
+          <ul>
+            {PROCESSORS.map((p) => (
+              <li key={p.name}>
+                <strong className="font-medium text-ink">{p.name}</strong>: {p.job}.
+              </li>
+            ))}
+          </ul>
+          <p>
+            These providers may store data in the United States and other countries. We may also disclose information
+            when the law requires it or to protect people from serious harm.
+          </p>
+        </>
+      ),
+    },
+    {
+      title: "How long we keep it",
+      body: (
+        <>
+          <p>
+            We keep your account and content while your account exists. When you ask to delete your account, nothing is
+            removed for 30 days, so you can change your mind. After that we delete your profile, entries, comments,
+            images, saves and settings, and your sign-in account at Clerk. A bare record that the account existed, with
+            no name, email or content, stays so invitation records remain intact. Short-lived counters and backups
+            age out on their own, and some records of moderation decisions may be kept where needed for safety or the
+            law.
+          </p>
+        </>
+      ),
+    },
+    {
+      title: "Your choices and rights",
+      body: (
+        <>
+          <p>
+            In Settings you can edit your profile, change notification and digest settings, download everything you made
+            as a JSON file, and delete your account. Depending on where you live, you may have further rights, such as
+            access, correction, deletion, objection and complaint to a data protection authority. Write to us and we
+            will help.
+          </p>
+        </>
+      ),
+    },
+    {
+      title: "Children",
+      body: (
+        <p>
+          The Project Network is not for anyone under {LEGAL_MIN_AGE}, and we do not knowingly collect information from
+          children that young. If you believe a child under {LEGAL_MIN_AGE} has an account, write to us and we will
+          remove it.
+        </p>
+      ),
+    },
+    {
+      title: "Security",
+      body: (
+        <p>
+          Connections are encrypted, there are no passwords to leak, uploaded images are re-encoded to remove hidden
+          metadata such as location, and access to member data is limited to the people who need it. No service can
+          promise perfect security.
+        </p>
+      ),
+    },
+    {
+      title: "Changes and contact",
+      body: (
+        <>
+          <p>
+            When this policy changes in a way that matters, we tell members in the app or by email. The date at the top
+            shows the latest version. Read the{" "}
+            <Link href="/terms" className="text-signal underline underline-offset-4">terms of service</Link> for the
+            rest of the agreement.
+          </p>
+          <p>
+            Questions, requests and complaints:{" "}
+            <a href={`mailto:${email}`} className="text-signal underline underline-offset-4">{email}</a>.
+          </p>
+        </>
+      ),
+    },
+  ];
+
+  return (
+    <LegalPage
+      current="/privacy"
+      title="Privacy policy"
+      intro={
+        <p>
+          The Project Network is a small, invitation-only place for people to share their work under their real names.
+          This page explains what we collect, why, who handles it, and the control you have.
+        </p>
+      }
+      sections={sections}
+    />
+  );
+}
