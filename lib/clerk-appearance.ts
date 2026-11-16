@@ -24,11 +24,15 @@ const base = {
     socialButtonsBlockButtonText: "text-[15px] font-medium text-ink",
     dividerLine: "bg-rule",
     dividerText: "text-ink-3",
-    footer: "bg-transparent",
+    // Clerk paints the footer ("Secured by Clerk", the sign-up prompt) as a gray strip: a gradient background image on
+    // `footer` and a border plus padding on each `footerItem`. Clear all of it so the footer sits on the page.
+    footer: "mt-3 bg-transparent bg-none",
+    footerItem: "border-0 bg-transparent bg-none px-0 py-3",
+    footerAction: "bg-transparent bg-none border-0 p-0",
     footerActionText: "text-ink-2",
     footerActionLink: "text-signal underline underline-offset-4 hover:text-signal",
     formResendCodeLink: "text-signal",
-    identityPreview: "rounded-md border border-rule bg-transparent",
+    identityPreview: "w-full justify-between rounded-md border border-rule bg-transparent px-3 py-1.5",
     identityPreviewText: "text-ink",
     identityPreviewEditButton: "text-signal",
     alert: "rounded-md border border-danger/40 bg-danger-wash text-danger",
@@ -43,10 +47,20 @@ const base = {
   },
 } as const;
 
-/** SignIn and SignUp: the page supplies its own heading, so Clerk's header is hidden. */
+/**
+ * SignIn and SignUp: on the first step the page supplies its own heading, so Clerk's header is hidden there. Every
+ * later step ("Check your email", "Enter the code", "Choose another method") keeps Clerk's header, because it is the
+ * only text telling the member what to do next. Clerk marks the step on the card (`cl-signIn-start`, `cl-signIn-emailCode`
+ * and so on), which is what these selectors key off.
+ */
 export const clerkAppearance = {
   variables: base.variables,
-  elements: { ...base.elements, header: "hidden" },
+  elements: {
+    ...base.elements,
+    header: "mb-5 items-stretch text-left [.cl-signIn-start_&]:hidden [.cl-signUp-start_&]:hidden",
+    headerTitle: "type-display text-left text-[1.375rem] text-ink",
+    headerSubtitle: "mt-1 text-left text-[15px] leading-snug text-ink-2",
+  },
 };
 
 /** UserProfile keeps its own page headings. */
