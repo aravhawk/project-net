@@ -7,6 +7,7 @@ import { fieldError, formError } from "@/components/forms/form-message";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Field, Input } from "@/components/ui/field";
 import { memberNo } from "@/lib/format";
+import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 
 export type DevMember = { email: string; legalName: string; handle: string; memberNo: number; status: string };
 
@@ -16,6 +17,7 @@ export type DevMember = { email: string; legalName: string; handle: string; memb
  */
 export function DevSignIn({ members }: { members: DevMember[] }) {
   const [state, action] = useActionState(devSignInAction, null);
+  useFormHaptics(state);
   const id = useId();
   const emailError = fieldError(state, "email");
   const general = formError(state, ["email"]);

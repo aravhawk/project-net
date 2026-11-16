@@ -58,7 +58,7 @@ export function RevokeInvite({ inviteId, code }: { inviteId: string; code: strin
               Keep invitation
             </Button>
           </DialogClose>
-          <Button type="button" variant="destructive" onClick={revoke} disabled={pending} aria-busy={pending}>
+          <Button type="button" variant="destructive" data-haptic="heavy" onClick={revoke} disabled={pending} aria-busy={pending}>
             {pending ? "Cancelling" : "Cancel invitation"}
           </Button>
         </DialogFooter>

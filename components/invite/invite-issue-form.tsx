@@ -7,6 +7,7 @@ import { CopyButton } from "@/components/forms/copy-button";
 import { fieldError, formError } from "@/components/forms/form-message";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Field, Input } from "@/components/ui/field";
+import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 
 /**
  * Issue an invitation. Leave the email blank for a shareable link, or enter one to bind the invitation to that
@@ -22,6 +23,7 @@ export function InviteIssueForm({
   ttlDays: { bound: number; open: number };
 }) {
   const [state, action] = useActionState(issueInviteAction, null);
+  useFormHaptics(state);
   const id = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const emailError = fieldError(state, "email");

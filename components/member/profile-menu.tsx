@@ -82,7 +82,7 @@ export function ProfileMenu({
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="button" variant="destructive" disabled={pending} onClick={() => run(true)}>
+            <Button type="button" variant="destructive" data-haptic="heavy" disabled={pending} onClick={() => run(true)}>
               {pending ? "Blocking" : "Block"}
             </Button>
           </DialogFooter>
