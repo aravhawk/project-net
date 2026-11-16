@@ -63,6 +63,8 @@ Uploads go to `POST /api/uploads` (4 MB cap, because Netlify Functions accept ab
 - `/media/<id>` checks access and moderation status, then serves the image or redirects to a signed media-host URL.
 - `/m/<id>/<variant>` is the Cloudflare-proxied media host route: signed, expiring, cookie-free, and re-checked against the database on every request that reaches the origin.
 
+Images inside entry and comment bodies are stored as `/media/<id>`. When a page is read, `lib/entries/inline-media.ts` looks them up in one query and points approved ones straight at the signed media-host URL, with their width and height, so the browser skips the redirect and the text does not jump. Anything not approved keeps its `/media/<id>` src.
+
 See [deployment.md](deployment.md#media-host-and-csam-scanning) for how Cloudflare fits in.
 
 ## PWA

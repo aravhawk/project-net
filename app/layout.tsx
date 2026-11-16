@@ -7,11 +7,16 @@ import { APP_URL } from "@/lib/env";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
-const newsreader = Newsreader({
-  variable: "--font-newsreader",
+const newsreader = Newsreader({ variable: "--font-newsreader", subsets: ["latin"], style: "normal", axes: ["opsz"] });
+// The italic is the same family (both register as "Newsreader"), declared on its own so it is not preloaded: the "Pn"
+// stamp is drawn as outlines, so only an emphasized word in a serif heading needs this file, and the browser fetches
+// it only then.
+const newsreaderItalic = Newsreader({
+  variable: "--font-newsreader-italic",
   subsets: ["latin"],
-  style: ["normal", "italic"],
+  style: "italic",
   axes: ["opsz"],
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -43,7 +48,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={cn("h-full antialiased", geistSans.variable, geistMono.variable, newsreader.variable)}
+      className={cn("h-full antialiased", geistSans.variable, geistMono.variable, newsreader.variable, newsreaderItalic.variable)}
     >
       <body className="min-h-full pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         <Providers>{children}</Providers>

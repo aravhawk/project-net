@@ -8,7 +8,7 @@ import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { getViewableCollection } from "@/lib/collections/service";
 import { parseKind, pick, type SearchParams } from "@/lib/feed/params";
-import { feedViewer, loadFeedPage, type FeedScope } from "@/lib/feed/scope";
+import { feedViewer, loadResolvedFeedPage, type FeedScope } from "@/lib/feed/scope";
 import { plural } from "@/lib/format";
 import { Page, EmptyState } from "@/components/shell/page";
 import { EntryList } from "@/components/entry/entry-row";
@@ -20,6 +20,7 @@ import { CollectionManage } from "@/components/collections/collection-manage";
 import { VerifiedMark } from "@/components/member/verified-mark";
 
 type Props = { params: Promise<{ id: string }>; searchParams: SearchParams };
+type CollectionScope = Extract<FeedScope, { feed: "collection" }>;
 
 const load = cache(async (id: string) => {
   const viewer = await requireActiveMember();
@@ -41,7 +42,7 @@ export default async function CollectionPage({ params, searchParams }: Props) {
   if (!loaded) notFound();
   const { viewer, collection: c } = loaded;
   const kind = parseKind(pick((await searchParams).kind));
-  const scope: FeedScope = { feed: "collection", id: c.id, kind };
+  const scope: CollectionScope = { feed: "collection", id: c.id, kind };
   const back = c.isOwner ? { href: "/saved", label: "Saved" } : { href: `/u/${c.owner.handle}`, label: c.owner.legalName };
 
   return (
@@ -92,11 +93,12 @@ async function CollectionFeed({
   owner,
 }: {
   viewer: { id: string; role: "member" | "moderator" | "founder" };
-  scope: FeedScope;
+  scope: CollectionScope;
   collectionId: string;
   owner: boolean;
 }) {
-  const page = await loadFeedPage(await getDb(), feedViewer(viewer), scope);
+  // The page already checked the viewer may see this collection; `scope` still goes to MoreEntries, which checks again.
+  const page = await loadResolvedFeedPage(await getDb(), feedViewer(viewer), scope, collectionId);
   const own = owner ? collectionId : undefined;
   if (page.cards.length === 0) {
     return scope.kind ? (

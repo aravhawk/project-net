@@ -295,4 +295,33 @@ describe("backlinks", () => {
     await createEntry(db, grace, { kind: "note", spaceId, tags: ["t"], body: "unrelated" });
     expect(await findBacklinkIds(db, id)).toEqual([n]);
   });
+
+  it("matches what a case-insensitive body search for /e/<id> matched: any case, full URLs, deeper paths", async () => {
+    const { id } = await createEntry(db, ada, project());
+    const { id: other } = await createEntry(db, ada, project({ title: "Other" }));
+    const at = (h: number) => new Date(Date.now() - h * 3600_000);
+    const note = async (body: string, h: number) => {
+      const [row] = await db
+        .insert(entries)
+        .values({ kind: "note", authorId: grace.id, spaceId, bodyMd: body, publishedAt: at(h) })
+        .returning({ id: entries.id });
+      return row.id;
+    };
+    const upper = await note(`See /E/${id.toUpperCase()} for the design.`, 1);
+    const url = await note(`[tide](https://theprojectnet.com/e/${id}/edit) and /e/${other}`, 2);
+    await note(`Only /e/${other} and /e/not-a-uuid and e/${id} without the slash`, 3);
+    await note(`/e/${id.slice(0, 35)}`, 4); // one character short
+    await db.insert(entries).values({ kind: "note", authorId: grace.id, spaceId, bodyMd: `/e/${id}`, deletedAt: new Date() });
+    expect(await findBacklinkIds(db, id)).toEqual([upper, url]);
+    const viaBodySearch = await db.execute<{ id: string }>(
+      sql`select id from entries where id <> ${id} and deleted_at is null and body_md ilike ${`%/e/${id}%`} order by published_at desc`,
+    );
+    expect(viaBodySearch.rows.map((r) => r.id)).toEqual([upper, url]);
+    expect(await findBacklinkIds(db, id.toUpperCase())).toEqual([upper, url]);
+    expect(await findBacklinkIds(db, other)).toContain(url);
+
+    // Editing the body keeps the links current.
+    await db.update(entries).set({ bodyMd: "No links any more" }).where(eq(entries.id, upper));
+    expect(await findBacklinkIds(db, id)).toEqual([url]);
+  });
 });

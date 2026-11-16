@@ -326,7 +326,9 @@ export async function findBacklinkIds(db: DbOrTx, entryId: string, limit = 8): P
         isNull(entries.deletedAt),
         isNull(entries.hiddenAt),
         eq(users.status, "active"),
-        sql`${entries.bodyMd} ilike ${`%/e/${entryId}%`}`,
+        // linked_entry_ids holds every /e/<uuid> in the body (see pn_entry_links in drizzle/0006), so this indexed
+        // containment test finds the same entries as `body_md ilike '%/e/<id>%'` without scanning every body.
+        sql`${entries.linkedEntryIds} @> array[${entryId}::uuid]`,
       ),
     )
     .orderBy(sql`${entries.publishedAt} desc`)

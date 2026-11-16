@@ -13,9 +13,9 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
-import { getProfile, safeUrl, type Profile, type ProfileBadge } from "@/lib/profile/queries";
+import { getProfileWithCollections, safeUrl, type Profile, type ProfileBadge } from "@/lib/profile/queries";
 import { pick, type SearchParams } from "@/lib/feed/params";
-import { feedViewer, loadFeedPage, type FeedScope } from "@/lib/feed/scope";
+import { feedViewer, loadResolvedFeedPage, type FeedScope } from "@/lib/feed/scope";
 import { longDate, memberNo } from "@/lib/format";
 import { Page, EmptyState } from "@/components/shell/page";
 import { Avatar } from "@/components/member/avatar";
@@ -24,7 +24,6 @@ import { FollowButton } from "@/components/member/follow-button";
 import { UnmuteButton } from "@/components/member/mute-controls";
 import { Prose } from "@/components/entry/prose";
 import { ProfileCollections } from "@/components/collections/profile-collections";
-import { listMemberCollections } from "@/lib/collections/service";
 import { ProfileMenu, UnblockButton } from "@/components/member/profile-menu";
 import { EntryList } from "@/components/entry/entry-row";
 import { Button } from "@/components/ui/button";
@@ -37,6 +36,8 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   const { handle } = await params;
   return { title: `@${handle}` };
 }
+
+type ProfileScope = Extract<FeedScope, { feed: "profile" }>;
 
 const TABS = ["projects", "research", "all"] as const;
 type Tab = (typeof TABS)[number];
@@ -55,15 +56,15 @@ export default async function ProfilePage({
   const viewer = await requireActiveMember();
   const [{ handle }, sp] = await Promise.all([params, searchParams]);
   const db = await getDb();
-  const profile = await getProfile(db, handle, { id: viewer.id, staff: viewer.role !== "member" });
-  if (!profile) notFound();
   // Collections sit above the tabs, so they must be known before the first paint: streaming them in later pushed
-  // the tabs and the feed down by a whole section.
-  const collections = profile.viewerBlocked ? [] : await listMemberCollections(db, feedViewer({ id: viewer.id, role: viewer.role }), profile.ref.id);
+  // the tabs and the feed down by a whole section. They are read alongside the profile, not after it.
+  const loaded = await getProfileWithCollections(db, handle, { id: viewer.id, staff: viewer.role !== "member" });
+  if (!loaded) notFound();
+  const { profile, collections } = loaded;
 
   const tabParam = pick(sp.tab);
   const tab: Tab = (TABS as readonly string[]).includes(tabParam ?? "") ? (tabParam as Tab) : "projects";
-  const scope: FeedScope = {
+  const scope: ProfileScope = {
     feed: "profile",
     handle: profile.ref.handle,
     kind: tab === "projects" ? "project" : tab === "research" ? "research" : undefined,
@@ -229,11 +230,12 @@ async function ProfileFeed({
   profile,
 }: {
   viewer: { id: string; role: "member" | "moderator" | "founder" };
-  scope: FeedScope;
+  scope: ProfileScope;
   tab: Tab;
   profile: Profile;
 }) {
-  const page = await loadFeedPage(await getDb(), feedViewer(viewer), scope);
+  // The page already resolved the handle; `scope` still goes to MoreEntries for the next pages.
+  const page = await loadResolvedFeedPage(await getDb(), feedViewer(viewer), scope, profile.ref.id);
   const name = profile.isSelf ? "You haven’t" : `${profile.ref.legalName} hasn’t`;
 
   if (page.cards.length === 0) {

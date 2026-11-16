@@ -83,12 +83,16 @@ describe("proxy matcher and the PWA files", () => {
       "/icons/icon-maskable-512.png",
       "/icons/shortcut-new.png",
       "/screenshots/wide-home.png",
+      "/icon",
+      "/apple-icon",
+      "/opengraph-image",
+      "/robots.txt",
     ]) {
       expect(await matchesProxy(path), path).toBe(false);
     }
   });
 
   it("still runs for pages and APIs", async () => {
-    for (const path of ["/", "/home", "/sign-in", "/e/42", "/api/uploads", "/media/abc"]) expect(await matchesProxy(path), path).toBe(true);
+    for (const path of ["/", "/home", "/sign-in", "/e/42", "/api/uploads", "/media/abc", "/icons", "/iconography", "/icon/x"]) expect(await matchesProxy(path), path).toBe(true);
   });
 });

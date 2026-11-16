@@ -10,13 +10,14 @@ import { excerpt, longDate, memberNo, plural } from "@/lib/format";
 import { hydrateEntryCards, type EntryCard } from "@/lib/entries/cards";
 import {
   findComment,
-  listBacklinkIds,
   listSignalers,
   listUpdateIds,
+  loadBacklinkCards,
   loadCommentTree,
   loadEntryDetail,
   type EntryDetail,
 } from "@/lib/entries/detail";
+import { resolveInlineMedia, resolveTreeMedia } from "@/lib/entries/inline-media";
 import type { Link as EntryLink } from "@/lib/db/schema";
 import { cn } from "@/lib/utils";
 import { Page, RailSection } from "@/components/shell/page";
@@ -49,7 +50,7 @@ function headline(d: EntryDetail) {
   const { entry, parent } = d;
   if (entry.title) return entry.title;
   if (entry.kind === "update") return parent?.title ? `Update to ${parent.title}` : "Update";
-  return excerpt(entry.bodyMd, 70) || "Note";
+  return excerpt(entry.bodyMd ?? "", 70) || "Note";
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -206,13 +207,14 @@ export default async function EntryPage({ params }: Props) {
   const dv = { id: viewer.id, staff };
   const kind = entry.kind;
 
-  const [updateIds, backlinkIds, signalers, tree] = await Promise.all([
-    kind === "project" ? listUpdateIds(db, dv, entry.id) : Promise.resolve([]),
-    listBacklinkIds(db, dv, entry.id),
+  // Each branch chains its own second step, so none waits for the slowest first step. At most two round trips deep.
+  const [updateCards, backlinkCards, signalers, tree, bodyHtml] = await Promise.all([
+    kind === "project" ? listUpdateIds(db, dv, entry.id).then((ids) => hydrateEntryCards(db, ids, viewer.id)) : Promise.resolve([]),
+    loadBacklinkCards(db, dv, entry.id),
     flags.isAuthor ? listSignalers(db, entry.id) : Promise.resolve([]),
-    loadCommentTree(db, dv, entry),
+    loadCommentTree(db, dv, entry).then((t) => resolveTreeMedia(db, t)),
+    resolveInlineMedia(db, entry.bodyHtml),
   ]);
-  const [updateCards, backlinkCards] = await Promise.all([hydrateEntryCards(db, updateIds, viewer.id), hydrateEntryCards(db, backlinkIds, viewer.id)]);
   const accepted = kind === "ask" ? findComment(tree, entry.acceptedCommentId) : null;
   const answered = kind === "ask" && Boolean(entry.acceptedCommentId);
 
@@ -412,12 +414,12 @@ export default async function EntryPage({ params }: Props) {
           </>
         ) : null}
 
-        {entry.bodyHtml ? (
+        {bodyHtml ? (
           <div className="px-4 sm:px-6">
             {kind === "note" ? (
-              <Prose html={entry.bodyHtml} className="text-[1.375rem] leading-[1.5] tracking-[-0.005em] md:text-[1.625rem] md:leading-[1.45]" />
+              <Prose html={bodyHtml} className="text-[1.375rem] leading-[1.5] tracking-[-0.005em] md:text-[1.625rem] md:leading-[1.45]" />
             ) : (
-              <Prose html={entry.bodyHtml} large />
+              <Prose html={bodyHtml} large />
             )}
           </div>
         ) : null}

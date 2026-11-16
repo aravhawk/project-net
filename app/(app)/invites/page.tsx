@@ -12,7 +12,7 @@ import { longDate, memberNo, plural } from "@/lib/format";
 import { inviteUrl } from "@/lib/invites/email";
 import { inviteLinkPrefix } from "@/lib/invites/link";
 import { listInvitees, listMyInvites } from "@/lib/invites/queries";
-import { getSlotSummary } from "@/lib/invites/slots";
+import { getViewerSlotSummary } from "@/lib/invites/slots";
 import { loadMemberRef } from "@/lib/members/refs";
 import { VerifiedMark } from "@/components/member/verified-mark";
 
@@ -22,7 +22,7 @@ export default async function InvitesPage() {
   const viewer = await requireActiveMember();
   const db = await getDb();
   const [slots, mine, invitees, inviter] = await Promise.all([
-    getSlotSummary(db, viewer.id),
+    getViewerSlotSummary(viewer),
     listMyInvites(db, viewer.id),
     listInvitees(db, viewer.id),
     viewer.invitedById ? loadMemberRef(db, viewer.invitedById) : Promise.resolve(null),

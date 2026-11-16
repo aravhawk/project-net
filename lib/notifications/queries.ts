@@ -2,8 +2,8 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbOrTx } from "@/lib/db";
-import { entries, notifications, type Notification } from "@/lib/db/schema";
-import { loadMemberRefs } from "@/lib/members/refs";
+import { entries, notifications, uploads, users, verifications, type Notification } from "@/lib/db/schema";
+import { toMemberRef, type MemberRefRow } from "@/lib/members/refs";
 import type { MemberRef } from "@/components/member/member-name";
 import { describeNotification, notificationHref, type NotificationParts } from "./text";
 
@@ -60,6 +60,7 @@ export async function listNotifications(
     }
   }
   const parent = alias(entries, "parent_entry");
+  const actorAvatar = alias(uploads, "actor_avatar");
   const rows = await db
     .select({
       n: notifications,
@@ -68,6 +69,16 @@ export async function listNotifications(
       entryTitle: entries.title,
       entryKind: entries.kind,
       parentTitle: parent.title,
+      // The actor's display ref is joined in (as hydrateEntryCards does for authors) rather than loaded after the list.
+      actor: {
+        id: users.id,
+        handle: users.handle,
+        legalName: users.legalName,
+        memberNo: users.memberNo,
+        avatarUploadId: users.avatarUploadId,
+        avatarStatus: actorAvatar.status,
+        verified: sql<boolean>`exists (select 1 from ${verifications} v where v.user_id = ${users.id})`,
+      },
     })
     .from(notifications)
     .leftJoin(
@@ -79,9 +90,13 @@ export async function listNotifications(
       ),
     )
     .leftJoin(parent, eq(parent.id, entries.parentId))
+    .leftJoin(users, eq(users.id, notifications.actorId))
+    .leftJoin(actorAvatar, eq(actorAvatar.id, users.avatarUploadId))
     .where(
       and(
         mine(userId),
+        // Implied by the condition below; stated on its own, it gives the index scan a range to start from.
+        cur ? sql`${notifications.createdAt} <= ${cur.at}::timestamptz` : undefined,
         cur
           ? or(
               sql`${notifications.createdAt} < ${cur.at}::timestamptz`,
@@ -94,12 +109,9 @@ export async function listNotifications(
     .limit(limit + 1);
 
   const page = rows.slice(0, limit);
-  const refs = await loadMemberRefs(
-    db,
-    page.map((r) => r.n.actorId).filter((x): x is string => Boolean(x)),
-  );
   const items = page.map((r): NotificationItem => {
-    const actor = r.n.actorId ? (refs.get(r.n.actorId) ?? null) : null;
+    // A joined actor has every column set (they are not null in the table); no row (no actor) leaves them all null.
+    const actor = r.actor?.id ? toMemberRef(r.actor as MemberRefRow) : null;
     const available = Boolean(r.n.entryId) ? Boolean(r.entryId) : true;
     const entryTitle =
       r.n.type === "project_update" && r.entryKind === "update" ? (r.parentTitle ?? r.entryTitle) : (r.entryTitle ?? r.parentTitle);

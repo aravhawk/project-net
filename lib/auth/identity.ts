@@ -1,5 +1,6 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { clerkEnabled, devAuthEnabled, getSessionSecret } from "@/lib/env";
@@ -35,6 +36,22 @@ export async function getIdentity(): Promise<Identity | null> {
   return { id: `dev:${email}`, email };
 }
 
+/**
+ * The Clerk user behind an identity, fetched once per request: a new member's onboarding page needs it for the
+ * viewer lookup, the email and the invitation code, and each is otherwise its own HTTP call to Clerk. Null when the
+ * user is gone: a session can outlive its Clerk user for up to a minute (the account was deleted), and that is "no
+ * user", not a crash. Outside a render (actions) React's `cache` does not memoize, so each call fetches.
+ */
+const getClerkUser = cache(async (id: string) => {
+  const { clerkClient } = await import("@clerk/nextjs/server");
+  try {
+    return await (await clerkClient()).users.getUser(id);
+  } catch (err) {
+    if ((err as { status?: number })?.status === 404) return null;
+    throw err;
+  }
+});
+
 type ProofUser = {
   publicMetadata?: Record<string, unknown> | null;
   externalAccounts?: { provider: string; emailAddress?: string | null; verification?: { status?: string | null } | null }[];
@@ -62,31 +79,19 @@ export async function getIdentityEmail(identity: Identity): Promise<string | nul
 export async function getIdentityProof(identity: Identity): Promise<{ email: string | null; proven: boolean }> {
   if (identity.email) return { email: identity.email.toLowerCase(), proven: true };
   if (!clerkEnabled) return { email: null, proven: false };
-  const { clerkClient } = await import("@clerk/nextjs/server");
-  try {
-    const user = await (await clerkClient()).users.getUser(identity.id);
-    const primary = user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId);
-    if (!primary || primary.verification?.status !== "verified") return { email: null, proven: false };
-    const email = primary.emailAddress.toLowerCase();
-    return { email, proven: emailProven(user, email) };
-  } catch (err) {
-    // A session can outlive its Clerk user for up to a minute (the account was deleted). That is "no email", not a crash.
-    if ((err as { status?: number })?.status === 404) return { email: null, proven: false };
-    throw err;
-  }
+  const user = await getClerkUser(identity.id);
+  if (!user) return { email: null, proven: false };
+  const primary = user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId);
+  if (!primary || primary.verification?.status !== "verified") return { email: null, proven: false };
+  const email = primary.emailAddress.toLowerCase();
+  return { email, proven: emailProven(user, email) };
 }
 
 /** Clerk public metadata for the identity (invite code is copied here from Clerk invitations). */
 export async function getIdentityMetadata(identity: Identity): Promise<Record<string, unknown>> {
   if (!clerkEnabled) return {};
-  const { clerkClient } = await import("@clerk/nextjs/server");
-  try {
-    const user = await (await clerkClient()).users.getUser(identity.id);
-    return (user.publicMetadata ?? {}) as Record<string, unknown>;
-  } catch (err) {
-    if ((err as { status?: number })?.status === 404) return {};
-    throw err;
-  }
+  const user = await getClerkUser(identity.id);
+  return (user?.publicMetadata ?? {}) as Record<string, unknown>;
 }
 
 /** Development only: start a cookie identity for an email. */

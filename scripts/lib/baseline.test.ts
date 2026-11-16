@@ -3,10 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { baselineJournal, type Sql } from "./baseline";
 
+/** Migrations need pg_trgm, which PGlite loads only when asked (as lib/db/core.ts does). */
+const newDb = () => new PGlite({ extensions: { pg_trgm } });
 const sqlFor = (db: PGlite): Sql => async (q) => (await db.query(q)).rows as Record<string, unknown>[];
 const FULL = path.resolve("drizzle");
 
@@ -27,40 +30,40 @@ async function journalRows(db: PGlite) {
 
 describe("baselineJournal", () => {
   it("does nothing on a fresh database", async () => {
-    const db = new PGlite();
+    const db = newDb();
     expect(await baselineJournal(sqlFor(db), FULL)).toBeNull();
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
-    expect(await journalRows(db)).toBe(6);
+    expect(await journalRows(db)).toBe(7);
   });
 
   it("does nothing when Drizzle already has a journal", async () => {
-    const db = new PGlite();
+    const db = newDb();
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     expect(await baselineJournal(sqlFor(db), FULL)).toBeNull();
   });
 
   it("records a current schema that has no journal, so migrate only applies what is missing", async () => {
-    const db = new PGlite();
+    const db = newDb();
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     await db.exec('drop table "drizzle"."__drizzle_migrations"');
-    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0005_terms_and_age_confirmation");
+    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0006_index_order_backlinks_trigram");
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL }); // would throw on 0000 if replayed
     expect(await journalRows(db)).toBe(1); // only the baseline row: nothing is missing
   });
 
   it("baselines an older schema at the newest migration present, and migrate brings it up to date", async () => {
-    const db = new PGlite();
+    const db = newDb();
     await migrate(drizzle({ client: db }), { migrationsFolder: truncatedFolder(3) }); // through 0002
     await db.exec('drop table "drizzle"."__drizzle_migrations"');
     expect(await baselineJournal(sqlFor(db), FULL)).toBe("0002_completeness");
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     const fn = (await db.query("select prosrc from pg_proc where proname = 'pn_enforce_invite_cap'")).rows[0] as { prosrc: string };
     expect(fn.prosrc).toContain("founder"); // 0003 ran
-    expect(await journalRows(db)).toBe(4); // baseline row, 0003, 0004, 0005
+    expect(await journalRows(db)).toBe(5); // baseline row, 0003, 0004, 0005, 0006
   });
 
   it("activates members left pending when 0004 runs", async () => {
-    const db = new PGlite();
+    const db = newDb();
     await migrate(drizzle({ client: db }), { migrationsFolder: truncatedFolder(4) }); // through 0003
     await db.exec(
       `insert into users (email, handle, legal_name, status, identity_id) values ('p@example.org', 'pending_p', 'Pending P', 'pending_verification', 'dev:p')`,

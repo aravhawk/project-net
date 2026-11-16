@@ -1,13 +1,13 @@
 import "server-only";
 import { and, asc, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbOrTx } from "@/lib/db";
-import { entries, users, verifications, type Link as MemberLink } from "@/lib/db/schema";
-import { loadMemberRef } from "@/lib/members/refs";
+import { blocks, entries, follows, mutes, uploads, users, verifications, type Link as MemberLink } from "@/lib/db/schema";
+import { toMemberRef } from "@/lib/members/refs";
 import type { MemberRef } from "@/components/member/member-name";
 import { renderBio } from "@/lib/markdown";
-import { hasBlocked, isBlockedBy } from "@/lib/social/blocks";
-import { hasMutedMember } from "@/lib/social/mutes";
-import { getFollowCounts, isFollowing } from "@/lib/social/follows";
+import { getFollowCounts } from "@/lib/social/follows";
+import { listSharedCollectionsByHandle, type CollectionSummary } from "@/lib/collections/service";
 
 export type ProfileBadge = {
   provider: "github" | "orcid" | "domain";
@@ -18,6 +18,8 @@ export type ProfileBadge = {
 export type Profile = {
   ref: MemberRef;
   role: "member" | "moderator" | "founder";
+  /** Status is active. Staff can open other profiles, but a member who is not active shares no collections. */
+  active: boolean;
   bio: string | null;
   /** The bio rendered as sanitized markdown-lite HTML. Empty when there is no bio. */
   bioHtml: string;
@@ -68,18 +70,31 @@ export async function getProfile(
   handle: string,
   viewer: { id: string; staff: boolean },
 ): Promise<Profile | null> {
-  const [u] = await db
-    .select()
+  // The member, their display ref and the viewer's relationship to them (blocked by, blocked, following, muted) in one
+  // round trip, so the not-found and blocked cases are decided before anything else is read.
+  const avatar = alias(uploads, "avatar_upload");
+  const [row] = await db
+    .select({
+      u: users,
+      avatarStatus: avatar.status,
+      verified: sql<boolean>`exists (select 1 from ${verifications} v where v.user_id = ${users.id})`,
+      blockedBy: sql<boolean>`exists (select 1 from ${blocks} b where b.user_id = ${users.id} and b.blocked_id = ${viewer.id})`,
+      blocked: sql<boolean>`exists (select 1 from ${blocks} b where b.user_id = ${viewer.id} and b.blocked_id = ${users.id})`,
+      follows: sql<boolean>`exists (select 1 from ${follows} f where f.follower_id = ${viewer.id} and f.followee_id = ${users.id})`,
+      muted: sql<boolean>`exists (select 1 from ${mutes} m where m.user_id = ${viewer.id} and m.target_type = 'user' and m.target = ${users.id}::text)`,
+    })
     .from(users)
+    .leftJoin(avatar, eq(avatar.id, users.avatarUploadId))
     .where(eq(users.handle, handle.toLowerCase()))
     .limit(1);
-  if (!u) return null;
+  if (!row) return null;
+  const { u } = row;
   const isSelf = u.id === viewer.id;
   if (!isSelf && (u.status !== "active" || u.deletionRequestedAt) && !viewer.staff) return null;
-  if (!isSelf && (await isBlockedBy(db, viewer.id, u.id))) return null;
+  if (!isSelf && row.blockedBy) return null;
 
-  const [ref, vs, working, viewerFollows, viewerBlocked, viewerMuted, counts, bioHtml] = await Promise.all([
-    loadMemberRef(db, u.id),
+  const ref = toMemberRef({ ...u, avatarStatus: row.avatarStatus, verified: row.verified });
+  const [vs, working, counts, bioHtml] = await Promise.all([
     db
       .select({
         provider: verifications.provider,
@@ -104,13 +119,12 @@ export async function getProfile(
           )
           .limit(1)
       : Promise.resolve([]),
-    isSelf ? Promise.resolve(false) : isFollowing(db, viewer.id, u.id),
-    isSelf ? Promise.resolve(false) : hasBlocked(db, viewer.id, u.id),
-    isSelf ? Promise.resolve(false) : hasMutedMember(db, viewer.id, u.id),
     isSelf ? getFollowCounts(db, u.id) : Promise.resolve(null),
     renderBio(u.bio),
   ]);
-  if (!ref) return null;
+  const viewerFollows = !isSelf && Boolean(row.follows);
+  const viewerBlocked = !isSelf && Boolean(row.blocked);
+  const viewerMuted = !isSelf && Boolean(row.muted);
 
   const order = { github: 0, orcid: 1, domain: 2 } as const;
   const badges = vs.map(badgeFor).sort((a, b) => order[a.provider] - order[b.provider]);
@@ -118,6 +132,7 @@ export async function getProfile(
   return {
     ref,
     role: u.role,
+    active: u.status === "active",
     bio: u.bio,
     bioHtml,
     location: u.location,
@@ -134,3 +149,20 @@ export async function getProfile(
   };
 }
 
+
+/**
+ * A profile and the collections it shows, read side by side instead of one after the other. The collections follow
+ * listMemberCollections' rule: the owner sees their own; anyone else only those of an active member in no block
+ * relationship with them (a member who blocked the viewer already makes the profile null).
+ */
+export async function getProfileWithCollections(
+  db: DbOrTx,
+  handle: string,
+  viewer: { id: string; staff: boolean },
+): Promise<{ profile: Profile; collections: CollectionSummary[] } | null> {
+  const [profile, shared] = await Promise.all([getProfile(db, handle, viewer), listSharedCollectionsByHandle(db, handle)]);
+  if (!profile) return null;
+  const visible = profile.isSelf || (profile.active && !profile.viewerBlocked);
+  // The id check keeps a handle that changed between the two reads from lending one member's collections to another.
+  return { profile, collections: visible ? shared.filter((c) => c.ownerId === profile.ref.id) : [] };
+}

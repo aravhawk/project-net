@@ -4,7 +4,7 @@ import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
 import { z } from "zod";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
-import { defaultSpaceId, listOpenSpaces, listPostableProjects } from "@/lib/entries/composer-data";
+import { listJoinedSpaceIds, listOpenSpaces, listPostableProjects, pickDefaultSpaceId } from "@/lib/entries/composer-data";
 import { Page, PageHeader, EmptyState } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { KindIcon, type EntryKind } from "@/components/entry/kind-mark";
@@ -20,9 +20,15 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
   const viewer = await requireActiveMember();
   const sp = await searchParams;
   const db = await getDb();
-  const [projects, open] = await Promise.all([listPostableProjects(db, viewer.id), listOpenSpaces(db)]);
-
   const projectId = z.uuid().safeParse(sp.project);
+  // The joined spaces (for the preselected space) are read with the rest whenever the form may show, not after.
+  const mayShowForm = projectId.success || kindParam.safeParse(sp.kind).success;
+  const [projects, open, joined] = await Promise.all([
+    listPostableProjects(db, viewer.id),
+    listOpenSpaces(db),
+    mayShowForm ? listJoinedSpaceIds(db, viewer.id) : Promise.resolve([]),
+  ]);
+
   const requested = projectId.success && projects.some((p) => p.id === projectId.data) ? "update" : kindParam.safeParse(sp.kind).data;
 
   const spaceQuery = typeof sp.space === "string" && /^[a-z0-9-]+$/.test(sp.space) ? `&space=${sp.space}` : "";
@@ -90,7 +96,10 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
   const requestedSpace = typeof sp.space === "string" ? open.find((s) => s.slug === sp.space) : undefined;
   const parentId = requested === "update" && projectId.success && projects.some((p) => p.id === projectId.data) ? projectId.data : "";
   const parent = projects.find((p) => p.id === parentId);
-  const inheritedSpaceName = parent ? (await db.query.spaces.findFirst({ where: (s, { eq }) => eq(s.id, parent.spaceId) }))?.name : null;
+  // The project's space is nearly always one of the open spaces already loaded; an archived one is looked up.
+  const inheritedSpaceName = parent
+    ? (open.find((s) => s.id === parent.spaceId)?.name ?? (await db.query.spaces.findFirst({ where: (s, { eq }) => eq(s.id, parent.spaceId) }))?.name)
+    : null;
 
   return (
     <EntryForm
@@ -99,7 +108,7 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
       kind={requested as EntryKind}
       spaces={open}
       projects={projects.map((p) => ({ id: p.id, title: p.title }))}
-      initial={{ spaceId: requestedSpace?.id ?? (await defaultSpaceId(db, viewer.id, open)), parentId }}
+      initial={{ spaceId: requestedSpace?.id ?? pickDefaultSpaceId(open, joined), parentId }}
       spaceFromUrl={Boolean(requestedSpace)}
       inheritedSpaceName={inheritedSpaceName ?? null}
     />

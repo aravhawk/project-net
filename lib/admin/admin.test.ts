@@ -115,6 +115,18 @@ describe("admin services", () => {
     expect((await listAuditLog(db, { page: 99 })).page).toBe(1);
   });
 
+  it("reads the requested page, and clamps one past the end to the last page", async () => {
+    const at = (i: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, i));
+    await db.insert(auditLog).values(Array.from({ length: 45 }, (_, i) => ({ actorId: founder.id, action: `bulk.${i}`, createdAt: at(i) })));
+    const second = await listAuditLog(db, { action: "bulk.*", page: 2 });
+    expect(second).toMatchObject({ total: 45, page: 2, pages: 2 });
+    expect(second.rows.map((r) => r.action)).toEqual(["bulk.4", "bulk.3", "bulk.2", "bulk.1", "bulk.0"]);
+    const past = await listAuditLog(db, { action: "bulk.*", page: 7 });
+    expect(past.page).toBe(2);
+    expect(past.rows.map((r) => r.id)).toEqual(second.rows.map((r) => r.id));
+    expect((await listAuditLog(db, { action: "bulk.*", page: 1 })).rows[0].action).toBe("bulk.44");
+  });
+
   it("resolves audit targets to names and links instead of short ids", async () => {
     const entry = await makeEntry(db, member.id, { title: "Hydroponics rig" });
     const comment = await makeComment(db, entry.id, member.id);

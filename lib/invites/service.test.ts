@@ -4,7 +4,7 @@ import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
 import { auditLog, invites, users } from "@/lib/db/schema";
-import { getSlotSummary } from "./slots";
+import { getSlotSummary, slotSummaryFor } from "./slots";
 import {
   INVITE_CODE_RE,
   expireInvites,
@@ -154,6 +154,17 @@ describe("issueInvite", () => {
       .from(invites)
       .where(eq(invites.issuerId, issuer.id));
     expect(n).toBeLessThanOrEqual(10);
+  });
+});
+
+describe("slotSummaryFor", () => {
+  it("matches getSlotSummary from the loaded row, for members with extra slots and for founders", async () => {
+    const member = await makeUser(db, { extraSlots: 2 });
+    const founder = await makeUser(db, { role: "founder" });
+    await issueInvite(db, member.id);
+    await issueInvite(db, founder.id);
+    for (const u of [member, founder]) expect(await slotSummaryFor(db, u)).toEqual(await getSlotSummary(db, u.id));
+    expect(await slotSummaryFor(db, member)).toMatchObject({ cap: 12, pending: 1, available: 11 });
   });
 });
 

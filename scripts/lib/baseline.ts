@@ -24,6 +24,7 @@ const PROBES: ((sql: Sql) => Promise<boolean>)[] = [
   // 0004 only changed data and left nothing to probe, so it counts as applied when its successor's structure is there.
   async (sql) => exists(sql, TERMS_COLUMN),
   async (sql) => exists(sql, TERMS_COLUMN),
+  async (sql) => exists(sql, "select to_regproc('pn_entry_links') as t"),
 ];
 
 async function exists(sql: Sql, query: string): Promise<boolean> {

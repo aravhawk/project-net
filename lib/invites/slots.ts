@@ -1,7 +1,8 @@
 import "server-only";
+import { cache } from "react";
 import { and, eq, gt, or, sql } from "drizzle-orm";
-import type { DbOrTx } from "@/lib/db";
-import { invites, users } from "@/lib/db/schema";
+import { getDb, type DbOrTx } from "@/lib/db";
+import { invites, users, type User } from "@/lib/db/schema";
 import { INVITE_SLOTS } from "@/lib/env";
 
 /**
@@ -18,25 +19,53 @@ export const hasUnlimitedInvites = (role: string | null | undefined) => role ===
  * open unexpired invites hold one; expired/revoked return it. Founders are uncapped.
  */
 export async function getSlotSummary(db: DbOrTx, userId: string): Promise<SlotSummary> {
-  // Independent of each other, so one database round trip instead of two (this runs for every page in the shell).
-  const [[u], [c]] = await Promise.all([
-    db.select({ extra: users.extraSlots, role: users.role }).from(users).where(eq(users.id, userId)),
-    db
-      .select({
-        redeemed: sql<number>`count(*) filter (where ${invites.status} = 'redeemed')`.mapWith(Number),
-        pending: sql<number>`count(*) filter (where ${invites.status} = 'open')`.mapWith(Number),
-      })
-      .from(invites)
-      .where(
-        and(
-          eq(invites.issuerId, userId),
-          or(eq(invites.status, "redeemed"), and(eq(invites.status, "open"), gt(invites.expiresAt, sql`now()`))),
-        ),
-      ),
+  // Independent of each other, so one database round trip instead of two.
+  const [[u], c] = await Promise.all([
+    db.select({ extraSlots: users.extraSlots, role: users.role }).from(users).where(eq(users.id, userId)),
+    countInvites(db, userId),
   ]);
+  return summarize(u, c);
+}
+
+/**
+ * The signed-in member's slots for render paths (the shell, the home rail, /invites), from the viewer row that
+ * getViewer already loaded, so only the invitation count is queried, and that once per request. Actions keep using
+ * getSlotSummary, which reads the row fresh (inside a transaction when it needs to).
+ */
+export function getViewerSlotSummary(viewer: Pick<User, "id" | "role" | "extraSlots">): Promise<SlotSummary> {
+  return viewerSlots(viewer.id, viewer.role, viewer.extraSlots);
+}
+
+// Keyed on primitives so every caller in a request shares one result, whichever object it passes.
+const viewerSlots = cache(async (id: string, role: User["role"], extraSlots: number) =>
+  slotSummaryFor(await getDb(), { id, role, extraSlots }),
+);
+
+/** getSlotSummary for a member whose row is already loaded: only the invitations are counted. */
+export async function slotSummaryFor(db: DbOrTx, user: Pick<User, "id" | "role" | "extraSlots">): Promise<SlotSummary> {
+  return summarize(user, await countInvites(db, user.id));
+}
+
+async function countInvites(db: DbOrTx, userId: string) {
+  const [c] = await db
+    .select({
+      redeemed: sql<number>`count(*) filter (where ${invites.status} = 'redeemed')`.mapWith(Number),
+      pending: sql<number>`count(*) filter (where ${invites.status} = 'open')`.mapWith(Number),
+    })
+    .from(invites)
+    .where(
+      and(
+        eq(invites.issuerId, userId),
+        or(eq(invites.status, "redeemed"), and(eq(invites.status, "open"), gt(invites.expiresAt, sql`now()`))),
+      ),
+    );
+  return c;
+}
+
+function summarize(u: { role: string; extraSlots: number } | undefined, c: { redeemed: number; pending: number }): SlotSummary {
   if (hasUnlimitedInvites(u?.role)) {
     return { unlimited: true, cap: Infinity, redeemed: c.redeemed, pending: c.pending, available: Infinity };
   }
-  const cap = Math.max(0, INVITE_SLOTS + (u?.extra ?? 0));
+  const cap = Math.max(0, INVITE_SLOTS + (u?.extraSlots ?? 0));
   return { unlimited: false, cap, redeemed: c.redeemed, pending: c.pending, available: Math.max(0, cap - c.redeemed - c.pending) };
 }

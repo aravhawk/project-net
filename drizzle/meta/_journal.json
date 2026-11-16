@@ -43,6 +43,13 @@
       "when": 1794847069192,
       "tag": "0005_terms_and_age_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794858486435,
+      "tag": "0006_index_order_backlinks_trigram",
+      "breakpoints": true
     }
   ]
 }

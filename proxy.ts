@@ -35,7 +35,13 @@ function withCsp(req: NextRequest): NextResponse {
   return res;
 }
 
-const clerk = clerkMiddleware((_auth, req) => withCsp(req));
+/**
+ * With CLERK_JWT_KEY (the PEM public key from Clerk's API keys page) Clerk checks session tokens locally. Without it,
+ * Clerk fetches its signing keys from the Clerk API and keeps them only five minutes per edge instance, so on a quiet
+ * site many signed-in requests wait for that fetch first.
+ */
+const jwtKey = process.env.CLERK_JWT_KEY || undefined;
+const clerk = clerkMiddleware((_auth, req) => withCsp(req), jwtKey ? { jwtKey } : undefined);
 
 const isMediaPath = (pathname: string) => pathname === "/m" || pathname.startsWith("/m/");
 const notFound = () => new NextResponse("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
@@ -68,7 +74,9 @@ export default function proxy(req: NextRequest, ev: NextFetchEvent) {
 
 export const config = {
   matcher: [
-    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    // Skips build output, static files and the generated favicon, Apple icon, social card and robots.txt, which need
+    // no session and no CSP (they are images and text, not documents).
+    "/((?!_next|(?:icon|apple-icon|opengraph-image|robots\\.txt)$|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
     "/(api|trpc)(.*)",
   ],
 };

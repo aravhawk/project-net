@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PlusIcon } from "@phosphor-icons/react/dist/ssr";
+import { cache } from "react";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
-import { getSpaceBySlug, listStewards } from "@/lib/spaces/queries";
+import { getSpaceBySlug, listStewardsBySlug } from "@/lib/spaces/queries";
 import { parseKind, parseStatus, pick, type SearchParams } from "@/lib/feed/params";
-import { feedViewer, loadFeedPage, type FeedScope } from "@/lib/feed/scope";
+import { feedViewer, loadResolvedFeedPage, type FeedScope } from "@/lib/feed/scope";
 import { Page, EmptyState } from "@/components/shell/page";
 import { Avatar } from "@/components/member/avatar";
 import { MemberName } from "@/components/member/member-name";
@@ -17,9 +18,17 @@ import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
 import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
 
+type SpaceScope = Extract<FeedScope, { feed: "space" }>;
+
+// Shared by the metadata and the page, so the space is read once per request.
+const loadSpace = cache(async (slug: string) => {
+  const viewer = await requireActiveMember();
+  return getSpaceBySlug(await getDb(), slug, viewer.id);
+});
+
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const space = await getSpaceBySlug(await getDb(), slug, "00000000-0000-0000-0000-000000000000");
+  const space = await loadSpace(slug);
   return { title: space?.name ?? "Space" };
 }
 
@@ -33,12 +42,12 @@ export default async function SpacePage({
   const viewer = await requireActiveMember();
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const db = await getDb();
-  const space = await getSpaceBySlug(db, slug, viewer.id);
+  // The stewards are read by slug alongside the space; for a slug with no space they are an empty list, never shown.
+  const [space, stewards] = await Promise.all([loadSpace(slug), listStewardsBySlug(db, slug)]);
   if (!space) notFound();
-  const stewards = await listStewards(db, space.id);
   const kind = parseKind(pick(sp.kind));
   const status = kind === "project" ? parseStatus(pick(sp.status)) : undefined;
-  const scope: FeedScope = { feed: "space", slug: space.slug, kind, status };
+  const scope: SpaceScope = { feed: "space", slug: space.slug, kind, status };
 
   return (
     <Page>
@@ -79,14 +88,25 @@ export default async function SpacePage({
         <KindFilter path={`/s/${space.slug}`} kind={kind} status={status} />
       </div>
       <FeedSuspense key={`${kind ?? ""}|${status ?? ""}`} fallback={<FeedSkeleton />}>
-        <SpaceFeed viewer={{ id: viewer.id, role: viewer.role }} scope={scope} slug={space.slug} />
+        <SpaceFeed viewer={{ id: viewer.id, role: viewer.role }} scope={scope} spaceId={space.id} slug={space.slug} />
       </FeedSuspense>
     </Page>
   );
 }
 
-async function SpaceFeed({ viewer, scope, slug }: { viewer: { id: string; role: "member" | "moderator" | "founder" }; scope: FeedScope; slug: string }) {
-  const page = await loadFeedPage(await getDb(), feedViewer(viewer), scope);
+async function SpaceFeed({
+  viewer,
+  scope,
+  spaceId,
+  slug,
+}: {
+  viewer: { id: string; role: "member" | "moderator" | "founder" };
+  scope: SpaceScope;
+  spaceId: string;
+  slug: string;
+}) {
+  // The page already resolved the slug; `scope` still goes to MoreEntries for the next pages.
+  const page = await loadResolvedFeedPage(await getDb(), feedViewer(viewer), scope, spaceId);
   if (page.cards.length === 0) {
     return scope.kind ? (
       <EmptyState

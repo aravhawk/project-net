@@ -1,8 +1,9 @@
 import "server-only";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbOrTx } from "@/lib/db";
-import { entries, spaceMembers, spaces, users } from "@/lib/db/schema";
-import { loadMemberRefs } from "@/lib/members/refs";
+import { entries, spaceMembers, spaces, uploads, users, verifications } from "@/lib/db/schema";
+import { toMemberRef } from "@/lib/members/refs";
 import type { MemberRef } from "@/components/member/member-name";
 
 export type SpaceSummary = {
@@ -42,17 +43,33 @@ export async function getSpaceBySlug(db: DbOrTx, slug: string, viewerId: string)
 }
 
 export async function listStewards(db: DbOrTx, spaceId: string): Promise<MemberRef[]> {
+  return stewardsWhere(db, eq(spaceMembers.spaceId, spaceId));
+}
+
+/** listStewards by the space's slug, so a page can read the stewards alongside the space instead of after it. */
+export async function listStewardsBySlug(db: DbOrTx, slug: string): Promise<MemberRef[]> {
+  return stewardsWhere(db, sql`${spaceMembers.spaceId} = (select s.id from ${spaces} s where s.slug = ${slug})`);
+}
+
+// Active stewards in the order they joined, with their display refs joined in (one query, not two).
+async function stewardsWhere(db: DbOrTx, space: SQL): Promise<MemberRef[]> {
+  const avatar = alias(uploads, "avatar_upload");
   const rows = await db
-    .select({ id: spaceMembers.userId })
+    .select({
+      id: users.id,
+      handle: users.handle,
+      legalName: users.legalName,
+      memberNo: users.memberNo,
+      avatarUploadId: users.avatarUploadId,
+      avatarStatus: avatar.status,
+      verified: sql<boolean>`exists (select 1 from ${verifications} v where v.user_id = ${users.id})`,
+    })
     .from(spaceMembers)
     .innerJoin(users, eq(users.id, spaceMembers.userId))
-    .where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.role, "steward"), eq(users.status, "active")))
+    .leftJoin(avatar, eq(avatar.id, users.avatarUploadId))
+    .where(and(space, eq(spaceMembers.role, "steward"), eq(users.status, "active")))
     .orderBy(asc(spaceMembers.joinedAt));
-  const refs = await loadMemberRefs(
-    db,
-    rows.map((r) => r.id),
-  );
-  return rows.map((r) => refs.get(r.id)).filter((m): m is MemberRef => Boolean(m));
+  return rows.map(toMemberRef);
 }
 
 /** Spaces the viewer has joined, in display order. */

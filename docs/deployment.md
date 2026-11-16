@@ -36,7 +36,7 @@ Create a **production** instance on `theprojectnet.com` (keys start `pk_live_` a
 9. **Domains:** add the production domain and create the DNS records Clerk lists, including the Frontend API host (`clerk.theprojectnet.com`). The CSP derives that host from the publishable key.
 10. **Webhook:** endpoint `https://theprojectnet.com/api/webhooks/clerk`, events `user.created`, `user.updated`, `user.deleted`. Its signing secret is `CLERK_WEBHOOK_SIGNING_SECRET`. The endpoint deletes Clerk accounts nobody invited, mirrors a verified email change, and starts account deletion when a user is deleted in Clerk.
 
-Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`.
+Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. Also set `CLERK_JWT_KEY` to the JWKS public key (PEM) from the API keys page: the middleware then verifies sessions without fetching Clerk's signing keys, which it otherwise caches for only five minutes per edge instance. Update it if the instance keys are rotated.
 
 ## Resend
 
@@ -56,7 +56,7 @@ Required in production (the server refuses to start without them, with one messa
 | `RESEND_API_KEY`, `MAIL_FROM` | Email |
 | `OPENAI_API_KEY` | Image moderation (without it every image is held for human review) |
 
-Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `INVITE_LINK_BASE_URL` (`https://joinpn.com`, for short invitation links, once the redirect below keeps the path), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up.
+Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_JWT_KEY`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `INVITE_LINK_BASE_URL` (`https://joinpn.com`, for short invitation links, once the redirect below keeps the path), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up.
 
 ## Netlify
 
