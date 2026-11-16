@@ -20,9 +20,19 @@ export const metadata: Metadata = {
   title: { default: "The Project Network", template: "%s / The Project Network" },
   description: "A private, invitation-only network for people who build and research.",
   robots: { index: false, follow: false },
+  applicationName: "The Project Network",
+  // Installed on an iPhone or iPad. "default" keeps the status bar readable on the paper background in both themes.
+  appleWebApp: { capable: true, title: "Project Network", statusBarStyle: "default" },
+  // Next only emits the unprefixed mobile-web-app-capable tag; older iOS versions still look for the Apple one.
+  other: { "apple-mobile-web-app-capable": "yes" },
+  formatDetection: { telephone: false, email: false, address: false },
 };
 
 export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  // Draw under the notch and home indicator (the shell pads for env(safe-area-inset-*)). Zoom stays enabled.
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f3f2ee" },
     { media: "(prefers-color-scheme: dark)", color: "#16181f" },
@@ -36,7 +46,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={cn("h-full antialiased", geistSans.variable, geistMono.variable, newsreader.variable)}
     >
-      <body className="min-h-full">
+      <body className="min-h-full pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         <Providers>{children}</Providers>
       </body>
     </html>

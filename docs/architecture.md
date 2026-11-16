@@ -65,6 +65,38 @@ Uploads go to `POST /api/uploads` (4 MB cap, because Netlify Functions accept ab
 
 See [deployment.md](deployment.md#media-host-and-csam-scanning) for how Cloudflare fits in.
 
+## PWA
+
+The site is an installable app: a manifest, brand icons, a small hand written service worker and an offline page. There is no PWA library and no build step for the worker.
+
+| Piece | Where |
+| --- | --- |
+| Manifest (`id`, `start_url` `/home`, shortcuts, screenshots) | `app/manifest.ts`, served at `/manifest.webmanifest` |
+| Icons: any 192/512, maskable 512, monochrome 512, shortcut icons, all drawn from the Pn stamp | `lib/brand/pwa-icons.tsx`, routes in `app/icons/*.png/` |
+| Apple touch icon, favicon | `app/apple-icon.tsx`, `app/icon.tsx` (unchanged) |
+| Service worker and its request rules | `public/sw.js`, `public/sw-policy.js` (tested in `lib/pwa/`) |
+| Offline page (`/offline.html`, static, own CSP from `next.config.ts`) | `public/offline.html`, `public/offline.js`, `public/offline/` |
+| Registration, install prompt capture, update toast | `lib/pwa/`, `components/pwa/` (mounted in `components/providers.tsx`) |
+
+**What is cached.** Only two things, and only in the browser: the offline page and its three files (precached on install), and public, content-hashed build output (`/_next/static/*`, cache first, newest 160 entries) plus our own icons (`/icons/*`, stale while revalidate).
+
+**What is never cached.** The worker does not even intercept it (no `respondWith`, so the browser behaves as if there were no worker): pages and navigations (the network is always asked first, and the offline page appears only when the request itself fails), RSC payloads and prefetches, `/api/*`, server actions and every non-GET request, `/media/*` and `/m/*`, `/_next/image`, anything cross-origin (Clerk, Turnstile, the media host), requests with an `Authorization` header, and any response that is `private`, `no-store`, `Vary: *`, sets a cookie or is not a plain 200. The allowlist lives in `public/sw-policy.js`; add to it only for public, immutable files. Because nothing personal is stored, signing out needs no cache cleanup.
+
+**Updates.** Browsers re-check `/sw.js` on navigation and when the app returns to the foreground (at most every 30 minutes); the file is served `no-cache`. The first install takes over at once. Later versions wait, the member sees a "Refresh" toast, and pressing it makes the new worker take over and reloads once, so a session is never switched under someone. The precache is named by a hash of the offline files (`PRECACHE_REVISION` in `sw.js`); editing `public/offline*` makes `lib/pwa/sw.test.ts` fail with the value to paste in. Old `pn-*` caches are deleted when a new worker activates.
+
+**Install.** Chromium browsers fire `beforeinstallprompt`, which the page keeps and replays from "Install app" in the account menu and in Settings > Preferences. iPhone and iPad have no such API, so the same places show the Share, then Add to Home Screen steps. Both are hidden when running as the installed app.
+
+**Testing locally.** The worker registers only in production builds (a development server removes any worker left behind on the same origin):
+
+```bash
+pnpm seed:dev                                  # once, for sample data
+pnpm build && PN_ALLOW_DEV_AUTH=1 pnpm start   # then open http://localhost:3000
+```
+
+In DevTools > Application: *Manifest* lists the identity, icons (including maskable) and installability errors; *Service workers* shows the worker, with "Update on reload" and "Offline" checkboxes; *Cache storage* should hold only `pn-precache-*` and `pn-static-v1`. Tick *Offline*, navigate, and the offline page should appear; untick it and press Try again. Check *Network* while signed in: pages, `_rsc` requests and `/api` calls should not show "(ServiceWorker)" as their source.
+
+Web Push is not implemented. It would need a VAPID key pair (environment variables), a `push_subscriptions` table with a subscribe and unsubscribe action, a `push` and `notificationclick` handler in `sw.js`, a sender in `lib/notify.ts` (a web push library or hand-signed requests), per-member consent in Settings, and iOS only delivers to an installed app.
+
 ## Background jobs
 
 Two Netlify scheduled functions call routes protected by `CRON_SECRET`:

@@ -18,3 +18,17 @@
 
 # Scheduled jobs live in netlify/functions (cron-maintenance.mts, cron-digest.mts). Their schedules are declared in
 # each file's `config` export. They run only for the published production deploy, never for deploy previews.
+
+# Next.js headers (next.config.ts) carry the security headers and the offline page's CSP. These two files are static,
+# served by the Netlify CDN, so their revalidation headers are repeated here in case a CDN rule shadows them: a stale
+# service worker script would delay every update by up to a day. They set no header the security headers also set.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache, max-age=0, must-revalidate"
+    Service-Worker-Allowed = "/"
+
+[[headers]]
+  for = "/sw-policy.js"
+  [headers.values]
+    Cache-Control = "no-cache, max-age=0, must-revalidate"

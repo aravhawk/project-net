@@ -9,6 +9,22 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
 ];
 
+/**
+ * The offline page is a static file, so it never passes through proxy.ts and gets no per-request CSP. It has no
+ * inline script and loads only its own files, so a fixed policy is enough.
+ */
+const offlineCsp = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'unsafe-inline'",
+  "font-src 'self'",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   env: {
     // Netlify provides the deploy context (production, deploy-preview, branch-deploy, dev) only at build time; functions
@@ -32,7 +48,19 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "4.5mb" },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The service worker script (and the policy file it imports) must always be revalidated, or an update can be
+      // missed for a day. These add to the security headers above; they do not replace them.
+      ...["/sw.js", "/sw-policy.js"].map((source) => ({
+        source,
+        headers: [
+          { key: "Cache-Control", value: "no-cache, max-age=0, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      })),
+      { source: "/offline.html", headers: [{ key: "Content-Security-Policy", value: offlineCsp }] },
+    ];
   },
 };
 

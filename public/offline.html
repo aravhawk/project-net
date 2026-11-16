@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f3f2ee" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#16181f" media="(prefers-color-scheme: dark)" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Offline / The Project Network</title>
+    <style>
+      @font-face {
+        font-family: "Newsreader";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("/offline/newsreader-regular.ttf") format("truetype");
+      }
+      @font-face {
+        font-family: "Newsreader";
+        font-style: italic;
+        font-weight: 400;
+        font-display: swap;
+        src: url("/offline/newsreader-italic.ttf") format("truetype");
+      }
+
+      /* The same tokens as app/globals.css, written out because this page has no stylesheet to share. */
+      :root {
+        color-scheme: light dark;
+        --paper: oklch(0.965 0.005 100);
+        --paper-2: oklch(0.94 0.006 100);
+        --ink: oklch(0.21 0.02 264);
+        --ink-2: oklch(0.42 0.018 264);
+        --ink-3: oklch(0.5 0.014 264);
+        --rule: oklch(0.87 0.008 100);
+        --signal: oklch(0.47 0.19 264);
+        --serif: "Newsreader", ui-serif, Georgia, "Times New Roman", serif;
+        --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: oklch(0.175 0.012 264);
+          --paper-2: oklch(0.205 0.014 264);
+          --ink: oklch(0.93 0.008 100);
+          --ink-2: oklch(0.76 0.01 100);
+          --ink-3: oklch(0.64 0.01 100);
+          --rule: oklch(0.29 0.014 264);
+          --signal: oklch(0.74 0.13 264);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        background: var(--paper);
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: grid;
+        align-items: center;
+        padding: max(1.5rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom))
+          max(1.5rem, env(safe-area-inset-left));
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        font-size: 16px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        width: 100%;
+        max-width: 30rem;
+        margin: 0 auto;
+      }
+      .stamp {
+        display: inline-grid;
+        place-items: center;
+        width: 3rem;
+        height: 3rem;
+        border: 2px solid var(--ink);
+        border-radius: 6px;
+        color: var(--ink);
+        font-family: var(--serif);
+        font-style: italic;
+        font-size: 1.5rem;
+        line-height: 1;
+        letter-spacing: -0.02em;
+        padding-top: 0.35rem;
+      }
+      .eyebrow {
+        margin: 2.5rem 0 0;
+        font-family: var(--mono);
+        font-size: 0.75rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--ink-3);
+      }
+      h1 {
+        margin: 0.5rem 0 0;
+        font-family: var(--serif);
+        font-weight: 400;
+        font-size: clamp(2rem, 7vw, 2.5rem);
+        line-height: 1.1;
+        letter-spacing: -0.01em;
+      }
+      p.lede {
+        margin: 1rem 0 0;
+        max-width: 46ch;
+        color: var(--ink-2);
+        font-size: 0.9375rem;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 1rem;
+        margin-top: 2rem;
+        padding-top: 1.5rem;
+        border-top: 1px solid var(--rule);
+      }
+      button {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 2.75rem;
+        padding: 0 1.25rem;
+        border: 0;
+        border-radius: 4px;
+        background: var(--ink);
+        color: var(--paper);
+        font: inherit;
+        font-size: 0.9375rem;
+        font-weight: 500;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      button:hover {
+        opacity: 0.9;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--signal);
+        outline-offset: 2px;
+      }
+      button[disabled] {
+        opacity: 0.6;
+        cursor: default;
+      }
+      #status {
+        margin: 0;
+        min-height: 1.5rem;
+        color: var(--ink-3);
+        font-size: 0.875rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="stamp" aria-hidden="true">Pn</span>
+      <p class="eyebrow">Offline</p>
+      <h1>You are offline.</h1>
+      <p class="lede">
+        The Project Network shows your feed, entries and notifications from the network, so it needs a connection. Nothing you
+        have written is lost. Reconnect and try again.
+      </p>
+      <div class="actions">
+        <button id="retry" type="button">Try again</button>
+        <p id="status" role="status" aria-live="polite"></p>
+      </div>
+    </main>
+    <script src="/offline.js" defer></script>
+  </body>
+</html>
