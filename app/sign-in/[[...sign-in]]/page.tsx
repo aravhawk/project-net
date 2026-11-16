@@ -28,7 +28,7 @@ export default async function SignInPage() {
   return (
     <AuthFrame line="Welcome back to the work." width="narrow">
       <AuthHeading title="Sign in">
-        <p>{clerkEnabled ? "Use a passkey, an email link or Google. There are no passwords." : "Local development sign-in."}</p>
+        <p>{clerkEnabled ? "Use an email link or Google. There are no passwords." : "Local development sign-in."}</p>
       </AuthHeading>
       {clerkEnabled ? (
         <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" fallbackRedirectUrl="/home" appearance={clerkAppearance} />

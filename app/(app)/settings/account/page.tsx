@@ -43,7 +43,7 @@ export default async function AccountSettingsPage() {
           <div>
             <h2 className="text-[15px] font-semibold text-ink">Sign-in and security</h2>
             <p className="mt-1.5 max-w-[46ch] text-[14px] leading-relaxed text-ink-2">
-              Passkeys, email sign-in links, connected Google account and active sessions. There are no passwords.
+              Email sign-in links, connected Google account and active sessions. There are no passwords.
             </p>
           </div>
           <div className="min-w-0 overflow-x-auto">

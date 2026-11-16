@@ -8,7 +8,7 @@ A private, invitation-only network where verified, real-name members share proje
 
 ## Stack
 
-Next.js 16 (App Router), React 19, TypeScript, Tailwind v4 with shadcn/Radix primitives, Drizzle ORM on Postgres (Neon in production, in-process PGlite locally), Clerk for passwordless auth (passkeys, magic links, Google), OpenAI moderation for images, Netlify Blobs for media (served through a Cloudflare-proxied media hostname so Cloudflare's CSAM Scanning Tool can scan it), Resend for email, Netlify scheduled functions for digests and maintenance. Hosted on Netlify (Next.js through Netlify's OpenNext adapter).
+Next.js 16 (App Router), React 19, TypeScript, Tailwind v4 with shadcn/Radix primitives, Drizzle ORM on Postgres (Neon in production, in-process PGlite locally), Clerk for passwordless auth (email links and Google; passkeys when the Clerk plan allows), OpenAI moderation for images, Netlify Blobs for media (served through a Cloudflare-proxied media hostname so Cloudflare's CSAM Scanning Tool can scan it), Resend for email, Netlify scheduled functions for digests and maintenance. Hosted on Netlify (Next.js through Netlify's OpenNext adapter).
 
 ## Local development
 
