@@ -7,6 +7,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { SignalFace } from "./signal-face";
 import { useSyncedState } from "@/lib/use-synced-state";
+import { haptic } from "@/lib/haptics";
 import { bookmarkAction, signalAction } from "@/app/actions/social";
 
 /**
@@ -37,6 +38,7 @@ export function SignalButton({
       onClick={() =>
         start(async () => {
           const next = !state.active;
+          haptic(next ? "success" : "selection");
           setActive(next);
           setCount(Math.max(0, state.count + (next ? 1 : -1)));
           const res = await signalAction(entryId, next);
@@ -70,6 +72,7 @@ export function BookmarkButton({ entryId, active, showLabel = false }: { entryId
       aria-label={on ? "Remove from saved" : "Save"}
       onClick={() =>
         start(async () => {
+          haptic(!on ? "success" : "selection");
           setOn(!on);
           const res = await bookmarkAction(entryId, !on);
           if (!res.ok) {
