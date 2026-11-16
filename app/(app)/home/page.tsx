@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CompassIcon, SquaresFourIcon } from "@phosphor-icons/react/dist/ssr";
@@ -19,7 +18,7 @@ import { UnderlineTabs } from "@/components/feed/tabs";
 import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
 import { DiscoverNote } from "@/components/feed/discover-note";
-import { FeedSkeleton, RailSkeleton } from "@/components/feed/skeleton";
+import { FeedSkeleton, FeedSuspense, RailSkeleton } from "@/components/feed/skeleton";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -33,7 +32,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   const keep = { kind, status };
 
   return (
-    <Page aside={<Suspense fallback={<RailSkeleton />}><HomeRail viewerId={viewer.id} staff={viewer.role !== "member"} /></Suspense>}>
+    <Page aside={<FeedSuspense fallback={<RailSkeleton />}><HomeRail viewerId={viewer.id} staff={viewer.role !== "member"} /></FeedSuspense>}>
       <PageHeader title="Home" className="pb-3 md:pb-4" />
       <div className="grid gap-3 px-4 sm:px-6">
         <UnderlineTabs
@@ -48,9 +47,9 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
         <KindFilter path="/home" params={{ feed: feed === "discover" ? "discover" : undefined }} kind={kind} status={status} />
       </div>
       <div className="mt-5">
-        <Suspense key={`${feed}|${kind ?? ""}|${status ?? ""}`} fallback={<FeedSkeleton />}>
+        <FeedSuspense key={`${feed}|${kind ?? ""}|${status ?? ""}`} fallback={<FeedSkeleton />}>
           <HomeFeed viewer={{ id: viewer.id, role: viewer.role }} scope={scope} />
-        </Suspense>
+        </FeedSuspense>
       </div>
     </Page>
   );

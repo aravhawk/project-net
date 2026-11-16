@@ -1,4 +1,3 @@
-import { ViewTransition } from "react";
 import { CommandPalette } from "@/components/shell/command-palette";
 import Link from "next/link";
 import { PlusIcon } from "@phosphor-icons/react/dist/ssr";
@@ -56,7 +55,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </header>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-rule bg-paper/95 px-4 backdrop-blur-md md:hidden">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-rule bg-paper/95 px-4 backdrop-blur-md [view-transition-name:pn-topbar] md:hidden">
         <Wordmark />
         <div className="w-auto">
           <AccountMenu viewer={nav} clerk={clerkEnabled} compact />
@@ -64,7 +63,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </header>
 
       <main id="main" tabIndex={-1} className="min-w-0 outline-none">
-        <ViewTransition default="page">{children}</ViewTransition>
+        {children}
       </main>
 
       <TabBar viewer={nav} />

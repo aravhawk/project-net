@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -16,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { JoinButton } from "@/components/spaces/join-button";
 import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
-import { FeedSkeleton } from "@/components/feed/skeleton";
+import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
@@ -79,9 +78,9 @@ export default async function SpacePage({
       <div className="px-4 pb-5 sm:px-6">
         <KindFilter path={`/s/${space.slug}`} kind={kind} status={status} />
       </div>
-      <Suspense key={`${kind ?? ""}|${status ?? ""}`} fallback={<FeedSkeleton />}>
+      <FeedSuspense key={`${kind ?? ""}|${status ?? ""}`} fallback={<FeedSkeleton />}>
         <SpaceFeed viewer={{ id: viewer.id, role: viewer.role }} scope={scope} slug={space.slug} />
-      </Suspense>
+      </FeedSuspense>
     </Page>
   );
 }
