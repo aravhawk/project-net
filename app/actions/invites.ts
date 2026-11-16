@@ -72,7 +72,7 @@ export async function startJoinAction(_prev: FormState, form: FormData): Promise
   );
 
   if (!result?.ok) return result;
-  if (emailedTo) return { ok: true, message: `We sent a sign-up link to ${emailedTo}. Open it from your inbox to continue.` };
+  if (emailedTo) return { ok: true, message: `We sent a sign-up link to ${emailedTo}. Open it from your inbox to continue. If it has not arrived in a minute or two, check your spam or promotions folder and mark it as not spam.` };
   redirect(destination ?? "/");
 }
 
