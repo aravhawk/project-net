@@ -18,7 +18,7 @@ Never use raw Tailwind palette colors (`gray-500`, `blue-600`) or introduce new 
 
 ## Shape and layout
 
-- 4px radius everywhere (`rounded-md`). Avatars are square stamps. No pills, no `rounded-full` except tiny semantic dots.
+- Soft, never pill. Controls, inputs and tiles use `rounded-md` (10px); menus and popovers `rounded-lg` (14px); dialogs and the command palette `rounded-xl` (18px). Avatars are rounded-square stamps whose radius scales with their size (`components/member/avatar.tsx`). No pills, no `rounded-full` except tiny semantic dots. Tokens live in `app/globals.css`.
 - No shadows except `shadow-paper` on floating surfaces.
 - Hairline rules (`border-rule`, `divide-rule`) and whitespace instead of card boxes. Never cards inside cards.
 - The reading column is 44rem at most.
@@ -33,7 +33,7 @@ Calm, precise and plain, in sentence case.
 
 ## States and forms
 
-- Every list needs designed empty, loading and error states. Skeletons should match the shape of the content (`loading.tsx` where it helps).
+- Every list needs designed empty, loading and error states. Skeletons should match the shape of the content and live inside the page, around the part that is slow (not as a route-level `loading.tsx`; see AGENTS.md).
 - Forms: label above the input, hint or error below, inline errors, pending states on submit (`useActionState` or `useFormStatus`). Toasts (`sonner`) are for transient confirmation only.
 
 ## Responsive and accessible

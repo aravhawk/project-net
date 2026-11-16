@@ -17,7 +17,6 @@ export function SettingsNav() {
   return (
     <div className="-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6 [&::-webkit-scrollbar]:hidden">
       <UnderlineTabs
-        id="settings-tab"
         label="Settings sections"
         items={ITEMS.map((i) => ({ ...i, active: i.href === active }))}
         className="min-w-max"

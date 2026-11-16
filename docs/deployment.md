@@ -107,6 +107,22 @@ DATABASE_URL=... CLERK_SECRET_KEY=... pnpm founders:create
 
 It creates each member and Clerk user, the four launch spaces, and makes the founders join them. It refuses to run against a database without Clerk configured, and is safe to re-run.
 
+## Verification error codes
+
+When connecting GitHub or ORCID fails, the member sees a short code ("Error V110"). From Settings and Identity they can also choose "Report this error", which opens the bug report form already filled in; nothing is sent unless they press Send. Failures on our side or in the provider setup (V110 and up) are also written to the audit log as "Verification failed" with the code, the provider and what was seen, and to the function log as `verify:<provider> callback failed [code]`. Declines, expired links and accounts already linked are the member's own doing and are not logged. Codes never change meaning; the table lives in `lib/identity/verify-errors.ts`.
+
+| Code | Member sees | Meaning and what to check |
+|---|---|---|
+| `V101` | Declined on the provider | The member pressed Cancel or Deny on the provider's page. |
+| `V102` | Sign-in link expired | The sign-in took longer than 10 minutes, was opened in another browser, or the cookie was lost. |
+| `V103` | Already linked to another member | One GitHub or ORCID account can verify one member. It is linked to a different member. |
+| `V110` | Provider did not accept the sign-in | The provider refused to exchange the sign-in code. Usual causes: the client secret in Netlify is wrong or was regenerated, the callback URL on the provider's app does not match NEXT_PUBLIC_APP_URL, or the code was reused. |
+| `V111` | Could not reach the provider | The request to the provider timed out or the network failed. Usually brief; check the provider's status page. |
+| `V112` | Could not read the profile | The provider accepted the sign-in but returned a profile or response we could not use (or was rate limited). |
+| `V120` | Account cannot add verifications | The member's account is suspended or banned, or its record could not be found. |
+| `V121` | Not set up on this site | The provider's client ID or secret is not set for this deploy (and Functions scope) in Netlify. |
+| `V190` | Could not complete the connection | An error on our side after the provider answered (for example a database error). The audit log entry names the error type. |
+
 ## First deploy checklist
 
 - The deploy log shows `[startup]` lines and no errors.

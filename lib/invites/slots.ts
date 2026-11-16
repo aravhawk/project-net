@@ -18,19 +18,22 @@ export const hasUnlimitedInvites = (role: string | null | undefined) => role ===
  * open unexpired invites hold one; expired/revoked return it. Founders are uncapped.
  */
 export async function getSlotSummary(db: DbOrTx, userId: string): Promise<SlotSummary> {
-  const [u] = await db.select({ extra: users.extraSlots, role: users.role }).from(users).where(eq(users.id, userId));
-  const [c] = await db
-    .select({
-      redeemed: sql<number>`count(*) filter (where ${invites.status} = 'redeemed')`.mapWith(Number),
-      pending: sql<number>`count(*) filter (where ${invites.status} = 'open')`.mapWith(Number),
-    })
-    .from(invites)
-    .where(
-      and(
-        eq(invites.issuerId, userId),
-        or(eq(invites.status, "redeemed"), and(eq(invites.status, "open"), gt(invites.expiresAt, sql`now()`))),
+  // Independent of each other, so one database round trip instead of two (this runs for every page in the shell).
+  const [[u], [c]] = await Promise.all([
+    db.select({ extra: users.extraSlots, role: users.role }).from(users).where(eq(users.id, userId)),
+    db
+      .select({
+        redeemed: sql<number>`count(*) filter (where ${invites.status} = 'redeemed')`.mapWith(Number),
+        pending: sql<number>`count(*) filter (where ${invites.status} = 'open')`.mapWith(Number),
+      })
+      .from(invites)
+      .where(
+        and(
+          eq(invites.issuerId, userId),
+          or(eq(invites.status, "redeemed"), and(eq(invites.status, "open"), gt(invites.expiresAt, sql`now()`))),
+        ),
       ),
-    );
+  ]);
   if (hasUnlimitedInvites(u?.role)) {
     return { unlimited: true, cap: Infinity, redeemed: c.redeemed, pending: c.pending, available: Infinity };
   }

@@ -1,11 +1,11 @@
 /**
- * Clerk component styling mapped onto the design tokens (paper, ink, signal, hairlines, 4px radius).
+ * Clerk component styling mapped onto the design tokens (paper, ink, signal, hairlines, 10px radius).
  * Tailwind classes on `elements` resolve to token variables, so dark mode follows automatically.
  */
 const base = {
   variables: {
     colorPrimary: "oklch(0.47 0.19 264)",
-    borderRadius: "4px",
+    borderRadius: "10px",
     fontFamily: "var(--font-geist-sans)",
     fontSize: "15px",
   },

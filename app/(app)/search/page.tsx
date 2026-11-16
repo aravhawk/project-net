@@ -162,7 +162,7 @@ async function Results({
   }
 
   return (
-    <div className="grid gap-10">
+    <div className="grid grid-cols-1 gap-10">
       {tags.length > 0 ? (
         <section aria-labelledby="tags-h" className="grid gap-3 px-4 sm:px-6">
           <h2 id="tags-h" className="text-sm font-semibold text-ink">

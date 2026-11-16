@@ -11,11 +11,11 @@ import { BUG_DETAILS_MAX, BUG_DETAILS_MIN, BUG_SUMMARY_MAX, BUG_SUMMARY_MIN, BUG
 type Errors = { summary?: string; details?: string; form?: string };
 
 /** The bug report form. Plain fields, inline errors under each, one primary button, and a calm confirmation. */
-export function BugReportForm() {
+export function BugReportForm({ initial }: { initial?: { summary: string; details: string; where: string } | null }) {
   const uid = useId();
-  const [summary, setSummary] = useState("");
-  const [details, setDetails] = useState("");
-  const [where, setWhere] = useState("");
+  const [summary, setSummary] = useState(initial?.summary ?? "");
+  const [details, setDetails] = useState(initial?.details ?? "");
+  const [where, setWhere] = useState(initial?.where ?? "");
   const [errors, setErrors] = useState<Errors>({});
   const [sent, setSent] = useState(false);
   const [pending, start] = useTransition();

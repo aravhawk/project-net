@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { createOAuthState, githubAuthorizeUrl, orcidAuthorizeUrl, safeReturnPath, verifyFeedback, verifyOAuthState } from "./oauth";
+import { UserError } from "@/lib/errors";
+import {
+  OAuthError,
+  classifyOAuthError,
+  createOAuthState,
+  githubAuthorizeUrl,
+  orcidAuthorizeUrl,
+  safeReturnPath,
+  verifyFeedback,
+  verifyOAuthState,
+} from "./oauth";
+import { VERIFY_ERRORS, type VerifyErrorSlug } from "./verify-errors";
 
 describe("safeReturnPath", () => {
   it("allows only the fixed return paths", () => {
@@ -74,8 +85,53 @@ describe("verifyFeedback", () => {
   it("maps codes to calm messages and never echoes arbitrary text", () => {
     expect(verifyFeedback({ verified: "github" })).toEqual({ tone: "ok", message: "GitHub is connected." });
     expect(verifyFeedback({ verify_error: "used", provider: "orcid" })?.message).toContain("ORCID");
+    // The member who hit it may be the one who connected it to another account of theirs: say how to move it.
+    expect(verifyFeedback({ verify_error: "used", provider: "github" })?.message).toMatch(/disconnect it under Settings and Identity/);
     expect(verifyFeedback({ verify_error: "<script>", provider: "github" })).toBeNull();
     expect(verifyFeedback({ verified: "<b>x</b>" })).toBeNull();
     expect(verifyFeedback({})).toBeNull();
+  });
+});
+
+describe("verifyFeedback error codes", () => {
+  it("gives every error its code, and offers a report only where the member cannot fix it", () => {
+    for (const slug of Object.keys(VERIFY_ERRORS) as VerifyErrorSlug[]) {
+      const fb = verifyFeedback({ verify_error: slug, provider: "github" });
+      expect(fb?.tone).toBe("error");
+      expect(fb?.code).toBe(VERIFY_ERRORS[slug].code);
+      expect(fb?.report?.href).toBe(VERIFY_ERRORS[slug].report ? `/report-bug?error=${VERIFY_ERRORS[slug].code}&provider=github` : undefined);
+    }
+  });
+
+  it("keeps codes unique and shaped like V123", () => {
+    const codes = Object.values(VERIFY_ERRORS).map((e) => e.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    for (const c of codes) expect(c).toMatch(/^V\d{3}$/);
+  });
+
+  it("offers no report for an unknown provider", () => {
+    expect(verifyFeedback({ verify_error: "rejected", provider: "evil" })?.report).toBeUndefined();
+  });
+});
+
+describe("classifyOAuthError", () => {
+  it("names what went wrong without leaking driver text", () => {
+    expect(classifyOAuthError(new UserError("x", "already_used")).slug).toBe("used");
+    expect(classifyOAuthError(new UserError("x", "suspended")).slug).toBe("blocked");
+    expect(classifyOAuthError(new OAuthError("GitHub token exchange failed")).slug).toBe("rejected");
+    expect(classifyOAuthError(new OAuthError("GitHub profile could not be read", "profile")).slug).toBe("profile");
+    expect(classifyOAuthError(new DOMException("t", "TimeoutError")).slug).toBe("unreachable");
+    expect(classifyOAuthError(new TypeError("fetch failed")).slug).toBe("unreachable");
+    const other = classifyOAuthError(Object.assign(new Error("password=hunter2 failed"), { code: "57P01" }));
+    expect(other.slug).toBe("failed");
+    expect(other.detail).not.toContain("hunter2");
+  });
+});
+
+describe("docs", () => {
+  it("lists every verification error code in docs/deployment.md", async () => {
+    const { readFileSync } = await import("node:fs");
+    const doc = readFileSync("docs/deployment.md", "utf8");
+    for (const e of Object.values(VERIFY_ERRORS)) expect(doc).toContain(`\`${e.code}\``);
   });
 });

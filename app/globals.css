@@ -15,7 +15,8 @@
 /*
  * The Project Network design tokens.
  * Language: lab notebook on paper. Cool ink, one cobalt accent ("signal"), hairline rules.
- * Shape lock: controls + surfaces use --radius (4px); avatars are square stamps (--radius); pills are never used.
+ * Shape: soft, never pill. Controls and tiles use --radius-md (10px), floating surfaces (menus, popovers) --radius-lg (14px),
+ * dialogs and the command palette --radius-xl (18px); avatars are rounded-square stamps whose radius scales with their size.
  * Do not introduce new hues. Semantic danger is the only other color.
  */
 
@@ -60,17 +61,27 @@
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
 
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 4px;
-  --radius-xl: 6px;
-  --radius-2xl: 6px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 22px;
 
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/*
+ * Motion. One easing and one duration for every `transition` utility, so hovers, presses, tabs and the rail marker all
+ * move the same way: quick to start, easing gently to rest. Enter and exit animations on menus and dialogs use
+ * `ease-out-quint` as well. Reduced motion turns all of it off (see the media query further down).
+ */
+@theme {
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 :root {
-  --radius: 4px;
+  --radius: 10px;
 
   --background: oklch(0.965 0.005 100);
   --paper-2: oklch(0.94 0.006 100);
@@ -182,8 +193,8 @@ html:has([data-composer]) {
   }
   .shadow-paper {
     box-shadow:
-      0 1px 0 hsl(var(--shadow-color) / 0.04),
-      0 8px 24px -12px hsl(var(--shadow-color) / 0.18);
+      0 1px 2px hsl(var(--shadow-color) / 0.05),
+      0 12px 32px -14px hsl(var(--shadow-color) / 0.2);
   }
 
   /* Rendered markdown (entries, comments). */
@@ -216,7 +227,7 @@ html:has([data-composer]) {
     font-size: 0.86em;
     background: var(--paper-2);
     border: 1px solid var(--border);
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     padding: 0.08em 0.35em;
   }
   .prose-pn pre {
@@ -224,7 +235,7 @@ html:has([data-composer]) {
     font-size: 0.84rem;
     line-height: 1.6;
     padding: 1rem 1.1rem;
-    border-radius: var(--radius);
+    border-radius: var(--radius-lg);
     border: 1px solid var(--border);
     overflow-x: auto;
     background: var(--paper-2) !important;
@@ -253,6 +264,28 @@ html:has([data-composer]) {
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * The Signal (components/entry/signal-face.tsx): the bolt strikes with a little overshoot, a ring leaves it, and the
+ * count rolls in from the direction it is moving. Individual transform properties, so the compositor animates them;
+ * reduced motion turns them off through the media query above.
+ */
+@keyframes pn-strike {
+  0% { scale: 0.5; rotate: -18deg; }
+  55% { scale: 1.2; rotate: 5deg; }
+  100% { scale: 1; rotate: 0deg; }
+}
+@keyframes pn-ring {
+  from { scale: 0.4; opacity: 0.55; }
+  to { scale: 2.4; opacity: 0; }
+}
+@keyframes pn-roll {
+  from { translate: 0 var(--pn-roll-from, 10px); opacity: 0; }
+  to { translate: 0 0; opacity: 1; }
+}
+.pn-strike { animation: pn-strike 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.pn-ring { animation: pn-ring 500ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.pn-roll { animation: pn-roll 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 /*
  * Page swaps. A route change, and a loading skeleton giving way to its content, are the same event: the outgoing

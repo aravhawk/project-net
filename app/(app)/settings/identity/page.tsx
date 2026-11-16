@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { ArrowUpRightIcon, GithubLogoIcon, GlobeIcon, IdentificationCardIcon } from "@phosphor-icons/react/dist/ssr";
 import { HandleForm, NameForm } from "@/components/settings/identity-forms";
 import { SettingsSection } from "@/components/settings/section";
+import { DisconnectVerification } from "@/components/verify/disconnect-verification";
 import { VerificationPanel } from "@/components/verify/verification-panel";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
@@ -88,6 +89,9 @@ function VerificationRow({ v }: { v: Verification }) {
           View <ArrowUpRightIcon aria-hidden className="size-3" />
           <span className="sr-only"> {v.handle ?? v.externalId}</span>
         </a>
+      ) : null}
+      {v.provider === "github" || v.provider === "orcid" ? (
+        <DisconnectVerification id={v.id} label={PROVIDER_LABEL[v.provider]} handle={v.handle ?? v.externalId} />
       ) : null}
     </li>
   );

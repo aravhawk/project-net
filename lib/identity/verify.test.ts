@@ -3,7 +3,9 @@ import { and, eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { domainClaims, nameReviews, notifications, users, verifications } from "@/lib/db/schema";
+import { auditLog, domainClaims, nameReviews, notifications, users, verifications } from "@/lib/db/schema";
+import { loadMemberRef } from "@/lib/members/refs";
+import { LIMITS } from "@/lib/rate-limit";
 import { __setLookupForTests, __setTxtForTests } from "./safe-fetch";
 import {
   createDomainClaim,
@@ -11,6 +13,8 @@ import {
   listDomainClaims,
   recordDevVerification,
   recordVerification,
+  recordVerifyFailure,
+  removeVerification,
   runDomainCheck,
 } from "./verify";
 
@@ -123,6 +127,108 @@ describe("recordVerification", () => {
   });
 });
 
+describe("removeVerification", () => {
+  const link = (userId: string, provider: "github" | "orcid", externalId: string, providerName: string | null = "Ada Lovelace") =>
+    recordVerification(db, { userId, provider, externalId, handle: `h${externalId}`, providerName });
+  const rowId = async (userId: string, provider: "github" | "orcid") =>
+    (await db.select().from(verifications).where(and(eq(verifications.userId, userId), eq(verifications.provider, provider))))[0].id;
+  const nameStatus = async (userId: string) => (await db.select().from(users).where(eq(users.id, userId)))[0].nameStatus;
+
+  it("moves an account that was connected to the wrong member", async () => {
+    const wrong = await pendingMember();
+    const right = await pendingMember();
+    await link(wrong.member.id, "github", "5000");
+    // The right member cannot connect it while the wrong member holds it.
+    await expect(link(right.member.id, "github", "5000")).rejects.toMatchObject({ code: "already_used" });
+
+    await removeVerification(db, wrong.member.id, await rowId(wrong.member.id, "github"));
+    await expect(link(right.member.id, "github", "5000")).resolves.toMatchObject({ alreadyLinked: false });
+
+    expect(await db.select().from(verifications).where(eq(verifications.userId, wrong.member.id))).toHaveLength(0);
+    expect(await db.select().from(verifications).where(eq(verifications.userId, right.member.id))).toHaveLength(1);
+  });
+
+  it("the checkmark follows the rows: it stays while one is left and goes with the last", async () => {
+    const { member } = await pendingMember();
+    await link(member.id, "github", "5001");
+    await link(member.id, "orcid", "0000-0001-0000-0001");
+    expect((await loadMemberRef(db, member.id))?.verified).toBe(true);
+
+    const first = await removeVerification(db, member.id, await rowId(member.id, "github"));
+    expect(first).toMatchObject({ provider: "github", remaining: 1 });
+    expect((await loadMemberRef(db, member.id))?.verified).toBe(true);
+
+    const last = await removeVerification(db, member.id, await rowId(member.id, "orcid"));
+    expect(last.remaining).toBe(0);
+    expect((await loadMemberRef(db, member.id))?.verified).toBe(false);
+  });
+
+  it("takes back a name the system approved when no connected account matches it any more", async () => {
+    const { member } = await pendingMember();
+    await link(member.id, "github", "5002", "Ada Lovelace");
+    expect(await nameStatus(member.id)).toBe("auto_ok");
+    const out = await removeVerification(db, member.id, await rowId(member.id, "github"));
+    expect(out.nameStatus).toBe("unchecked");
+    expect(await nameStatus(member.id)).toBe("unchecked");
+  });
+
+  it("keeps the approved name while another connected account still matches it", async () => {
+    const { member } = await pendingMember();
+    await link(member.id, "github", "5003", "Ada Lovelace");
+    await link(member.id, "orcid", "0000-0001-0000-0003", "Lovelace, Ada");
+    await removeVerification(db, member.id, await rowId(member.id, "github"));
+    expect(await nameStatus(member.id)).toBe("auto_ok");
+  });
+
+  it("never touches a moderator's decision or an open review", async () => {
+    for (const status of ["approved", "rejected", "pending"] as const) {
+      const { member } = await pendingMember({ nameStatus: status });
+      await link(member.id, "github", `6${status}`, "Grace Hopper");
+      await db.update(users).set({ nameStatus: status }).where(eq(users.id, member.id));
+      await removeVerification(db, member.id, await rowId(member.id, "github"));
+      expect(await nameStatus(member.id), status).toBe(status);
+    }
+  });
+
+  it("only the owner can disconnect, and a second attempt reports it is already gone", async () => {
+    const owner = await pendingMember();
+    const other = await pendingMember();
+    await link(owner.member.id, "github", "7000");
+    const id = await rowId(owner.member.id, "github");
+    await expect(removeVerification(db, other.member.id, id)).rejects.toMatchObject({ code: "not_found" });
+    expect(await db.select().from(verifications).where(eq(verifications.userId, owner.member.id))).toHaveLength(1);
+
+    await removeVerification(db, owner.member.id, id);
+    await expect(removeVerification(db, owner.member.id, id)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("does not remove a verified domain, which is managed through its claim", async () => {
+    const { member } = await pendingMember();
+    await recordVerification(db, { userId: member.id, provider: "domain", externalId: "example.org", providerName: null });
+    const [row] = await db.select().from(verifications).where(eq(verifications.userId, member.id));
+    await expect(removeVerification(db, member.id, row.id)).rejects.toMatchObject({ code: "not_allowed" });
+    expect(await db.select().from(verifications).where(eq(verifications.userId, member.id))).toHaveLength(1);
+  });
+
+  it("records who disconnected what in the audit log", async () => {
+    const { member } = await pendingMember();
+    await link(member.id, "orcid", "0000-0001-0000-0008");
+    await removeVerification(db, member.id, await rowId(member.id, "orcid"));
+    const [entry] = await db.select().from(auditLog).where(and(eq(auditLog.actorId, member.id), eq(auditLog.action, "verification.remove")));
+    expect(entry.meta).toMatchObject({ provider: "orcid", handle: "h0000-0001-0000-0008" });
+  });
+
+  it("is rate limited per member", async () => {
+    const { member } = await pendingMember();
+    for (let i = 0; i < LIMITS.profile.max; i++) {
+      await link(member.id, "github", `8${i}`);
+      await removeVerification(db, member.id, await rowId(member.id, "github"));
+    }
+    await link(member.id, "github", "8999");
+    await expect(removeVerification(db, member.id, await rowId(member.id, "github"))).rejects.toMatchObject({ code: "rate_limited" });
+  });
+});
+
 describe("domain claims", () => {
   async function claimFor(userId: string, domain = "ada.dev") {
     const view = await createDomainClaim(db, userId, domain);
@@ -208,5 +314,29 @@ describe("recordDevVerification", () => {
     const [v] = await db.select().from(verifications).where(eq(verifications.userId, member.id));
     expect(v.provider).toBe("domain");
     expect(v.externalId.endsWith(".localhost")).toBe(true);
+  });
+});
+
+describe("recordVerifyFailure", () => {
+  const failures = (userId: string) =>
+    db.select().from(auditLog).where(and(eq(auditLog.actorId, userId), eq(auditLog.action, "verification.fail")));
+
+  it("records a failure on our side with its code and what was seen", async () => {
+    const { member } = await pendingMember();
+    await recordVerifyFailure(db, member.id, "github", "rejected", "GitHub token exchange failed");
+    const [entry] = await failures(member.id);
+    expect(entry.meta).toMatchObject({ provider: "github", code: "V110", detail: "GitHub token exchange failed" });
+  });
+
+  it("does not record a member's own choices", async () => {
+    const { member } = await pendingMember();
+    for (const slug of ["denied", "state", "used"] as const) await recordVerifyFailure(db, member.id, "orcid", slug);
+    expect(await failures(member.id)).toHaveLength(0);
+  });
+
+  it("is rate limited, and never throws when the limit is hit", async () => {
+    const { member } = await pendingMember();
+    for (let i = 0; i < LIMITS.profile.max + 3; i++) await recordVerifyFailure(db, member.id, "github", "failed", "Error");
+    expect((await failures(member.id)).length).toBeLessThanOrEqual(LIMITS.profile.max);
   });
 });

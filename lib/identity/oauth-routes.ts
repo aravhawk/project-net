@@ -3,8 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getViewer } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { github, orcid } from "@/lib/env";
-import { UserError } from "@/lib/errors";
 import {
+  classifyOAuthError,
   createOAuthState,
   fetchGithubIdentity,
   fetchOrcidIdentity,
@@ -17,7 +17,8 @@ import {
   verifyOAuthState,
   type OAuthProvider,
 } from "./oauth";
-import { recordVerification } from "./verify";
+import { recordVerification, recordVerifyFailure } from "./verify";
+import { VERIFY_ERRORS, type VerifyErrorSlug } from "./verify-errors";
 
 /** Shared implementation behind /api/verify/<provider>/start and /callback. */
 
@@ -29,12 +30,24 @@ function clearCookie(res: NextResponse, provider: OAuthProvider) {
   return res;
 }
 
+/** Record a failure for founders, whatever happens: a problem recording it must not change what the member sees. */
+async function note(userId: string, provider: OAuthProvider, slug: VerifyErrorSlug, detail?: string) {
+  try {
+    await recordVerifyFailure(await getDb(), userId, provider, slug, detail);
+  } catch {
+    /* best effort */
+  }
+}
+
 export async function oauthStart(provider: OAuthProvider, req: NextRequest) {
   const next = safeReturnPath(req.nextUrl.searchParams.get("next"));
   const viewer = await getViewer();
   if (!viewer) return to(req, "/sign-in");
   if (viewer.status === "suspended" || viewer.status === "banned") return to(req, "/suspended");
-  if (!enabled(provider)) return to(req, `${next}?verify_error=failed&provider=${provider}`);
+  if (!enabled(provider)) {
+    await note(viewer.id, provider, "unavailable");
+    return to(req, `${next}?verify_error=unavailable&provider=${provider}`);
+  }
 
   const { state, cookie } = createOAuthState(viewer.id, next);
   const url = provider === "github" ? githubAuthorizeUrl(state) : orcidAuthorizeUrl(state);
@@ -60,13 +73,16 @@ export async function oauthCallback(provider: OAuthProvider, req: NextRequest) {
     state: params.get("state"),
     userId: viewer.id,
   });
-  const fail = (code: "state" | "denied" | "failed" | "used", path = next ?? "/onboarding") =>
-    clearCookie(to(req, `${path}?verify_error=${code}&provider=${provider}`), provider);
+  const fail = async (slug: VerifyErrorSlug, detail?: string, path = next ?? "/onboarding") => {
+    await note(viewer.id, provider, slug, detail);
+    return clearCookie(to(req, `${path}?verify_error=${slug}&provider=${provider}`), provider);
+  };
 
   if (!next) return fail("state");
   if (params.get("error")) return fail("denied");
+  if (!enabled(provider)) return fail("unavailable");
   const code = params.get("code");
-  if (!code || code.length > 512 || !enabled(provider)) return fail("failed");
+  if (!code || code.length > 512) return fail("rejected", "the provider returned no usable code");
 
   try {
     const identity = provider === "github" ? await fetchGithubIdentity(code) : await fetchOrcidIdentity(code);
@@ -79,9 +95,12 @@ export async function oauthCallback(provider: OAuthProvider, req: NextRequest) {
       providerName: identity.name,
     });
   } catch (err) {
-    if (err instanceof UserError && err.code === "already_used") return fail("used");
-    console.error(`verify:${provider} callback failed`, err);
-    return fail("failed");
+    const { slug, detail } = classifyOAuthError(err);
+    if (slug !== "used") {
+      // The code and detail are what the audit log shows; the full error is kept here only for the cases we did not expect.
+      console.error(`verify:${provider} callback failed [${VERIFY_ERRORS[slug].code}] ${detail}`, slug === "failed" ? err : "");
+    }
+    return fail(slug, detail);
   }
   const res = clearCookie(to(req, `${next}?verified=${provider}`), provider);
   res.headers.set("Cache-Control", "no-store");

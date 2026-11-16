@@ -67,7 +67,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
                 height: "2.75rem",
                 padding: "0 1.25rem",
                 border: 0,
-                borderRadius: "4px",
+                borderRadius: "10px",
                 background: "var(--signal)",
                 color: "var(--signal-ink)",
                 fontSize: "0.9375rem",

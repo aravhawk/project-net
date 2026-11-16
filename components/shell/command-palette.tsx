@@ -30,6 +30,7 @@ import {
 import { paletteSearchAction, type PaletteHit } from "@/app/actions/palette";
 import { cn } from "@/lib/utils";
 import { haptic } from "@/lib/haptics";
+import { startNavigationProgress } from "@/components/shell/navigation-progress";
 
 type Command = { id: string; label: string; group: string; icon: Icon; keys?: string; meta?: string; run: () => void };
 
@@ -60,6 +61,7 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
   const go = useCallback(
     (href: string) => {
       setOpen(false);
+      startNavigationProgress();
       router.push(href);
     },
     [router],
@@ -222,10 +224,10 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-ink/25 duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 dark:bg-black/50" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-ink/25 duration-200 ease-out-quint data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 dark:bg-black/50" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className="fixed top-[12vh] left-1/2 z-50 w-[min(36rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden rounded-md border border-rule-strong bg-popover shadow-paper duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98] data-[state=open]:slide-in-from-top-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
+          className="fixed top-[12vh] left-1/2 z-50 w-[min(36rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-rule-strong bg-popover shadow-paper duration-200 ease-out-quint data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98] data-[state=open]:slide-in-from-top-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
         >
           <DialogPrimitive.Title className="sr-only">Search and commands</DialogPrimitive.Title>
           <div className="flex items-center gap-3 border-b border-rule px-4">
