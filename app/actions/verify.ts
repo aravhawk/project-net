@@ -7,7 +7,7 @@ import { getDb } from "@/lib/db";
 import { devAuthEnabled } from "@/lib/env";
 import { UserError } from "@/lib/errors";
 import { runForm, text, type FormState } from "@/lib/form-state";
-import { createDomainClaim, deleteDomainClaim, recordDevVerification, runDomainCheck } from "@/lib/identity/verify";
+import { createDomainClaim, deleteDomainClaim, recordDevVerification, removeVerification, runDomainCheck } from "@/lib/identity/verify";
 
 const id = z.uuid();
 
@@ -44,6 +44,18 @@ export async function checkDomainClaimAction(claimId: string): Promise<DomainChe
 export async function removeDomainClaimAction(claimId: string): Promise<FormState> {
   const viewer = await requireMember();
   const result = await runForm(async () => deleteDomainClaim(await getDb(), viewer.id, id.parse(claimId)));
+  if (result?.ok) refresh();
+  return result;
+}
+
+/** Disconnect one verified GitHub or ORCID account from the signed-in member. Frees that account to verify anyone again. */
+export async function disconnectVerificationAction(verificationId: string): Promise<FormState> {
+  const viewer = await requireMember();
+  const parsed = id.safeParse(verificationId);
+  if (!parsed.success) return { ok: false, error: "That account could not be found." };
+  const result = await runForm(async () => {
+    await removeVerification(await getDb(), viewer.id, parsed.data);
+  });
   if (result?.ok) refresh();
   return result;
 }

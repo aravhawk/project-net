@@ -141,6 +141,46 @@ export async function recordVerification(db: Db, input: RecordVerificationInput)
   }
 }
 
+/**
+ * Disconnect one verified GitHub or ORCID account from a member (by its row, so only the owner can remove it). The
+ * external account is then free to verify any member again, which is how an account connected to the wrong member is
+ * moved. In one transaction:
+ *  - the checkmark follows the rows (it exists while any verification does), so it goes when the last one goes
+ *  - a name the system approved because a connected account matched it (`auto_ok`) is only as good as that account:
+ *    it is rechecked against what remains and goes back to `unchecked` when nothing matches. A moderator's decision
+ *    (`approved`, `rejected`) and an open review (`pending`) are never touched here.
+ * Domains are not removed here: they are managed through their claims.
+ */
+export async function removeVerification(
+  db: Db,
+  userId: string,
+  verificationId: string,
+): Promise<{ provider: Provider; remaining: number; nameStatus: RecordVerificationResult["nameStatus"] }> {
+  await rateLimit(db, "profile", userId);
+  return db.transaction(async (tx) => {
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+    if (!user) throw new UserError("Account not found.", "not_found");
+    const [row] = await tx
+      .select()
+      .from(verifications)
+      .where(and(eq(verifications.id, verificationId), eq(verifications.userId, userId)));
+    if (!row) throw new UserError("That account is already disconnected.", "not_found");
+    if (row.provider === "domain") throw new UserError("A verified domain can’t be disconnected here.", "not_allowed");
+
+    await tx.delete(verifications).where(eq(verifications.id, row.id));
+    const left = await tx.select({ name: verifications.providerName }).from(verifications).where(eq(verifications.userId, userId));
+
+    let nameStatus = user.nameStatus;
+    if (nameStatus === "auto_ok" && checkName(user.legalName, left.map((v) => v.name)).status !== "match") {
+      nameStatus = "unchecked";
+      await tx.update(users).set({ nameStatus }).where(eq(users.id, userId));
+    }
+
+    await audit(tx, userId, "verification.remove", { type: "verification", id: row.id }, { provider: row.provider, handle: row.handle });
+    return { provider: row.provider, remaining: left.length, nameStatus };
+  });
+}
+
 export async function listVerifications(db: Db, userId: string): Promise<Verification[]> {
   return db.select().from(verifications).where(eq(verifications.userId, userId)).orderBy(verifications.verifiedAt);
 }

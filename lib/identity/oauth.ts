@@ -180,7 +180,7 @@ export function verifyFeedback(params: { verified?: string; verify_error?: strin
     case "denied":
       return { tone: "error", message: `You declined access on ${provider}. Nothing was connected.` };
     case "used":
-      return { tone: "error", message: `That ${provider} account is already linked to another member.` };
+      return { tone: "error", message: `That ${provider} account is already linked to another member. If it is yours, sign in to that member, disconnect it under Settings and Identity, then connect it here.` };
     case "state":
       return { tone: "error", message: "That sign-in link expired. Start again from the button below." };
     case "failed":

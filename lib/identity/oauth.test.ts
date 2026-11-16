@@ -74,6 +74,8 @@ describe("verifyFeedback", () => {
   it("maps codes to calm messages and never echoes arbitrary text", () => {
     expect(verifyFeedback({ verified: "github" })).toEqual({ tone: "ok", message: "GitHub is connected." });
     expect(verifyFeedback({ verify_error: "used", provider: "orcid" })?.message).toContain("ORCID");
+    // The member who hit it may be the one who connected it to another account of theirs: say how to move it.
+    expect(verifyFeedback({ verify_error: "used", provider: "github" })?.message).toMatch(/disconnect it under Settings and Identity/);
     expect(verifyFeedback({ verify_error: "<script>", provider: "github" })).toBeNull();
     expect(verifyFeedback({ verified: "<b>x</b>" })).toBeNull();
     expect(verifyFeedback({})).toBeNull();

@@ -93,6 +93,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "user.email_sync": "Email address updated",
   "user.email_sync_conflict": "Email address conflict",
   "verification.add": "Verification added",
+  "verification.remove": "Verified account disconnected",
   "account.export": "Data exported",
   "account.deletion_requested": "Account deletion requested",
   "account.deletion_cancelled": "Account deletion cancelled",
