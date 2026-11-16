@@ -19,6 +19,14 @@ export const LIMITS = {
   /** Mutes, blocks, tag follows and space joins: cheap, but each changes feed queries for the member. */
   social: { max: 300, windowSec: 86400 },
   profile: { max: 60, windowSec: 86400 },
+  /**
+   * Bug reports reach the people who run the network (audit log and support inbox), so they are limited three ways:
+   * a short burst window per member (so ten cannot arrive at once), a daily cap per member, and one daily cap for the
+   * whole network (so many accounts cannot add up to a flood). See lib/support/bug-report.ts.
+   */
+  bugReportBurst: { max: 3, windowSec: 3600 },
+  bugReport: { max: 10, windowSec: 86400 },
+  bugReportAll: { max: 200, windowSec: 86400 },
 } as const;
 
 export async function rateLimit(db: DbOrTx, action: keyof typeof LIMITS, userId: string) {

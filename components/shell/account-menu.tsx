@@ -69,6 +69,9 @@ export function AccountMenu({ viewer, clerk, compact = false }: { viewer: NavVie
         <DropdownMenuItem asChild>
           <Link href="/welcome">How it works</Link>
         </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/report-bug">Report a bug</Link>
+        </DropdownMenuItem>
         <InstallMenuItem />
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs font-normal text-ink-3">Appearance</DropdownMenuLabel>
