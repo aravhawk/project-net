@@ -18,6 +18,7 @@ import {
   deleteCommentAction,
   editCommentAction,
 } from "@/app/(app)/e/actions";
+import { haptic } from "@/lib/haptics";
 
 type Submit = (body: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 
@@ -54,11 +55,13 @@ function CommentForm({
   async function submit() {
     if (pending) return;
     if (!body.trim()) {
+      haptic("error");
       setError("Write something first.");
       ref.current?.focus();
       return;
     }
     if (over) {
+      haptic("error");
       setError(`Comments can be up to ${LIMITS.comment.toLocaleString("en")} characters.`);
       return;
     }
@@ -66,6 +69,7 @@ function CommentForm({
     setError(null);
     const res = await onSubmit(body);
     setPending(false);
+    haptic(res.ok ? "success" : "error");
     if (!res.ok) setError(res.error);
     else setBody("");
   }

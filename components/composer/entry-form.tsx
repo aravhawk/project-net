@@ -19,6 +19,7 @@ import { LinksEditor } from "./links-editor";
 import { MarkdownEditor } from "./markdown-editor";
 import { StatusControl } from "./status-control";
 import { TagsInput } from "./tags-input";
+import { haptic } from "@/lib/haptics";
 
 export type Draft = {
   spaceId: string;
@@ -236,6 +237,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
     const checked = entryInputSchema.safeParse(payload);
     if (!checked.success) {
       const map = fieldErrors(checked.error);
+      haptic("error");
       setErrors(map);
       setFormError(Object.keys(map).some((k) => document.getElementById(`f-${k.replaceAll(".", "-")}`)) ? null : Object.values(map)[0]);
       focusFirstError(map);
@@ -245,6 +247,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
     try {
       const res = mode === "edit" && entryId ? await updateEntryAction(entryId, payload) : await createEntryAction(payload);
       if (!res.ok) {
+        haptic("error");
         const fields = (res as { fields?: Record<string, string> }).fields;
         if (fields) {
           setErrors(fields);
@@ -261,10 +264,12 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
           /* ignore */
         }
       }
+      haptic("success");
       toast.success(mode === "edit" ? "Changes saved" : "Published");
       router.push(`/e/${res.data.id}`);
       router.refresh();
     } catch {
+      haptic("error");
       setFormError("Something went wrong. Your draft is still here. Try again.");
       setPending(false);
     }

@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { FLAG_REASON_OPTIONS, type FlagReasonValue } from "@/lib/moderation/labels";
 import { ReasonFields } from "@/components/moderation/reason-fields";
+import { haptic } from "@/lib/haptics";
 
 type Target = { targetType: "entry" | "comment"; targetId: string };
 
@@ -87,6 +88,7 @@ function FlagDialog({ open, onOpenChange, targetType, targetId }: Target & { ope
     e.preventDefault();
     if (pending) return;
     if (!reason) {
+      haptic("error");
       setError("Choose the reason that fits best.");
       return;
     }
@@ -94,10 +96,12 @@ function FlagDialog({ open, onOpenChange, targetType, targetId }: Target & { ope
     start(async () => {
       const res = await flagAction({ targetType, targetId, reason, detail: detail.trim() || undefined });
       if (!res.ok) {
+        haptic("error");
         setError(res.error);
         return;
       }
       onOpenChange(false);
+      haptic("success");
       toast.success("Thanks. Moderators will review it.");
     });
   }

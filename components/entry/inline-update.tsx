@@ -10,6 +10,7 @@ import { createEntryAction } from "@/app/(app)/new/actions";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { MarkdownEditor } from "@/components/composer/markdown-editor";
+import { haptic } from "@/lib/haptics";
 
 /**
  * Compact composer for a project's owner and collaborators, on the project page. Renders the "Post update" trigger
@@ -37,6 +38,7 @@ export function InlineUpdate({ projectId }: { projectId: string }) {
     e.preventDefault();
     if (pending) return;
     if (!body.trim()) {
+      haptic("error");
       setErrors({ body: "Write something here." });
       return;
     }
@@ -45,12 +47,14 @@ export function InlineUpdate({ projectId }: { projectId: string }) {
     const res = await createEntryAction({ kind: "update", parentId: projectId, title, tags: [], body });
     setPending(false);
     if (!res.ok) {
+      haptic("error");
       setErrors("fields" in res ? res.fields : { form: res.error });
       return;
     }
     setTitle("");
     setBody("");
     setOpen(false);
+    haptic("success");
     toast.success("Update published");
     router.refresh();
   }

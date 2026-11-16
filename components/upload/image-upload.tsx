@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { mediaUrl } from "@/lib/media";
 import { cn } from "@/lib/utils";
+import { haptic } from "@/lib/haptics";
 
 type Purpose = "avatar" | "cover" | "inline";
 type Value = { id: string; url: string | null };
@@ -139,10 +140,12 @@ export function ImageUpload({
     async (file: File) => {
       if (uploading) return;
       if (!ACCEPTED.has(file.type)) {
+        haptic("error");
         setPhase({ kind: "error", message: "Use a JPEG, PNG, WebP, GIF or AVIF image." });
         return;
       }
       if (file.size > MAX_BYTES) {
+        haptic("error");
         setPhase({ kind: "error", message: "That image is larger than 4 MB. Choose a smaller one." });
         return;
       }
@@ -161,14 +164,17 @@ export function ImageUpload({
         const data = (await res.json().catch(() => null)) as { id?: string; status?: Outcome; url?: string | null; error?: string } | null;
         releasePreview();
         if (!res.ok || !data?.id || !data.status) {
+          haptic("error");
           setPhase({ kind: "error", message: data?.error ?? "We couldn’t upload that image. Try again." });
           return;
         }
         if (data.status === "rejected") {
+          haptic("error");
           setPhase({ kind: "rejected" });
           return;
         }
         onChange({ id: data.id, url: data.url ?? null });
+        haptic("success");
         if (data.status === "approved") {
           setPhase({ kind: "idle" });
           setRemote({ id: data.id, status: "approved" });
@@ -181,6 +187,7 @@ export function ImageUpload({
       } catch (err) {
         releasePreview();
         if ((err as { name?: string })?.name === "AbortError") return;
+        haptic("error");
         setPhase({ kind: "error", message: "We couldn’t reach the server. Check your connection and try again." });
       }
     },
