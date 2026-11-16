@@ -83,6 +83,42 @@ Netlify runs scheduled functions only for the published production deploy.
 - **Data export** at `/api/account/export` (JSON, rate limited) and **account deletion** from Settings > Account.
 - **Development sign-in** is impossible on a Netlify deploy, with Clerk configured, or with a real `DATABASE_URL` in a production build.
 
+## Haptics
+
+Light physical feedback for direct user actions, in `lib/haptics/` (logic, no dependency, client only and SSR safe) and `components/haptics/` (provider, `useHaptics`, `useFormHaptics`, the settings section). It never replaces visual or aria feedback, it only adds to it.
+
+**Vocabulary.** Call sites name an intent, never a duration.
+
+| Kind | Use | Android (`navigator.vibrate`, ms) | iOS (switch ticks) |
+| --- | --- | --- | --- |
+| `selection` | tabs, navigation, radios, checkboxes, menu choices, withdrawing a signal or save | 8 | 1 |
+| `tap` | a press with a little weight (sign out, mark all read). Use sparingly | 14 | 1 |
+| `success` | an action was committed: signal, save, follow, join, copy, publish, form saved | 10, 50, 18 | 2, spaced |
+| `warning` | needs attention, did not fail | 26 | 2, slower |
+| `error` | validation or action failure | 28, 60, 28 | 3, quick |
+| `heavy` | destructive confirmation (delete, cancel invitation, leave, block) | 40 | 2, close |
+
+**Platform support.**
+
+| Platform | Mechanism | Result |
+| --- | --- | --- |
+| Android, Chrome and Samsung Internet | Vibration API | Full patterns |
+| Android, Firefox | Vibration API, unreliable | Used if the browser provides it |
+| iOS and iPadOS 17.4 and later, every browser | Toggling a hidden `<input type="checkbox" switch>` | One fixed light tick (strength is expressed with spacing). Only inside a user gesture. Best effort: Apple has changed this behaviour before |
+| Desktop (Chrome defines `navigator.vibrate` but ignores it), older iOS, server rendering | none | Silent no-op, and the setting is hidden |
+
+**Rules the engine enforces** (`lib/haptics/engine.ts`): off when the member turned it off (Settings > Preferences > Haptic feedback, stored per device in `localStorage` under `pn:haptics`, default on), off under `prefers-reduced-motion`, off in a background tab, off before the first user gesture, at most one haptic per 40 ms (a stronger kind may cut in), the same kind not repeated within 100 ms. It never throws and never logs. The hidden iOS switch is created on the first gesture, is `aria-hidden`, `inert`, unfocusable, invisible and out of layout, and is styled through the CSSOM so the CSP is untouched.
+
+**Adding a haptic to an interaction.** Fire it at the moment the action is committed (the optimistic update), not when the network answers, and only from a direct user action (never on load, hover, scroll or from polling).
+
+1. Static feedback: add an attribute to the interactive element, `data-haptic="selection"`. One delegated listener plays it, it works in server components, a disabled control is silent, and nested elements fire once.
+2. Conditional or computed feedback: `import { haptic } from "@/lib/haptics"` and call `haptic("success")` in the handler, one line (`haptic(next ? "success" : "selection")`).
+3. A form on `useActionState`: `useFormHaptics(state)` plays `success` or `error` for each result.
+
+Failure toasts (`toast.error`) already play `error` through `HapticsProvider`, so do not add a second call next to one. Do not add haptics to hover, focus, dialog open and close, or every `Button`. On iOS only calls made synchronously inside a gesture are reliable, so outcomes that arrive after a network round trip (form results, error toasts) may be silent there while still working on Android.
+
+**Testing.** `pnpm vitest run lib/haptics` covers detection, patterns, gating and rate limiting with a stubbed `navigator` and `matchMedia`. On a phone: open the app on Android Chrome or an iPhone (iOS 17.4 or later, not in Low Power Mode, with the system haptics setting on), then Settings > Preferences should show "Haptic feedback". Give and withdraw a Signal, switch Home tabs, save an entry, submit an empty composer, and cancel an invitation; turn the setting off and confirm silence. In desktop Chrome, DevTools device mode plus a `navigator.vibrate` recorder (`Object.defineProperty(Navigator.prototype, "vibrate", { value: (p) => console.log(p), configurable: true })`, then reload) shows which interaction fires which pattern.
+
 ## Tests
 
 Vitest, with `*.test.ts` files next to the code. Database tests use `createTestDb()` from `test/db.ts`, an in-memory PGlite with all migrations applied. Run a subset with `pnpm vitest run <path>`.
