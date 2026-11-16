@@ -21,6 +21,7 @@ import type { Link as EntryLink } from "@/lib/db/schema";
 import { cn } from "@/lib/utils";
 import { Page, RailSection } from "@/components/shell/page";
 import { Avatar } from "@/components/member/avatar";
+
 import { MemberName } from "@/components/member/member-name";
 import { KindMark, ProjectStatusTrack } from "@/components/entry/kind-mark";
 import { BookmarkButton, CommentCount, SignalButton } from "@/components/entry/entry-actions";
@@ -32,6 +33,7 @@ import { CollaboratorsManager } from "@/components/entry/collaborators-manager";
 import { LeaveProject } from "@/components/entry/leave-project";
 import { Discussion } from "@/components/entry/discussion";
 import { InlineUpdate } from "@/components/entry/inline-update";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -163,6 +165,7 @@ function UpdatesTimeline({ cards, canPost, projectId }: { cards: EntryCard[]; ca
                 <time dateTime={c.publishedAt.toISOString()}>{longDate(c.publishedAt)}</time>
                 <span aria-hidden>·</span>
                 <span className="truncate font-sans">{c.author.legalName}</span>
+                {c.author.verified ? <VerifiedMark /> : null}
               </div>
               {c.title ? (
                 <h3 className="type-display mt-1 text-[1.25rem] leading-snug text-ink">

@@ -24,6 +24,8 @@ export type NavViewer = {
   legalName: string;
   memberNo: number;
   avatarUrl: string | null;
+  /** Has connected GitHub, ORCID or a domain: shows the checkmark beside the name. */
+  verified: boolean;
   role: "member" | "moderator" | "founder";
   invitesAvailable: number;
 };

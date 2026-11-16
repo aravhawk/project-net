@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
-import { bookmarks, collectionItems, collections, entries, users, type Collection } from "@/lib/db/schema";
+import { bookmarks, collectionItems, collections, entries, users, verifications, type Collection } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { isBlockedEitherWay } from "@/lib/entries/mentions";
 import { visibleEntries, type FeedViewer } from "@/lib/feed/queries";
@@ -182,7 +182,7 @@ export async function listCollectionChoices(db: DbOrTx, ownerId: string, entryId
 }
 
 export type ViewableCollection = CollectionSummary & {
-  owner: { id: string; handle: string; legalName: string };
+  owner: { id: string; handle: string; legalName: string; verified: boolean };
   isOwner: boolean;
 };
 
@@ -197,6 +197,7 @@ export async function getViewableCollection(db: DbOrTx, viewer: FeedViewer, id: 
       handle: users.handle,
       legalName: users.legalName,
       ownerStatus: users.status,
+      ownerVerified: sql<boolean>`exists (select 1 from ${verifications} v where v.user_id = ${users.id})`,
     })
     .from(collections)
     .innerJoin(users, eq(users.id, collections.ownerId))
@@ -208,9 +209,9 @@ export async function getViewableCollection(db: DbOrTx, viewer: FeedViewer, id: 
     if (row.visibility !== "members" || row.ownerStatus !== "active") return null;
     if (await isBlockedEitherWay(db, viewer.id, row.ownerId)) return null;
   }
-  const { handle, legalName, ownerStatus, ...summary } = row;
+  const { handle, legalName, ownerStatus, ownerVerified, ...summary } = row;
   void ownerStatus;
-  return { ...summary, owner: { id: row.ownerId, handle, legalName }, isOwner };
+  return { ...summary, owner: { id: row.ownerId, handle, legalName, verified: Boolean(ownerVerified) }, isOwner };
 }
 
 /** Collections a member shares with the network (for their profile). Empty when the viewer cannot see the member. */
