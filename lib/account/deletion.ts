@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizz
 import type { Db } from "@/lib/db";
 import {
   appeals,
+  auditLog,
   blocks,
   bookmarks,
   collectionItems,
@@ -214,6 +215,18 @@ export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now 
     await tx.delete(collections).where(eq(collections.ownerId, userId));
     await tx.delete(notificationPrefs).where(eq(notificationPrefs.userId, userId));
     await tx.delete(verifications).where(eq(verifications.userId, userId));
+    // The audit log outlives the account, but the identity changes in it hold old and new names, handles and emails.
+    // Those values go; the entries stay, with what happened and when. Moderation decisions are kept as they are.
+    await tx
+      .update(auditLog)
+      .set({ meta: {} })
+      .where(
+        and(
+          eq(auditLog.targetType, "user"),
+          eq(auditLog.targetId, userId),
+          inArray(auditLog.action, ["user.name_change", "user.handle_change", "user.email_sync"]),
+        ),
+      );
     await tx.delete(domainClaims).where(eq(domainClaims.userId, userId));
     await tx.delete(nameReviews).where(eq(nameReviews.userId, userId));
     await tx.delete(appeals).where(eq(appeals.userId, userId));

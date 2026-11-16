@@ -180,6 +180,30 @@ describe("account deletion", () => {
     expect(await purgeAccount(db, w.founder.id, deps())).toBe("skipped");
   });
 
+  it("clears old names, handles and emails from the member's audit entries, and keeps moderation decisions", async () => {
+    const w = await world(db);
+    const d = deps();
+    const target = { targetType: "user", targetId: w.a.id };
+    await db.insert(auditLog).values([
+      { actorId: w.a.id, action: "user.name_change", ...target, meta: { from: "Ada Byron", to: "Ada Lovelace" } },
+      { actorId: w.a.id, action: "user.handle_change", ...target, meta: { from: "ada_b", to: "ada_l" } },
+      { actorId: null, action: "user.email_sync", ...target, meta: { from: "old@example.org", to: "a@example.org" } },
+      { actorId: w.founder.id, action: "user.warn", ...target, meta: { reason: "spam" } },
+      { actorId: w.b.id, action: "user.name_change", targetType: "user", targetId: w.b.id, meta: { from: "Bea", to: "Bea K" } },
+    ]);
+    await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
+    expect(await purgeAccount(db, w.a.id, d)).toBe("purged");
+
+    const rows = await db.select().from(auditLog);
+    const metaOf = (action: string, id: string) => rows.find((r) => r.action === action && r.targetId === id)?.meta;
+    expect(metaOf("user.name_change", w.a.id)).toEqual({});
+    expect(metaOf("user.handle_change", w.a.id)).toEqual({});
+    expect(metaOf("user.email_sync", w.a.id)).toEqual({});
+    expect(metaOf("user.warn", w.a.id)).toEqual({ reason: "spam" });
+    expect(metaOf("user.name_change", w.b.id)).toEqual({ from: "Bea", to: "Bea K" });
+    expect(JSON.stringify(rows)).not.toContain("Ada Byron");
+  });
+
   it("purges content, keeps lineage and tombstones the member", async () => {
     const w = await world(db);
     const d = deps();
