@@ -28,7 +28,7 @@ Create a **production** instance on `theprojectnet.com` (keys start `pk_live_` a
 1. **Application name** "The Project Network" (it appears in Clerk's emails).
 2. **Email address** required, with email verification link and code as the fallback.
 3. **Passwords off.** A fresh instance requires one, and invitation sign-up then stops at `missing_requirements: password`. Passkeys need Clerk Pro and are skipped for now. Do not enable phone or username.
-4. **Google** social connection, with your own Google OAuth client.
+4. **Google** social connection, with your own Google OAuth client. It serves sign-in and "Continue with Google" on `/join/<code>`: that path hands the sign-up link to the browser, so the invitation is tagged `joinVia: "google"` and registration (`emailProven` in `lib/auth/identity.ts`) requires a verified Google account with the invited address. Test it once on the dev instance after any change to the sign-up requirements.
 5. **Sign-up mode: Restricted.** Only an invitation ticket created at `/join/<code>` can create an account.
 6. **Bot sign-up protection** on (Cloudflare Turnstile; the CSP already allows it).
 7. **Allow users to delete their accounts: off.** Deletion goes through Settings > Account with a 30 day grace period.
@@ -36,7 +36,7 @@ Create a **production** instance on `theprojectnet.com` (keys start `pk_live_` a
 9. **Domains:** add the production domain and create the DNS records Clerk lists, including the Frontend API host (`clerk.theprojectnet.com`). The CSP derives that host from the publishable key.
 10. **Webhook:** endpoint `https://theprojectnet.com/api/webhooks/clerk`, events `user.created`, `user.updated`, `user.deleted`. Its signing secret is `CLERK_WEBHOOK_SIGNING_SECRET`. The endpoint deletes Clerk accounts nobody invited, mirrors a verified email change, and starts account deletion when a user is deleted in Clerk.
 
-Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`.
+Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. Also set `CLERK_JWT_KEY` to the JWKS public key (PEM) from the API keys page: the middleware then verifies sessions without fetching Clerk's signing keys, which it otherwise caches for only five minutes per edge instance. Update it if the instance keys are rotated.
 
 ## Resend
 
@@ -56,7 +56,7 @@ Required in production (the server refuses to start without them, with one messa
 | `RESEND_API_KEY`, `MAIL_FROM` | Email |
 | `OPENAI_API_KEY` | Image moderation (without it every image is held for human review) |
 
-Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `INVITE_LINK_BASE_URL` (`https://joinpn.com`, for short invitation links, once the redirect below keeps the path), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up.
+Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_JWT_KEY`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `INVITE_LINK_BASE_URL` (`https://joinpn.com`, for short invitation links, once the redirect below keeps the path), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up. Optional: `GOOGLE_SITE_VERIFICATION` and `BING_SITE_VERIFICATION` (see Search consoles below). Recommended: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` for push notifications (`pnpm exec web-push generate-vapid-keys`; subject `mailto:support@joinpn.com`). Generate them once and keep them: new keys stop delivery to every device until each member turns push on again. The private key is a secret: Production context only.
 
 ## Netlify
 
@@ -97,6 +97,16 @@ Cloudflare's free CSAM Scanning Tool hashes images **as they enter Cloudflare's 
 
 Locally, leave `MEDIA_BASE_URL` unset, or set `http://media.localhost:3000` to try the flow (browsers resolve `*.localhost` to your machine).
 
+## Search consoles
+
+Only the landing page, `/terms`, `/privacy` and `/conduct` are indexable, and only on the production deploy (`lib/seo/indexing.ts`).
+
+1. **Google Search Console:** add a URL-prefix property for `https://theprojectnet.com/`, choose the HTML tag method and copy only its `content` value into `GOOGLE_SITE_VERIFICATION` (Production context, Functions scope). Redeploy, then press Verify. A Domain property verified by a DNS TXT record on Netlify DNS works too and needs no variable.
+2. **Bing Webmaster Tools:** import the site from Search Console, or use the meta tag method with `BING_SITE_VERIFICATION`.
+3. Submit `https://theprojectnet.com/sitemap.xml` in both. Then use URL inspection on `/` and check that it is indexable and that the canonical is the `theprojectnet.com` URL.
+
+`joinpn.com` redirects to the app and `media.joinpn.com` serves a disallow-all `robots.txt`, so neither needs a property.
+
 ## Founders
 
 Set `FOUNDER_1_*`, `FOUNDER_2_*` and `FOUNDER_3_*` (name and email, handle optional; members No. 0000, 0001 and 0002 in that order), then:
@@ -131,6 +141,8 @@ When connecting GitHub or ORCID fails, the member sees a short code ("Error V110
 - An upload near 4 MB works.
 - The Clerk webhook endpoint shows a successful test delivery (after the site is public).
 - GitHub and ORCID verification have been tried against the live OAuth apps.
+- With the VAPID keys set, turn push on in Settings > Preferences on a phone (on iPhone, from the Home Screen app) and get a notification from another account's comment.
+- `/robots.txt` names the sitemap, `/sitemap.xml` lists the four public pages, and `curl -I https://theprojectnet.com/home` shows `X-Robots-Tag: noindex, nofollow`.
 
 ## Operations
 

@@ -56,6 +56,9 @@ type Options = {
 
 function boot({ active = false, online = true, respond, preload, stores = new Map() }: Options = {}) {
   const handlers: Record<string, Handler> = {};
+  const shown: { title: string; options: unknown }[] = [];
+  const opened: string[] = [];
+  const windows: { url: string; focused: number; navigated: string[]; focus(): Promise<void>; navigate(url: string): Promise<void> }[] = [];
   const network: string[] = [];
   // preloadEnabled starts true: an older worker turned navigation preload on, and the setting outlives it on the registration.
   const flags = { skipWaiting: 0, claimed: 0, preloadEnabled: true };
@@ -95,8 +98,15 @@ function boot({ active = false, online = true, respond, preload, stores = new Ma
       },
     },
     location: { origin: ORIGIN },
-    registration: { active: active ? {} : null, navigationPreload: { enable: async () => void (flags.preloadEnabled = true), disable: async () => void (flags.preloadEnabled = false) } },
-    clients: { claim: async () => void flags.claimed++ },
+    registration: {
+      showNotification: async (title: string, options: unknown) => void shown.push({ title, options }),
+      active: active ? {} : null,
+      navigationPreload: { enable: async () => void (flags.preloadEnabled = true), disable: async () => void (flags.preloadEnabled = false) } },
+    clients: {
+      claim: async () => void flags.claimed++,
+      matchAll: async () => windows,
+      openWindow: async (url: string) => void opened.push(url),
+    },
     skipWaiting: async () => void flags.skipWaiting++,
     addEventListener: (type: string, handler: Handler) => void (handlers[type] = handler),
   };
@@ -124,7 +134,24 @@ function boot({ active = false, online = true, respond, preload, stores = new Ma
     return { handled: Boolean(responded), response };
   };
   const cached = () => [...stores.entries()].flatMap(([name, store]) => [...store.entries.keys()].map((url) => `${name} ${new URL(url).pathname}`));
-  return { handlers, stores, network, flags, lifecycle, fetchEvent, cached };
+  /** Dispatches an event that only calls waitUntil (push, notificationclick) and waits for it. */
+  const dispatch = async (type: string, event: Record<string, unknown>) => {
+    const waits: Promise<unknown>[] = [];
+    handlers[type]({ ...event, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+  };
+  const openWindowAt = (url: string) => {
+    const w = {
+      url,
+      focused: 0,
+      navigated: [] as string[],
+      focus: async () => void w.focused++,
+      navigate: async (to: string) => void w.navigated.push(to),
+    };
+    windows.push(w);
+    return w;
+  };
+  return { handlers, stores, network, flags, lifecycle, fetchEvent, cached, dispatch, shown, opened, openWindowAt };
 }
 
 const precacheRevision = () => /PRECACHE_REVISION = "([0-9a-f]+)"/.exec(read("sw.js"))?.[1];
@@ -153,6 +180,12 @@ describe("public/sw.js", () => {
     expect(update.flags.skipWaiting).toBe(0);
     update.handlers.message({ data: { type: "SKIP_WAITING" } });
     expect(update.flags.skipWaiting).toBe(1);
+
+    // Settings asks whether this worker shows push notifications.
+    const replies: unknown[] = [];
+    update.handlers.message({ data: { type: "CAPABILITIES" }, ports: [{ postMessage: (m: unknown) => replies.push(m) }] });
+    update.handlers.message({ data: { type: "CAPABILITIES" } }); // no port: nothing to answer
+    expect(replies).toEqual([{ push: true }]);
   });
 
   it("on activate removes old pn- caches, keeps the current ones and anyone else's, claims clients, turns navigation preload off", async () => {
@@ -268,5 +301,27 @@ describe("public/sw.js", () => {
     const missing = boot({ respond: () => basic("nope", { status: 404 }) });
     await missing.fetchEvent("/_next/static/chunks/gone.js");
     expect(missing.cached()).toEqual([]);
+  });
+
+  it("shows a push notification and opens its link, reusing an open window", async () => {
+    const sw = boot();
+    const payload = { title: "The Project Network", body: "Ada Li started following you", url: "/u/ada", tag: "n1" };
+    await sw.dispatch("push", { data: { json: () => payload } });
+    await sw.dispatch("push", { data: { json: () => JSON.parse("not json") } });
+    expect(sw.shown.map((n) => n.title)).toEqual(["The Project Network", "The Project Network"]);
+    expect(sw.shown[0].options).toMatchObject({ body: payload.body, tag: "n1", data: { url: "/u/ada" } });
+    expect(sw.shown[1].options).toMatchObject({ body: "You have a new notification." });
+
+    let closed = 0;
+    const click = (data: unknown) => sw.dispatch("notificationclick", { notification: { data, close: () => void closed++ } });
+    await click({ url: "/u/ada" });
+    expect(sw.opened).toEqual([`${ORIGIN}/u/ada`]);
+
+    const open = sw.openWindowAt(`${ORIGIN}/home`);
+    await click({ url: "https://evil.example/" });
+    expect(open.focused).toBe(1);
+    expect(open.navigated).toEqual([`${ORIGIN}/notifications`]);
+    expect(sw.opened).toHaveLength(1);
+    expect(closed).toBe(2);
   });
 });

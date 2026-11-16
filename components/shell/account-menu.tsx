@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useClerk } from "@clerk/nextjs";
+import { forgetPushOnSignOut } from "@/lib/push/client";
 import { DesktopIcon, MoonIcon, SignOutIcon, SunIcon, DotsThreeIcon } from "@phosphor-icons/react";
 import {
   DropdownMenu,
@@ -24,7 +25,7 @@ import type { NavViewer } from "./nav";
 function ClerkSignOutItem() {
   const { signOut } = useClerk();
   return (
-    <DropdownMenuItem data-haptic="tap" onSelect={() => signOut({ redirectUrl: "/" })}>
+    <DropdownMenuItem data-haptic="tap" onSelect={() => void forgetPushOnSignOut().then(() => signOut({ redirectUrl: "/" }))}>
       <SignOutIcon /> Sign out
     </DropdownMenuItem>
   );

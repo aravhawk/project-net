@@ -1,8 +1,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import type { Db } from "@/lib/db/core";
-import { blocks, follows, users, verifications } from "@/lib/db/schema";
-import { getProfile, safeUrl } from "./queries";
+import { blocks, collections, follows, mutes, uploads, users, verifications } from "@/lib/db/schema";
+import { loadMemberRef } from "@/lib/members/refs";
+import { listMemberCollections } from "@/lib/collections/service";
+import { getProfile, getProfileWithCollections, safeUrl } from "./queries";
 
 let db: Db;
 beforeAll(async () => {
@@ -63,6 +66,65 @@ describe("getProfile", () => {
     expect(await getProfile(db, "blocker", { id: viewer.id, staff: false })).toBeNull();
     expect((await getProfile(db, "blockedone", { id: viewer.id, staff: false }))?.viewerBlocked).toBe(true);
     void pending;
+  });
+});
+
+describe("getProfile relationships", () => {
+  it("reads the ref and the viewer's follow, block and mute from one row, never for the owner", async () => {
+    const target = await user("target");
+    const viewer = await user("watcher");
+    const [avatar] = await db
+      .insert(uploads)
+      .values({ ownerId: target.id, purpose: "avatar", storageKey: "a", mime: "image/png", bytes: 1, status: "approved" })
+      .returning();
+    await db.update(users).set({ avatarUploadId: avatar.id }).where(eq(users.id, target.id));
+    await db.insert(verifications).values({ userId: target.id, provider: "github", externalId: "t1" });
+
+    const plain = await getProfile(db, "target", { id: viewer.id, staff: false });
+    expect(plain).toMatchObject({ viewerFollows: false, viewerBlocked: false, viewerMuted: false });
+    expect(plain?.ref).toEqual(await loadMemberRef(db, target.id));
+    expect(plain?.ref.avatarUrl).toBeTruthy();
+    expect(plain?.ref.verified).toBe(true);
+
+    await db.insert(follows).values({ followerId: viewer.id, followeeId: target.id });
+    await db.insert(mutes).values({ userId: viewer.id, targetType: "user", target: target.id });
+    // The other direction does not count.
+    await db.insert(follows).values({ followerId: target.id, followeeId: viewer.id });
+    expect(await getProfile(db, "target", { id: viewer.id, staff: false })).toMatchObject({ viewerFollows: true, viewerMuted: true });
+    expect(await getProfile(db, "watcher", { id: viewer.id, staff: false })).toMatchObject({ isSelf: true, viewerFollows: false, viewerMuted: false });
+  });
+});
+
+describe("getProfileWithCollections", () => {
+  it("shows collections exactly when listMemberCollections would", async () => {
+    const owner = await user("curator");
+    const viewer = await user("reader");
+    const staff = await user("staffer", { role: "moderator" });
+    const away = await user("away", { status: "suspended" });
+    await db.insert(collections).values([
+      { ownerId: owner.id, name: "Shared", visibility: "members" },
+      { ownerId: owner.id, name: "Mine", visibility: "private" },
+      { ownerId: away.id, name: "Away shared", visibility: "members" },
+    ]);
+    const as = (u: { id: string; role: string }) => ({ id: u.id, staff: u.role !== "member" });
+    const names = (r: Awaited<ReturnType<typeof getProfileWithCollections>>) => r?.collections.map((c) => c.name);
+    const same = async (handle: string, v: typeof owner, ownerId: string) =>
+      expect(names(await getProfileWithCollections(db, handle, as(v)))).toEqual((await listMemberCollections(db, as(v), ownerId)).map((c) => c.name));
+
+    expect(names(await getProfileWithCollections(db, "curator", as(viewer)))).toEqual(["Shared"]);
+    await same("curator", viewer, owner.id);
+    await same("curator", owner, owner.id);
+    // Staff can open a suspended member's profile, but it shares no collections.
+    expect(names(await getProfileWithCollections(db, "away", as(staff)))).toEqual([]);
+    await same("away", staff, away.id);
+
+    await db.insert(blocks).values({ userId: viewer.id, blockedId: owner.id });
+    expect(names(await getProfileWithCollections(db, "curator", as(viewer)))).toEqual([]);
+    await same("curator", viewer, owner.id);
+    await db.delete(blocks);
+    await db.insert(blocks).values({ userId: owner.id, blockedId: viewer.id });
+    expect(await getProfileWithCollections(db, "curator", as(viewer))).toBeNull();
+    expect(await getProfileWithCollections(db, "nobody-here", as(viewer))).toBeNull();
   });
 });
 

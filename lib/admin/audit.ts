@@ -42,16 +42,24 @@ export async function listAuditLog(db: DbOrTx, opts: { action?: string; page?: n
       ? like(auditLog.action, `${action.slice(0, -2).replace(/[%_\\]/g, "\\$&")}.%`)
       : eq(auditLog.action, action)
     : undefined;
-  const [{ total }] = await db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(auditLog).where(where);
+  const pageRows = (n: number) =>
+    db
+      .select()
+      .from(auditLog)
+      .where(and(where))
+      .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
+      .limit(AUDIT_PAGE_SIZE)
+      .offset((n - 1) * AUDIT_PAGE_SIZE);
+  // The count and the requested page are read together. Only a page past the end (a stale link) needs a second read,
+  // of the last page, which is what the count clamps it to.
+  const requested = Math.max(1, Math.floor(opts.page ?? 1));
+  const [[{ total }], first] = await Promise.all([
+    db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(auditLog).where(where),
+    pageRows(requested),
+  ]);
   const pages = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
-  const page = Math.min(Math.max(1, Math.floor(opts.page ?? 1)), pages);
-  const rows = await db
-    .select()
-    .from(auditLog)
-    .where(and(where))
-    .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
-    .limit(AUDIT_PAGE_SIZE)
-    .offset((page - 1) * AUDIT_PAGE_SIZE);
+  const page = Math.min(requested, pages);
+  const rows = page === requested ? first : await pageRows(page);
   const [refs, targets] = await Promise.all([loadStaffRefs(db, rows.map((r) => r.actorId ?? "")), resolveTargets(db, rows)]);
   return {
     total,

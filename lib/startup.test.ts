@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { generateVAPIDKeys } from "web-push";
 import { formatReport, validateEnv } from "./startup";
+
+const vapid = generateVAPIDKeys();
 
 const good = {
   DATABASE_URL: "postgres://user:pw@ep-x-pooler.eu-central-1.aws.neon.tech/db?sslmode=require",
@@ -18,6 +21,9 @@ const good = {
   SUPPORT_EMAIL: "support@joinpn.com",
   GITHUB_CLIENT_ID: "gh",
   GITHUB_CLIENT_SECRET: "ghs",
+  VAPID_PUBLIC_KEY: vapid.publicKey,
+  VAPID_PRIVATE_KEY: vapid.privateKey,
+  VAPID_SUBJECT: "mailto:support@joinpn.com",
 };
 
 describe("validateEnv", () => {
@@ -26,6 +32,18 @@ describe("validateEnv", () => {
     expect(r.errors).toEqual([]);
     expect(r.warnings).toEqual([]);
     expect(r.info.join(" ")).toContain("GitHub on, ORCID off");
+  });
+
+  it("reports push notifications, and warns without failing when they are off or half configured", () => {
+    expect(validateEnv(good).info.join(" ")).toContain("Push notifications: members can turn them on");
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { VAPID_PUBLIC_KEY: _p, VAPID_PRIVATE_KEY: _k, VAPID_SUBJECT: _s, ...off } = good;
+    const none = validateEnv(off);
+    expect(none.errors).toEqual([]);
+    expect(none.warnings.join(" ")).toContain("Push notifications are not configured");
+    const half = validateEnv({ ...off, VAPID_PUBLIC_KEY: vapid.publicKey });
+    expect(half.errors).toEqual([]);
+    expect(half.warnings.join(" ")).toContain("VAPID_PRIVATE_KEY is not set");
   });
 
   it("reports short invitation links when set, and warns (without failing) when the value is unusable", () => {

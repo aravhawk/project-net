@@ -96,7 +96,13 @@ export const users = pgTable(
     lastSeenAt: ts("last_seen_at"),
     createdAt: createdAt(),
   },
-  (t) => [index("users_invited_by_idx").on(t.invitedById)],
+  (t) => [
+    index("users_invited_by_idx").on(t.invitedById),
+    // Newest members on /home (recentMembers).
+    index("users_activated_idx")
+      .on(t.activatedAt.desc().nullsFirst(), t.id)
+      .where(sql`${t.activatedAt} is not null`),
+  ],
 );
 
 export const invites = pgTable(
@@ -226,14 +232,27 @@ export const entries = pgTable(
     search: tsvector("search").generatedAlwaysAs(
       sql`setweight(to_tsvector('english', coalesce(title, '')), 'A') || setweight(to_tsvector('english', coalesce(summary, '')), 'B') || setweight(to_tsvector('english', coalesce(body_md, '')), 'C')`,
     ),
+    /**
+     * Every entry the body links to (`/e/<uuid>`, any case, also inside full URLs), for backlinks. pn_entry_links is
+     * defined in drizzle/0006; matching on this indexed array replaces scanning every body with ILIKE.
+     */
+    linkedEntryIds: uuid("linked_entry_ids")
+      .array()
+      .generatedAlwaysAs(sql`pn_entry_links(body_md)`),
   },
   (t) => [
-    index("entries_published_idx").on(t.publishedAt.desc(), t.id),
-    index("entries_author_idx").on(t.authorId, t.publishedAt.desc()),
-    index("entries_space_idx").on(t.spaceId, t.publishedAt.desc()),
-    index("entries_parent_idx").on(t.parentId, t.publishedAt.desc()),
+    // Feeds order by `published_at desc, id asc`. A query's `desc` means NULLS FIRST, and Postgres reads an index in
+    // order only when the null ordering matches too, so these spell it out (Drizzle's index `.desc()` alone is NULLS LAST).
+    index("entries_published_idx").on(t.publishedAt.desc().nullsFirst(), t.id),
+    index("entries_author_idx").on(t.authorId, t.publishedAt.desc().nullsFirst(), t.id),
+    index("entries_space_idx").on(t.spaceId, t.publishedAt.desc().nullsFirst(), t.id),
+    index("entries_parent_idx").on(t.parentId, t.publishedAt.desc().nullsFirst(), t.id),
     index("entries_search_idx").using("gin", t.search),
     index("entries_tags_idx").using("gin", t.tags),
+    index("entries_linked_idx").using("gin", t.linkedEntryIds),
+    // Substring search (pg_trgm, created in drizzle/0006): titles as you type, and tags through pn_tags_text.
+    index("entries_title_trgm_idx").using("gin", t.title.op("gin_trgm_ops")),
+    index("entries_tags_trgm_idx").using("gin", sql`pn_tags_text(${t.tags}) gin_trgm_ops`),
   ],
 );
 
@@ -283,7 +302,11 @@ export const bookmarks = pgTable(
     entryId: uuid("entry_id").notNull(),
     createdAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.entryId] })],
+  (t) => [
+    primaryKey({ columns: [t.userId, t.entryId] }),
+    // The saved list: newest saved first, entry id as the tiebreak.
+    index("bookmarks_user_created_idx").on(t.userId, t.createdAt.desc().nullsFirst(), t.entryId),
+  ],
 );
 
 /** Member follows member. */
@@ -373,7 +396,7 @@ export const auditLog = pgTable(
     meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (t) => [index("audit_log_created_idx").on(t.createdAt.desc())],
+  (t) => [index("audit_log_created_idx").on(t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst())],
 );
 
 // ---------------------------------------------------------------- notifications & limits
@@ -391,7 +414,11 @@ export const notifications = pgTable(
     emailedAt: ts("emailed_at"),
     createdAt: createdAt(),
   },
-  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt.desc())],
+  (t) => [
+    index("notifications_user_idx").on(t.userId, t.createdAt.desc().nullsFirst(), t.id),
+    // The unread count, polled by every open tab.
+    index("notifications_unread_idx").on(t.userId).where(sql`${t.readAt} is null`),
+  ],
 );
 
 export const notificationPrefs = pgTable("notification_prefs", {
@@ -399,6 +426,39 @@ export const notificationPrefs = pgTable("notification_prefs", {
   emailDigest: text("email_digest").notNull().default("daily"), // off | daily | weekly
   muted: jsonb("muted").$type<string[]>().notNull().default([]), // notification types muted in-app
   updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+/**
+ * One row per browser that turned on push notifications (Settings > Preferences). The endpoint is the push service URL
+ * the browser handed out (unique: one browser profile belongs to whoever subscribed last); p256dh and auth are the
+ * browser's keys for encrypting payloads. The label is a coarse device name ("Chrome on Android") for the export.
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    label: text("label"),
+    createdAt: createdAt(),
+    lastSuccessAt: ts("last_success_at"),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
+);
+
+/**
+ * Notifications waiting to be pushed (lib/push/deliver.ts). notify() writes the row in the same transaction as the
+ * notification, so a rolled back action leaves nothing to send; the sender runs after the response, and the maintenance
+ * cron retries what it missed. `next_attempt_at` is both the claim lease and the retry time; null means never tried.
+ */
+export const pushOutbox = pgTable("push_outbox", {
+  notificationId: uuid("notification_id").primaryKey(),
+  userId: uuid("user_id").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: ts("next_attempt_at"),
+  createdAt: createdAt(),
 });
 
 export const rateLimits = pgTable(
@@ -427,7 +487,7 @@ export const collections = pgTable(
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("collections_owner_idx").on(t.ownerId, t.updatedAt.desc())],
+  (t) => [index("collections_owner_idx").on(t.ownerId, t.updatedAt.desc().nullsFirst(), t.id.desc().nullsFirst())],
 );
 
 export const collectionItems = pgTable(

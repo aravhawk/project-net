@@ -27,13 +27,14 @@ function dayLabel(d: Date, now: Date) {
 
 /**
  * Several signals on the same entry on the same day read as one row ("Karim Haddad and 2 others signaled ...").
- * The newest signal leads; the row is unread while any of them is.
+ * The newest signal leads; the row is unread while any of them is. Others are counted by distinct member, since
+ * someone who signals, withdraws and signals again must not read as several people.
  */
 type RowItem = NotificationItem & { ids: string[] };
 
 function collapseSignals(items: NotificationItem[]): RowItem[] {
   const out: RowItem[] = [];
-  const lead = new Map<string, { index: number; others: number }>();
+  const lead = new Map<string, { index: number; actors: Set<string> }>();
   for (const item of items) {
     if (item.type !== "signal" || !item.href) {
       out.push({ ...item, ids: [item.id] });
@@ -41,17 +42,21 @@ function collapseSignals(items: NotificationItem[]): RowItem[] {
     }
     const seen = lead.get(item.href);
     if (!seen) {
-      lead.set(item.href, { index: out.length, others: 0 });
+      lead.set(item.href, { index: out.length, actors: new Set([item.actor?.id ?? item.id]) });
       out.push({ ...item, ids: [item.id] });
       continue;
     }
-    seen.others += 1;
+    seen.actors.add(item.actor?.id ?? item.id);
+    const others = seen.actors.size - 1;
     const first = out[seen.index];
     out[seen.index] = {
       ...first,
       ids: [...first.ids, item.id],
       read: first.read && item.read,
-      parts: { ...first.parts, actor: `${first.actor?.legalName ?? "Someone"} and ${seen.others} ${seen.others === 1 ? "other" : "others"}` },
+      parts:
+        others > 0
+          ? { ...first.parts, actor: `${first.actor?.legalName ?? "Someone"} and ${others} ${others === 1 ? "other" : "others"}` }
+          : first.parts,
     };
   }
   return out;

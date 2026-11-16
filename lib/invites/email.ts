@@ -14,9 +14,9 @@ export function buildInviteEmail(args: { inviterName: string; code: string; expi
   const expires = args.expiresAt.toLocaleDateString("en", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
   const subject = `${args.inviterName} invited you to ${APP_NAME}`;
   const text = [
-    `${args.inviterName} has invited you to join ${APP_NAME}, a private network where people share projects and research as they develop.`,
+    `${args.inviterName} has invited you to join ${APP_NAME}, a site where members post projects and research under their real names.`,
     "",
-    "Membership is by invitation, and everyone uses their real name. To accept, open the link below and use this email address.",
+    "To accept, open the link below and sign up with this email address.",
     "",
     url,
     "",
@@ -26,8 +26,8 @@ export function buildInviteEmail(args: { inviterName: string; code: string; expi
   ].join("\n");
   const html = htmlEmail({
     paragraphs: [
-      `${args.inviterName} has invited you to join ${APP_NAME}, a private network where people share projects and research as they develop.`,
-      "Membership is by invitation, and everyone uses their real name. To accept, open the link below and use this email address.",
+      `${args.inviterName} has invited you to join ${APP_NAME}, a site where members post projects and research under their real names.`,
+      "To accept, open the link below and sign up with this email address.",
     ],
     action: { label: url, url },
     footer: `Your invitation code is ${args.code}. It works once and expires on ${expires} (UTC). If you were not expecting this, you can ignore the message. Nothing happens unless you open the link.`,

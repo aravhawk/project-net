@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
-import { getIdentity, getIdentityEmail, getIdentityMetadata } from "@/lib/auth/identity";
+import { claimGoogleJoinSession, getIdentity, getIdentityMetadata, getIdentityProof } from "@/lib/auth/identity";
 import { getViewer, requireMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -53,10 +53,18 @@ export async function registerAction(_prev: FormState, form: FormData): Promise<
   if (await getViewer()) redirect("/onboarding");
 
   const result = await runForm(async () => {
-    const email = await getIdentityEmail(identity);
+    const { email, proven } = await getIdentityProof(identity);
+    if (email && !proven) throw new UserError("Confirm this email address with Google first.", "email_unproven");
     if (!email) throw new UserError("We couldn’t confirm the email address on this account. Sign out and sign in again.", "no_email");
-    const db = await getDb();
     const meta = await getIdentityMetadata(identity);
+    const claim = await claimGoogleJoinSession(identity, meta);
+    if (claim === "reauthenticate") {
+      throw new UserError("To keep this account safe, we signed it out everywhere. Sign in again with Google, then finish joining.", "reauthenticate");
+    }
+    if (claim === "unexpected_credentials") {
+      throw new UserError("This account can’t be set up this way. Write to us and we’ll sort it out.", "unexpected_credentials");
+    }
+    const db = await getDb();
     const code = typeof meta.inviteCode === "string" ? meta.inviteCode : null;
     const invite = (code ? await findReservedInvite(db, { email, code }) : null) ?? (await findReservedInvite(db, { email }));
     if (!invite) throw new UserError("No invitation is linked to this account.", "invite_invalid");

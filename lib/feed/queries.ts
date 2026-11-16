@@ -144,6 +144,8 @@ async function chronological(
         visibleEntries(viewer),
         mutedOut(viewer, mute),
         where,
+        // Implied by the condition below; stated on its own, it gives the index scan a range to start from.
+        validCur ? sql`${entries.publishedAt} <= ${validCur.at}::timestamptz` : undefined,
         validCur
           ? or(
               sql`${entries.publishedAt} < ${validCur.at}::timestamptz`,
@@ -232,10 +234,12 @@ export async function searchTags(db: DbOrTx, viewer: FeedViewer, query: string, 
   const q = query.trim().replace(/^#+/, "").toLowerCase().replace(/[\s_]+/g, "-").slice(0, 32);
   if (!q || !/^[a-z0-9-]+$/.test(q)) return [];
   const contains = `%${escapeLikeTag(q)}%`;
+  // An entry with a matching tag always has q somewhere in its joined tags, so the pn_tags_text test (trigram indexed,
+  // drizzle/0006) only narrows which entries get unnested; the per-tag test still decides.
   const rows = await db.execute<{ tag: string; n: number }>(sql`
     select t.tag, count(*)::int as n
     from ${entries} cross join lateral unnest(${entries.tags}) as t(tag)
-    where ${visibleEntries(viewer)} and t.tag like ${contains}
+    where ${visibleEntries(viewer)} and pn_tags_text(${entries.tags}) like ${contains} and t.tag like ${contains}
     group by t.tag
     order by (t.tag = ${q}) desc, (t.tag like ${`${escapeLikeTag(q)}%`}) desc, n desc, t.tag asc
     limit ${Math.min(Math.max(limit, 1), 20)}
@@ -419,6 +423,7 @@ export async function savedFeed(db: DbOrTx, viewer: FeedViewer, opts: PageOpts &
         eq(bookmarks.userId, viewer.id),
         visibleEntries(viewer),
         filterWhere(opts),
+        validCur ? sql`${bookmarks.createdAt} <= ${validCur.at}::timestamptz` : undefined,
         validCur
           ? or(
               sql`${bookmarks.createdAt} < ${validCur.at}::timestamptz`,

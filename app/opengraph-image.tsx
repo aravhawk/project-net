@@ -34,16 +34,14 @@ export default async function OpenGraphImage() {
             style={{
               display: "flex",
               flexDirection: "column",
-              fontSize: 96,
+              fontSize: 88,
               lineHeight: 1.04,
               letterSpacing: "-0.025em",
             }}
           >
-            <div style={{ display: "flex" }}>A private network</div>
-            <div style={{ display: "flex" }}>
-              for people who{"\u00A0"}
-              <span style={{ fontStyle: "italic" }}>build</span>.
-            </div>
+            <div style={{ display: "flex" }}>Post your project,</div>
+            <div style={{ display: "flex" }}>then add updates</div>
+            <div style={{ display: "flex" }}>as it changes.</div>
           </div>
         </div>
       </div>

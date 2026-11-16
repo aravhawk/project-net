@@ -73,21 +73,32 @@ const unreadStore = (() => {
       /* offline; keep last value */
     }
   };
+  // Returning to the tab fires both focus and visibilitychange, a few milliseconds apart; one request answers both.
+  let soon: number | undefined;
+  const loadSoon = () => {
+    if (soon !== undefined) return;
+    soon = window.setTimeout(() => {
+      soon = undefined;
+      void load();
+    }, 50);
+  };
   return {
     subscribe(notify: () => void) {
       subs.add(notify);
       if (subs.size === 1) {
         void load();
         timer = window.setInterval(load, 30_000);
-        window.addEventListener("focus", load);
-        document.addEventListener("visibilitychange", load);
+        window.addEventListener("focus", loadSoon);
+        document.addEventListener("visibilitychange", loadSoon);
       }
       return () => {
         subs.delete(notify);
         if (subs.size === 0) {
           window.clearInterval(timer);
-          window.removeEventListener("focus", load);
-          document.removeEventListener("visibilitychange", load);
+          window.clearTimeout(soon);
+          soon = undefined;
+          window.removeEventListener("focus", loadSoon);
+          document.removeEventListener("visibilitychange", loadSoon);
         }
       };
     },

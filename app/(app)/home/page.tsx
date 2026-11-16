@@ -3,7 +3,8 @@ import Link from "next/link";
 import { CompassIcon, SquaresFourIcon } from "@phosphor-icons/react/dist/ssr";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
-import { getSlotSummary } from "@/lib/invites/slots";
+import type { User } from "@/lib/db/schema";
+import { getViewerSlotSummary } from "@/lib/invites/slots";
 import { buildHref, parseKind, parseStatus, pick, type SearchParams } from "@/lib/feed/params";
 import { feedViewer, loadFeedPage, type FeedScope } from "@/lib/feed/scope";
 import { recentMembers } from "@/lib/feed/queries";
@@ -35,7 +36,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   const keep = { kind, status };
 
   return (
-    <Page aside={<FeedSuspense fallback={<RailSkeleton />}><HomeRail viewerId={viewer.id} staff={viewer.role !== "member"} /></FeedSuspense>}>
+    <Page aside={<FeedSuspense fallback={<RailSkeleton />}><HomeRail viewer={viewer} /></FeedSuspense>}>
       <PageHeader title="Home" className="pb-3 md:pb-4" />
       <div className="grid gap-3 px-4 sm:px-6">
         <UnderlineTabs
@@ -128,12 +129,13 @@ async function HomeFeed({ viewer, scope }: { viewer: { id: string; role: "member
   );
 }
 
-async function HomeRail({ viewerId, staff }: { viewerId: string; staff: boolean }) {
+async function HomeRail({ viewer }: { viewer: Pick<User, "id" | "role" | "extraSlots"> }) {
   const db = await getDb();
+  // The slot summary is the one the shell already asked for in this request, so this is two queries, not four.
   const [spaces, recent, slots] = await Promise.all([
-    listJoinedSpaces(db, viewerId),
-    recentMembers(db, { id: viewerId, staff }, 5),
-    getSlotSummary(db, viewerId),
+    listJoinedSpaces(db, viewer.id),
+    recentMembers(db, { id: viewer.id, staff: viewer.role !== "member" }, 5),
+    getViewerSlotSummary(viewer),
   ]);
   return (
     <>

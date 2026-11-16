@@ -1,19 +1,45 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db, DbOrTx } from "@/lib/db";
-import { blocks, bookmarks, comments, entries, entryCollaborators, projectWatches, signals, spaces, uploads, users } from "@/lib/db/schema";
+import { blocks, bookmarks, comments, entries, entryCollaborators, projectWatches, signals, spaces, uploads, users, verifications } from "@/lib/db/schema";
 import type { Entry } from "@/lib/db/schema";
 import { approvedMediaUrl } from "@/lib/media-sign";
-import { loadMemberRefs } from "@/lib/members/refs";
+import { toMemberRef } from "@/lib/members/refs";
 import type { MemberRef } from "@/components/member/member-name";
+import { hydrateEntryCards, type EntryCard } from "./cards";
 import { COMMENT_EDIT_WINDOW_MS } from "./validation";
-import { isBlockedEitherWay } from "./mentions";
 import { findBacklinkIds } from "./service";
 
 export type DetailViewer = { id: string; staff: boolean };
 
+/** The entry columns the detail page reads. The search vector and, for titled entries, the markdown are not loaded. */
+export type DetailEntry = Pick<
+  Entry,
+  | "id"
+  | "kind"
+  | "authorId"
+  | "parentId"
+  | "title"
+  | "summary"
+  | "bodyHtml"
+  | "projectStatus"
+  | "tags"
+  | "links"
+  | "coverUploadId"
+  | "acceptedCommentId"
+  | "signalCount"
+  | "commentCount"
+  | "publishedAt"
+  | "editedAt"
+  | "hiddenAt"
+> & {
+  /** Markdown source, only loaded when the headline falls back to it (no title, not an update). Null otherwise. */
+  bodyMd: string | null;
+};
+
 export type EntryDetail = {
-  entry: Entry;
+  entry: DetailEntry;
   author: MemberRef;
   space: { slug: string; name: string };
   parent: { id: string; title: string | null; status: Entry["projectStatus"] } | null;
@@ -30,26 +56,86 @@ export type EntryDetail = {
   };
 };
 
+/** Member ref columns for `toMemberRef`, from `users` and the status column of its joined avatar upload. */
+function memberRefColumns<S>(avatarStatus: S) {
+  return {
+    id: users.id,
+    handle: users.handle,
+    legalName: users.legalName,
+    memberNo: users.memberNo,
+    avatarUploadId: users.avatarUploadId,
+    avatarStatus,
+    verified: sql<boolean>`exists (select 1 from ${verifications} v where v.user_id = ${users.id})`,
+  };
+}
+
 /**
  * Load one entry for the detail page, applying the visibility rule:
  * deleted is gone; hidden is only for the author and staff; inactive authors and blocked pairs are gone
  * (except to the author and staff).
+ *
+ * One round trip: the block check, the parent, the author's ref and the viewer's own signal, save and watch are
+ * joined or selected alongside the entry, and the collaborators are read at the same time (they only depend on the id).
  */
 export async function loadEntryDetail(db: Db, viewer: DetailViewer, id: string): Promise<EntryDetail | null> {
-  const [row] = await db
-    .select({
-      entry: entries,
-      spaceSlug: spaces.slug,
-      spaceName: spaces.name,
-      coverStatus: uploads.status,
-      authorStatus: users.status,
-    })
-    .from(entries)
-    .innerJoin(spaces, eq(spaces.id, entries.spaceId))
-    .innerJoin(users, eq(users.id, entries.authorId))
-    .leftJoin(uploads, eq(uploads.id, entries.coverUploadId))
-    .where(and(eq(entries.id, id), isNull(entries.deletedAt)))
-    .limit(1);
+  const cover = alias(uploads, "cover_upload");
+  const avatar = alias(uploads, "avatar_upload");
+  const parent = alias(entries, "parent_entry");
+  const [[row], collabRows] = await Promise.all([
+    db
+      .select({
+        entry: {
+          id: entries.id,
+          kind: entries.kind,
+          authorId: entries.authorId,
+          parentId: entries.parentId,
+          title: entries.title,
+          summary: entries.summary,
+          bodyHtml: entries.bodyHtml,
+          // Same condition as the page's headline fallback; every other entry would ship its whole markdown for nothing.
+          bodyMd: sql<string | null>`case when coalesce(${entries.title}, '') = '' and ${entries.kind} <> 'update' then ${entries.bodyMd} end`.as("body_md"),
+          projectStatus: entries.projectStatus,
+          tags: entries.tags,
+          links: entries.links,
+          coverUploadId: entries.coverUploadId,
+          acceptedCommentId: entries.acceptedCommentId,
+          signalCount: entries.signalCount,
+          commentCount: entries.commentCount,
+          publishedAt: entries.publishedAt,
+          editedAt: entries.editedAt,
+          hiddenAt: entries.hiddenAt,
+        },
+        spaceSlug: spaces.slug,
+        spaceName: spaces.name,
+        coverStatus: cover.status,
+        authorStatus: users.status,
+        author: memberRefColumns(avatar.status),
+        parentRowId: parent.id,
+        parentTitle: parent.title,
+        parentStatus: parent.projectStatus,
+        parentDeletedAt: parent.deletedAt,
+        parentHiddenAt: parent.hiddenAt,
+        blocked: sql<boolean>`exists (select 1 from ${blocks} where (${blocks.userId} = ${viewer.id} and ${blocks.blockedId} = ${entries.authorId}) or (${blocks.userId} = ${entries.authorId} and ${blocks.blockedId} = ${viewer.id}))`,
+        signaled: sql<boolean>`exists (select 1 from ${signals} where ${signals.entryId} = ${entries.id} and ${signals.userId} = ${viewer.id})`,
+        bookmarked: sql<boolean>`exists (select 1 from ${bookmarks} where ${bookmarks.entryId} = ${entries.id} and ${bookmarks.userId} = ${viewer.id})`,
+        watching: sql<boolean>`exists (select 1 from ${projectWatches} where ${projectWatches.entryId} = ${entries.id} and ${projectWatches.userId} = ${viewer.id})`,
+      })
+      .from(entries)
+      .innerJoin(spaces, eq(spaces.id, entries.spaceId))
+      .innerJoin(users, eq(users.id, entries.authorId))
+      .leftJoin(cover, eq(cover.id, entries.coverUploadId))
+      .leftJoin(avatar, eq(avatar.id, users.avatarUploadId))
+      .leftJoin(parent, eq(parent.id, entries.parentId))
+      .where(and(eq(entries.id, id), isNull(entries.deletedAt)))
+      .limit(1),
+    // Collaborators who left the network (suspended, banned, deleted) are not listed. Only projects have any.
+    db
+      .select(memberRefColumns(uploads.status))
+      .from(entryCollaborators)
+      .innerJoin(users, eq(users.id, entryCollaborators.userId))
+      .leftJoin(uploads, eq(uploads.id, users.avatarUploadId))
+      .where(and(eq(entryCollaborators.entryId, id), eq(users.status, "active"))),
+  ]);
   if (!row) return null;
   const { entry } = row;
   const isAuthor = entry.authorId === viewer.id;
@@ -57,55 +143,28 @@ export async function loadEntryDetail(db: Db, viewer: DetailViewer, id: string):
 
   if (!privileged) {
     if (entry.hiddenAt || row.authorStatus !== "active") return null;
-    if (await isBlockedEitherWay(db, viewer.id, entry.authorId)) return null;
+    if (row.blocked) return null;
   }
 
-  // Collaborators who left the network (suspended, banned, deleted) are not listed.
-  const collabRows =
-    entry.kind === "project"
-      ? await db
-          .select({ id: entryCollaborators.userId })
-          .from(entryCollaborators)
-          .innerJoin(users, eq(users.id, entryCollaborators.userId))
-          .where(and(eq(entryCollaborators.entryId, entry.id), eq(users.status, "active")))
-      : [];
-
-  const parentRow =
-    entry.parentId && entry.kind === "update"
-      ? (
-          await db
-            .select({ id: entries.id, title: entries.title, status: entries.projectStatus, deletedAt: entries.deletedAt, hiddenAt: entries.hiddenAt })
-            .from(entries)
-            .where(eq(entries.id, entry.parentId))
-            .limit(1)
-        )[0]
-      : undefined;
-
-  const [refs, mySignal, myBookmark, myWatch] = await Promise.all([
-    loadMemberRefs(db, [entry.authorId, ...collabRows.map((c) => c.id)]),
-    db.select({ n: signals.userId }).from(signals).where(and(eq(signals.entryId, entry.id), eq(signals.userId, viewer.id))).limit(1),
-    db.select({ n: bookmarks.userId }).from(bookmarks).where(and(eq(bookmarks.entryId, entry.id), eq(bookmarks.userId, viewer.id))).limit(1),
-    entry.kind === "project"
-      ? db.select({ n: projectWatches.userId }).from(projectWatches).where(and(eq(projectWatches.entryId, entry.id), eq(projectWatches.userId, viewer.id))).limit(1)
-      : Promise.resolve([]),
-  ]);
-  const author = refs.get(entry.authorId);
-  if (!author) return null;
+  const collaborators = entry.kind === "project" ? collabRows.map(toMemberRef) : [];
+  // An update's project, unless it is deleted, or hidden from this viewer.
+  const parentShown =
+    entry.parentId && entry.kind === "update" && row.parentRowId && !row.parentDeletedAt && (!row.parentHiddenAt || privileged);
 
   return {
     entry,
-    author,
+    author: toMemberRef(row.author),
     space: { slug: row.spaceSlug, name: row.spaceName },
-    parent: parentRow && !parentRow.deletedAt && (!parentRow.hiddenAt || privileged) ? { id: parentRow.id, title: parentRow.title, status: parentRow.status } : null,
+    parent: parentShown && row.parentRowId ? { id: row.parentRowId, title: row.parentTitle, status: row.parentStatus } : null,
     coverUrl: row.coverStatus === "approved" ? approvedMediaUrl(entry.coverUploadId) : null,
-    collaborators: collabRows.map((c) => refs.get(c.id)).filter((m): m is MemberRef => Boolean(m)),
+    collaborators,
     flags: {
       isAuthor,
       isStaff: viewer.staff,
-      signaled: mySignal.length > 0,
-      bookmarked: myBookmark.length > 0,
-      watching: myWatch.length > 0,
-      canPostUpdate: entry.kind === "project" && (isAuthor || collabRows.some((c) => c.id === viewer.id)),
+      signaled: Boolean(row.signaled),
+      bookmarked: Boolean(row.bookmarked),
+      watching: entry.kind === "project" && Boolean(row.watching),
+      canPostUpdate: entry.kind === "project" && (isAuthor || collaborators.some((c) => c.id === viewer.id)),
       hidden: Boolean(entry.hiddenAt),
     },
   };
@@ -131,28 +190,40 @@ export async function listUpdateIds(db: Db, viewer: DetailViewer, projectId: str
   return rows.map((r) => r.id);
 }
 
-/** Entries that link here, filtered through the visibility rule for this viewer. */
-export async function listBacklinkIds(db: Db, viewer: DetailViewer, entryId: string): Promise<string[]> {
-  const ids = await findBacklinkIds(db, entryId, 12);
+/** Backlinks the detail page shows at most. */
+const BACKLINK_LIMIT = 6;
+
+/**
+ * Cards for the entries that link here, filtered through the visibility rule for this viewer, newest first.
+ * Two round trips: the visibility check and the hydration of the candidates run side by side, and the cards of
+ * candidates that fail the check are dropped. That hydrates up to twice the cards shown, which is cheaper than waiting.
+ */
+export async function loadBacklinkCards(db: Db, viewer: DetailViewer, entryId: string): Promise<EntryCard[]> {
+  const ids = await findBacklinkIds(db, entryId, BACKLINK_LIMIT * 2);
   if (ids.length === 0) return [];
-  const rows = await db
-    .select({ id: entries.id })
-    .from(entries)
-    .where(and(inArray(entries.id, ids), visible(viewer)));
+  const [rows, cards] = await Promise.all([
+    db
+      .select({ id: entries.id })
+      .from(entries)
+      .where(and(inArray(entries.id, ids), visible(viewer))),
+    hydrateEntryCards(db, ids, viewer.id),
+  ]);
   const ok = new Set(rows.map((r) => r.id));
-  return ids.filter((i) => ok.has(i)).slice(0, 6);
+  const shown = new Set(ids.filter((i) => ok.has(i)).slice(0, BACKLINK_LIMIT));
+  return cards.filter((c) => shown.has(c.id));
 }
 
-/** Who signaled this entry. Only ever shown to its author. */
+/** Who signaled this entry, newest first. Only ever shown to its author. One round trip. */
 export async function listSignalers(db: Db, entryId: string, limit = 100): Promise<MemberRef[]> {
   const rows = await db
-    .select({ userId: signals.userId })
+    .select(memberRefColumns(uploads.status))
     .from(signals)
+    .innerJoin(users, eq(users.id, signals.userId))
+    .leftJoin(uploads, eq(uploads.id, users.avatarUploadId))
     .where(eq(signals.entryId, entryId))
     .orderBy(desc(signals.createdAt))
     .limit(limit);
-  const refs = await loadMemberRefs(db, rows.map((r) => r.userId));
-  return rows.map((r) => refs.get(r.userId)).filter((m): m is MemberRef => Boolean(m));
+  return rows.map(toMemberRef);
 }
 
 // ---------------------------------------------------------------- comments
@@ -179,32 +250,43 @@ export type CommentNode = {
  * Load the whole thread for an entry as a tree, oldest first.
  * Deleted comments and comments by blocked or inactive members stay as placeholders only while replies hang off them.
  * Hidden comments keep their place; their text is only sent to the author and staff.
+ * One round trip: each comment's author ref and whether the viewer and the author block each other come with it.
  */
 export async function loadCommentTree(db: DbOrTx, viewer: DetailViewer, entry: Pick<Entry, "id" | "authorId">, now = new Date()): Promise<CommentNode[]> {
+  // Markdown is only sent back for editing, so only the viewer's own recent comments need it. The minute of slack keeps
+  // this cutoff looser than the exact edit window check below.
+  const editableSince = new Date(now.getTime() - COMMENT_EDIT_WINDOW_MS - 60_000);
   const rows = await db
-    .select({ c: comments, authorStatus: users.status })
+    .select({
+      c: {
+        id: comments.id,
+        authorId: comments.authorId,
+        parentId: comments.parentId,
+        depth: comments.depth,
+        bodyHtml: comments.bodyHtml,
+        bodyMd: sql<string | null>`case when ${comments.authorId} = ${viewer.id} and ${comments.createdAt} >= ${editableSince.toISOString()}::timestamptz then ${comments.bodyMd} end`.as("body_md"),
+        createdAt: comments.createdAt,
+        editedAt: comments.editedAt,
+        deletedAt: comments.deletedAt,
+        hiddenAt: comments.hiddenAt,
+      },
+      authorStatus: users.status,
+      author: memberRefColumns(uploads.status),
+      blocked: sql<boolean>`exists (select 1 from ${blocks} where (${blocks.userId} = ${viewer.id} and ${blocks.blockedId} = ${comments.authorId}) or (${blocks.userId} = ${comments.authorId} and ${blocks.blockedId} = ${viewer.id}))`,
+    })
     .from(comments)
     .innerJoin(users, eq(users.id, comments.authorId))
+    .leftJoin(uploads, eq(uploads.id, users.avatarUploadId))
     .where(eq(comments.entryId, entry.id))
     .orderBy(asc(comments.createdAt), asc(comments.id));
   if (rows.length === 0) return [];
 
-  const authorIds = [...new Set(rows.map((r) => r.c.authorId))];
-  const [refs, blockRows] = await Promise.all([
-    loadMemberRefs(db, authorIds),
-    db
-      .select({ a: blocks.userId, b: blocks.blockedId })
-      .from(blocks)
-      .where(or(eq(blocks.userId, viewer.id), eq(blocks.blockedId, viewer.id))),
-  ]);
-  const blocked = new Set(blockRows.map((b) => (b.a === viewer.id ? b.b : b.a)));
-
   const nodes = new Map<string, CommentNode>();
-  for (const { c, authorStatus } of rows) {
+  for (const { c, authorStatus, author, blocked } of rows) {
     const mine = c.authorId === viewer.id;
     let state: CommentState = "ok";
     if (c.deletedAt) state = "deleted";
-    else if (!mine && !viewer.staff && (blocked.has(c.authorId) || authorStatus !== "active")) state = "unavailable";
+    else if (!mine && !viewer.staff && (blocked || authorStatus !== "active")) state = "unavailable";
     else if (c.hiddenAt) state = "hidden";
     const canRead = state === "ok" || (state === "hidden" && (mine || viewer.staff));
     const canEdit = mine && state === "ok" && now.getTime() - c.createdAt.getTime() <= COMMENT_EDIT_WINDOW_MS;
@@ -212,7 +294,7 @@ export async function loadCommentTree(db: DbOrTx, viewer: DetailViewer, entry: P
       id: c.id,
       depth: c.depth,
       state,
-      author: state === "deleted" || state === "unavailable" ? null : (refs.get(c.authorId) ?? null),
+      author: state === "deleted" || state === "unavailable" ? null : toMemberRef(author),
       bodyHtml: canRead ? c.bodyHtml : "",
       bodyMd: canEdit ? c.bodyMd : null,
       createdAt: c.createdAt.toISOString(),

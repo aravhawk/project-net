@@ -229,6 +229,20 @@ export async function listMemberCollections(db: DbOrTx, viewer: FeedViewer, owne
     .limit(Math.min(limit, 50));
 }
 
+/**
+ * The collections a member shares with members, found by handle and with no visibility checks. Only for
+ * getProfileCollections, which reads this alongside the profile and applies listMemberCollections' rule to it.
+ */
+export async function listSharedCollectionsByHandle(db: DbOrTx, handle: string, limit = 12): Promise<CollectionSummary[]> {
+  return db
+    .select(summaryColumns)
+    .from(collections)
+    .innerJoin(users, eq(users.id, collections.ownerId))
+    .where(and(eq(users.handle, handle.toLowerCase()), eq(collections.visibility, "members")))
+    .orderBy(desc(collections.updatedAt), desc(collections.id))
+    .limit(Math.min(limit, 50));
+}
+
 /** How many saved entries the viewer can still see (for the "All saved" row). */
 export async function countSaved(db: DbOrTx, viewer: FeedViewer): Promise<number> {
   const [row] = await db

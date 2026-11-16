@@ -63,6 +63,8 @@ Uploads go to `POST /api/uploads` (4 MB cap, because Netlify Functions accept ab
 - `/media/<id>` checks access and moderation status, then serves the image or redirects to a signed media-host URL.
 - `/m/<id>/<variant>` is the Cloudflare-proxied media host route: signed, expiring, cookie-free, and re-checked against the database on every request that reaches the origin.
 
+Images inside entry and comment bodies are stored as `/media/<id>`. When a page is read, `lib/entries/inline-media.ts` looks them up in one query and points approved ones straight at the signed media-host URL, with their width and height, so the browser skips the redirect and the text does not jump. Anything not approved keeps its `/media/<id>` src.
+
 See [deployment.md](deployment.md#media-host-and-csam-scanning) for how Cloudflare fits in.
 
 ## PWA
@@ -95,7 +97,7 @@ pnpm build && PN_ALLOW_DEV_AUTH=1 pnpm start   # then open http://localhost:3000
 
 In DevTools > Application: *Manifest* lists the identity, icons (including maskable) and installability errors; *Service workers* shows the worker, with "Update on reload" and "Offline" checkboxes; *Cache storage* should hold only `pn-precache-*` and `pn-static-v1`. Tick *Offline*, navigate, and the offline page should appear; untick it and press Try again. Check *Network* while signed in: pages, `_rsc` requests and `/api` calls should not show "(ServiceWorker)" as their source.
 
-Web Push is not implemented. It would need a VAPID key pair (environment variables), a `push_subscriptions` table with a subscribe and unsubscribe action, a `push` and `notificationclick` handler in `sw.js`, a sender in `lib/notify.ts` (a web push library or hand-signed requests), per-member consent in Settings, and iOS only delivers to an installed app.
+**Push notifications** (`lib/push`) are on when the three `VAPID_*` variables are set. A member turns them on per browser in Settings > Preferences (`components/push/push-setting.tsx`, `lib/push/client.ts`); iPhone and iPad only allow it in the app added to the Home Screen. The subscription is stored in `push_subscriptions` (endpoint restricted to the known push services, at most 10 devices per member), and is forgotten on sign out. `notify()` writes a `push_outbox` row in the caller's transaction and never sends anything itself; `after()` sends it once the response is done, and the maintenance cron retries what was missed (3 attempts, nothing older than a day). Each attempt re-checks what the in-app list checks (unread, type and actor not muted, no block, entry still visible, recipient active), and the payload is the same sentence and link as the in-app notification. `sw.js` shows it and opens only same-origin links. A 404 or 410 from the push service deletes the device; any other 4xx keeps it and logs, so a VAPID mistake cannot wipe every device. Locally, push needs a production build (`pnpm build && pnpm start`) with keys from `pnpm exec web-push generate-vapid-keys`.
 
 ## Background jobs
 
@@ -103,7 +105,7 @@ Two Netlify scheduled functions call routes protected by `CRON_SECRET`:
 
 | Function | Schedule | Route | Does |
 | --- | --- | --- | --- |
-| `cron-maintenance` | every 10 minutes | `/api/cron/maintenance` | retries held uploads, deletes expired invitations, purges accounts past their grace period, prunes rate-limit rows |
+| `cron-maintenance` | every 10 minutes | `/api/cron/maintenance` | retries held uploads, deletes expired invitations, purges accounts past their grace period, sends push notifications the after-response sender missed, prunes rate-limit rows |
 | `cron-digest` | daily, 14:00 UTC | `/api/cron/digest` | one email digest per member with unread notifications |
 
 Netlify runs scheduled functions only for the published production deploy.
@@ -114,6 +116,10 @@ Netlify runs scheduled functions only for the published production deploy.
 - **Clerk webhook** (`/api/webhooks/clerk`, signature verified) deletes Clerk accounts nobody invited, mirrors a verified email change, and starts account deletion when a Clerk user is deleted.
 - **Data export** at `/api/account/export` (JSON, rate limited) and **account deletion** from Settings > Account.
 - **Development sign-in** is impossible on a Netlify deploy, with Clerk configured, or with a real `DATABASE_URL` in a production build.
+
+## Search engines
+
+`lib/seo/indexing.ts` decides what may be indexed: the landing page, `/terms`, `/privacy` and `/conduct`, on the production deploy only. Member content is never indexable on any deploy. Three signals carry the decision and a test checks they agree for every path: the robots meta tag (the root layout defaults to noindex, `publicPageMetadata` in `lib/seo/metadata.ts` opts a public page in), the `X-Robots-Tag` header (`next.config.ts`), and `robots.txt` with the sitemap (`app/robots.ts`, `app/sitemap.ts`). A new top-level route fails `lib/seo/indexing.test.ts` until it is classified there. Public pages get a canonical URL on `NEXT_PUBLIC_APP_URL`, Open Graph and Twitter tags; the landing page also carries Organization and WebSite structured data and the search console verification tags.
 
 ## Haptics
 

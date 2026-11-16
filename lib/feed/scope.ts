@@ -76,3 +76,22 @@ export async function loadFeedPage(
     }
   }
 }
+
+type ResolvedScope = Extract<FeedScope, { feed: "space" | "profile" | "collection" }>;
+
+/**
+ * The first page of a space, profile or collection feed whose page already looked up (and, for a collection, checked)
+ * that space, member or collection: `id` is what loadFeedPage would resolve from the scope, so the lookup is not
+ * repeated. "Load more" still sends the scope and goes through loadFeedPage.
+ */
+export function loadResolvedFeedPage(db: Db | DbOrTx, viewer: FeedViewer, scope: ResolvedScope, id: string): Promise<FeedPage> {
+  const f = { kind: scope.kind, status: scope.status, cursor: undefined };
+  switch (scope.feed) {
+    case "space":
+      return spaceFeed(db, viewer, id, f);
+    case "profile":
+      return profileFeed(db, viewer, id, f);
+    case "collection":
+      return collectionFeed(db, viewer, id, f);
+  }
+}

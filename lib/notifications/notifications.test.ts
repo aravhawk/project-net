@@ -2,9 +2,11 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import type { Db } from "@/lib/db/core";
-import { blocks, entries, notificationPrefs, notifications, spaces, users } from "@/lib/db/schema";
+import { blocks, entries, notificationPrefs, notifications, spaces, users, verifications } from "@/lib/db/schema";
+import { loadMemberRefs } from "@/lib/members/refs";
 import { listNotifications, markAllRead, markRead, unreadCount } from "./queries";
 import { composeDigest, runDigest } from "./digest";
+import { setSignal } from "@/lib/entries/social";
 import { describeNotification, notificationHref, plainSentence } from "./text";
 
 let db: Db;
@@ -180,5 +182,42 @@ describe("digest", () => {
     expect(res3.failed).toBe(1);
     const [pending] = await db.select().from(notifications).where(eq(notifications.userId, later.id));
     expect(pending.emailedAt).toBeNull();
+  });
+});
+
+describe("notification actors", () => {
+  it("joins the actor's display ref, and an actor with no row reads as a former member", async () => {
+    const me = await user("Me Again");
+    const actor = await user("Vera Verified");
+    await db.insert(verifications).values({ userId: actor.id, provider: "github", externalId: `n${actor.id}` });
+    await db.insert(notifications).values([
+      { userId: me.id, type: "follow", actorId: actor.id, createdAt: new Date(Date.now() - 1000) },
+      { userId: me.id, type: "follow", actorId: crypto.randomUUID(), createdAt: new Date(Date.now() - 2000) },
+      { userId: me.id, type: "moderation", createdAt: new Date(Date.now() - 3000) },
+    ]);
+    const { items } = await listNotifications(db, me.id);
+    expect(items[0].actor).toEqual((await loadMemberRefs(db, [actor.id])).get(actor.id));
+    expect(items[0].actor?.verified).toBe(true);
+    expect(items[1].actor).toBeNull();
+    expect(plainSentence(items[1].parts)).toMatch(/^A former member/);
+    expect(items[1].href).toBe("/invites");
+    expect(items[2].actor).toBeNull();
+  });
+});
+
+describe("signals", () => {
+  it("keeps one notification per member however often they toggle a signal", async () => {
+    const author = await user("Author Member");
+    const a = await user("Signal A");
+    const b = await user("Signal B");
+    const e = await entryBy(author.id, "Toggled entry");
+    for (const who of [a, b]) {
+      await setSignal(db, who.id, e.id, true);
+      await setSignal(db, who.id, e.id, false);
+      await setSignal(db, who.id, e.id, true);
+    }
+    await setSignal(db, b.id, e.id, false);
+    const rows = await db.select().from(notifications).where(eq(notifications.userId, author.id));
+    expect(rows.map((r) => r.actorId)).toEqual([a.id]);
   });
 });

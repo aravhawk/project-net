@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useId } from "react";
 import { useClerk } from "@clerk/nextjs";
+import { forgetPushOnSignOut } from "@/lib/push/client";
 import { useRouter } from "next/navigation";
 import { deleteAccountAction } from "@/app/actions/account";
 import { fieldError, formError, FormMessage } from "@/components/forms/form-message";
@@ -16,7 +17,9 @@ function ClerkSignOutAfterDelete() {
   useEffect(() => {
     const done = "/account/deleted";
     // If Clerk cannot end the session, still show the confirmation: the server already gates every member page.
-    signOut({ redirectUrl: done }).catch(() => router.replace(done));
+    forgetPushOnSignOut()
+      .then(() => signOut({ redirectUrl: done }))
+      .catch(() => router.replace(done));
   }, [signOut, router]);
   return <p role="status" className="text-[13px] text-ink-2">Signing you out.</p>;
 }

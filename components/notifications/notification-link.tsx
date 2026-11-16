@@ -2,8 +2,14 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { markSeenAction } from "@/app/actions/notifications";
+import { markOpenedAction } from "@/app/actions/notifications";
 import { cn } from "@/lib/utils";
+
+/**
+ * Notifications opened in this session. markOpenedAction does not revalidate /notifications, so going Back can restore
+ * the list as it was rendered; this keeps an opened row from lighting up again.
+ */
+const opened = new Set<string>();
 
 /**
  * A notification row that links to its target. Clicking it marks the notification (every one folded into the row)
@@ -23,16 +29,21 @@ export function NotificationLink({
   className?: string;
   children: ReactNode;
 }) {
-  const [read, setRead] = useState(!unread);
+  const [read, setRead] = useState(() => !unread || ids.every((id) => opened.has(id)));
 
   function onClick() {
     if (read) return;
     setRead(true);
-    void markSeenAction(ids)
+    ids.forEach((id) => opened.add(id));
+    void markOpenedAction(ids)
       .then((res) => {
         if (res.ok) window.dispatchEvent(new Event("focus"));
+        else ids.forEach((id) => opened.delete(id));
       })
-      .catch(() => setRead(false));
+      .catch(() => {
+        ids.forEach((id) => opened.delete(id));
+        setRead(false);
+      });
   }
 
   return (

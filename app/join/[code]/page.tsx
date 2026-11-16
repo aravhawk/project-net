@@ -8,6 +8,7 @@ import { Ticket, TicketCodeEntry } from "@/components/invite/ticket";
 import { Button } from "@/components/ui/button";
 import { getViewer } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
+import { clerkEnabled } from "@/lib/env";
 import { INVALID_INVITE_MESSAGE, lookupInviteForJoin } from "@/lib/invites/service";
 import { allowAttempt, clientKey, JOIN_VIEW_LIMIT } from "@/lib/invites/throttle";
 
@@ -60,8 +61,8 @@ export default async function JoinPage({ params }: { params: Promise<{ code: str
     >
       <AuthHeading title="You have been invited" eyebrow="Invitation">
         <p>
-          {invite.issuer.legalName} invited you to The Project Network. Confirm your email address to start setting up
-          your account.
+          {invite.issuer.legalName} invited you to The Project Network. Confirm your email address with a link or with
+          Google, then set up your account.
         </p>
       </AuthHeading>
       <Ticket
@@ -71,7 +72,7 @@ export default async function JoinPage({ params }: { params: Promise<{ code: str
         inviterNo={invite.issuer.memberNo}
         expiresAt={invite.expiresAt}
       />
-      <JoinForm code={invite.code} boundEmail={invite.boundEmail} />
+      <JoinForm code={invite.code} boundEmail={invite.boundEmail} google={clerkEnabled} />
     </AuthFrame>
   );
 }

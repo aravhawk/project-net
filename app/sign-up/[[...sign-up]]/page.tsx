@@ -25,9 +25,9 @@ export default async function SignUpPage({
 
   if (clerkEnabled && inFlow) {
     return (
-      <AuthFrame line="Welcome. Let’s set you up." width="narrow">
+      <AuthFrame line="Confirm your email, then add your name." width="narrow">
         <AuthHeading title="Create your account">
-          <p>Confirm your email to continue. Next you will add your name and verify it.</p>
+          <p>Confirm your email to continue. Next you add your name, and can then connect an account to verify it.</p>
         </AuthHeading>
         <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" forceRedirectUrl="/onboarding" appearance={clerkAppearance} />
       </AuthFrame>
@@ -36,12 +36,12 @@ export default async function SignUpPage({
 
   return (
     <AuthFrame
-      line="Membership is by invitation."
-      detail="Every member was invited by someone who vouches for them. Ask a member for a code, or open the link they sent you."
+      line="Ask a member for an invitation."
+      detail="Each member has ten invitations for life, so a code means someone chose to bring you in."
       width="default"
     >
-      <AuthHeading title="Membership is by invitation">
-        <p>Enter the code from your invitation. You can also paste the full link.</p>
+      <AuthHeading title="Enter your invitation code">
+        <p>A code looks like PN-7K2M-QX9D.</p>
       </AuthHeading>
       <TicketCodeEntry />
       <p className="mt-10 border-t border-rule pt-5 text-[15px] text-ink-2">

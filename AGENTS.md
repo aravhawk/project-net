@@ -35,9 +35,10 @@ pnpm db:generate | pnpm db:migrate                    # schema changes; see CONT
 - **Verification is optional.** Members are active when they register. GitHub, ORCID or a domain earns a checkmark; do not gate features on it without asking.
 - **Privacy of lineage.** Never show publicly who invited whom, and avoid public rank or privilege labels (no "founder" badges or role rows).
 - **Minimum age is 13.** Registration requires confirming it, plus accepting the terms, privacy policy and code of conduct (`lib/identity/register.ts`). Bump `LEGAL_UPDATED` in `lib/legal.ts` when `/terms` or `/privacy` change, and keep them true to what the code does.
+- **Legal pages follow the code.** `/terms`, `/privacy` and `/conduct` describe what the product really does, and a mismatch is a liability. In the same pull request as any change that touches what we collect, store, keep or delete, who can see it, cookies or storage, third-party services (Clerk, Neon, Netlify, Cloudflare, email, analytics), uploads and moderation of them, notifications and email, invitations and accountability, account deletion or the age limit, or what members may or may not do, update the affected page (bump `LEGAL_UPDATED` when `/terms` or `/privacy` change; `/conduct` has no date), and fix `docs/SPEC.md` if it disagrees. If unsure whether a change counts, read the pages and decide, then say so in the pull request.
 - **Real names** are always shown. There are no passwords; passkeys are off (they need Clerk Pro).
 - **One reaction**, the Signal. No ads, no algorithmic ranking.
-- **Copy and look.** Calm sentence case, no em or en dashes in visible text, one accent color, soft 10px corners (never pills). Details in `docs/design.md`.
+- **Copy and look.** Calm sentence case, no em or en dashes in visible text, one accent color, soft 10px corners (never pills). Write plain, specific sentences about what happens and who does it; a sentence that would fit any product gets rewritten, and every claim must match the code. Details in `docs/design.md`.
 
 ## Platform decisions
 
@@ -48,6 +49,9 @@ pnpm db:generate | pnpm db:migrate                    # schema changes; see CONT
 - **The service worker must never cache signed-in pages, API calls, media or anything with cookies**, and must keep navigation preload off: with it on, every page the worker leaves alone is requested twice, which broke the one-time GitHub and ORCID sign-in codes.
 - **No route-level `loading.tsx`.** React holds a page back about 300ms after it shows a fallback, so on fast pages a skeleton made navigation slower. The current page stays until the next is ready, and `components/shell/navigation-progress.tsx` is the feedback for a slow one. Use `<Suspense>` inside a page only for genuinely slow parts.
 - **Keep the client bundle and the function small.** Client components import constants from `lib/*/limits.ts`, never from a `validation.ts` (that pulls in zod, about 34 KB gzipped, onto every page). The landing page animates with CSS, not an animation library. pglite is excluded from the server trace in `next.config.ts` because production never loads it (about 20 MB off every cold start). Check a change with `pnpm build && pnpm exec next analyze --output`.
+- **Tests share one PGlite per file.** `createTestDb()` (`test/db.ts`) truncates every table instead of booting a new database, because booting PGlite costs seconds and used to make CI take 6 to 8 minutes. Do not create a PGlite per test; tests that need DDL or a second database should build their own instance.
+- **Local PGlite needs pg_trgm.** Migration 0006 creates trigram indexes, so any script that opens a PGlite database must pass `{ extensions: { pg_trgm } }` (`lib/db/core.ts` and `test/db.ts` do), or writes to `entries` fail.
+- **Index order must match the query.** Drizzle's `.desc()` in an index is `DESC NULLS LAST`, but `desc()` in a query is `NULLS FIRST`; write `.desc().nullsFirst()` in the index or Postgres scans and sorts (`lib/db/indexes.test.ts` checks the feeds).
 - **Haptics** are added with `data-haptic="kind"` or `haptic(kind)`, never alongside a `toast.error` (it already fires `error`).
 
 ## Working agreements

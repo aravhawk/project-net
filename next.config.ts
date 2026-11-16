@@ -1,11 +1,14 @@
 import type { NextConfig } from "next";
+import { robotsHeaderRules } from "./lib/seo/indexing";
+
+// Netlify's deploy context (production, deploy-preview, branch-deploy, dev), only available at build time. See env below.
+const deployContext = process.env.CONTEXT ?? "";
 
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), interest-cohort=()" },
-  { key: "X-Robots-Tag", value: "noindex, nofollow" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
 ];
 
@@ -29,7 +32,7 @@ const nextConfig: NextConfig = {
   env: {
     // Netlify provides the deploy context (production, deploy-preview, branch-deploy, dev) only at build time; functions
     // don't receive CONTEXT at runtime. Inlining it here is how lib/env.ts knows where it runs (see deployContext).
-    PN_DEPLOY_CONTEXT: process.env.CONTEXT ?? "",
+    PN_DEPLOY_CONTEXT: deployContext,
   },
   serverExternalPackages: ["@electric-sql/pglite", "sharp"],
   // The local development database and uploads (.data, see lib/db/core.ts and lib/storage.ts) are reached through
@@ -54,6 +57,9 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // X-Robots-Tag: noindex on every path, except the public marketing and legal pages on production, whose robots
+      // meta tag says index (lib/seo/indexing.ts).
+      ...robotsHeaderRules(deployContext),
       // The service worker script (and the policy file it imports) must always be revalidated, or an update can be
       // missed for a day. These add to the security headers above; they do not replace them.
       ...["/sw.js", "/sw-policy.js"].map((source) => ({

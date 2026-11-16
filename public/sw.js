@@ -1,10 +1,11 @@
 /*
  * The Project Network service worker. Hand written, no dependencies. See docs/architecture.md ("PWA").
  *
- * It does exactly three things:
+ * It does exactly four things:
  *   1. Precaches the offline page and answers failed page navigations with it.
  *   2. Keeps public, content-hashed build assets (/_next/static/*) and our icons so the app opens faster.
  *   3. Waits for the member's go-ahead before taking over from an older version (see the SKIP_WAITING message).
+ *   4. Shows push notifications for members who turned them on, and opens their link when tapped (lib/push).
  *
  * It never stores pages, RSC payloads, API or server action responses, uploads or anything with cookies. Which
  * requests it may touch is decided in sw-policy.js, which is unit tested; every other request is left to the browser.
@@ -63,6 +64,9 @@ self.addEventListener("activate", function (event) {
 
 self.addEventListener("message", function (event) {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+  // Settings asks before turning push on: a worker from before push was added never answers, so the page knows to
+  // update first (lib/push/client.ts).
+  else if (event.data && event.data.type === "CAPABILITIES" && event.ports && event.ports[0]) event.ports[0].postMessage({ push: true });
 });
 
 self.addEventListener("fetch", function (event) {
@@ -72,6 +76,44 @@ self.addEventListener("fetch", function (event) {
   else if (decision.kind === "immutable") event.respondWith(cacheFirst(event));
   else if (decision.kind === "revalidate") event.respondWith(staleWhileRevalidate(event));
   else if (decision.kind === "precached") event.respondWith(precached(event.request));
+});
+
+self.addEventListener("push", function (event) {
+  var data = null;
+  try {
+    data = event.data ? event.data.json() : null;
+  } catch {
+    data = null;
+  }
+  var shown = policy.pushNotification(data, self.location.origin);
+  // Browsers require every push to show a notification; a silent push can cost the site its permission.
+  event.waitUntil(self.registration.showNotification(shown.title, shown.options));
+});
+
+self.addEventListener("notificationclick", function (event) {
+  event.notification.close();
+  var target = policy.notificationTarget(event.notification.data, self.location.origin);
+  event.waitUntil(
+    (async function () {
+      var windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      // Reuse an open window of the app when there is one, so a tap does not stack up tabs.
+      for (var i = 0; i < windows.length; i++) {
+        var client = windows[i];
+        if (new URL(client.url).origin !== self.location.origin || !("focus" in client)) continue;
+        await client.focus();
+        if ("navigate" in client) {
+          try {
+            await client.navigate(target);
+            return;
+          } catch {
+            // An uncontrolled window cannot be navigated by the worker: open a new one instead.
+          }
+        }
+        break;
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
 });
 
 /** Pages: always the network, never stored. Only when the request itself fails do we show the offline page. */

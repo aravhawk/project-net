@@ -3,6 +3,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { asc, isNull } from "drizzle-orm";
+import { ConfirmWithGoogle } from "@/components/auth/google-join";
 import { AuthFrame, AuthHeading } from "@/components/auth/frame";
 import { ProfileStep } from "@/components/auth/profile-step";
 import { SignOutButton } from "@/components/auth/sign-out-button";
@@ -10,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { SpacesStep } from "@/components/auth/spaces-step";
 import { StepProgress } from "@/components/auth/step-progress";
 import { VerificationPanel } from "@/components/verify/verification-panel";
-import { getIdentity, getIdentityEmail, getIdentityMetadata } from "@/lib/auth/identity";
+import { getIdentity, getIdentityMetadata, getIdentityProof } from "@/lib/auth/identity";
 import { getViewer } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { spaces, type User } from "@/lib/db/schema";
@@ -49,7 +50,23 @@ export default async function OnboardingPage({ searchParams }: { searchParams: S
 
 async function DetailsStep({ identity }: { identity: NonNullable<Awaited<ReturnType<typeof getIdentity>>> }) {
   const db = await getDb();
-  const email = await getIdentityEmail(identity);
+  const { email, proven } = await getIdentityProof(identity);
+  if (email && !proven) {
+    return (
+      <AuthFrame line="Confirm your email, then add your name." width="narrow">
+        <AuthHeading title="Confirm your email with Google">
+          <p>
+            You chose to continue with Google. Connect the Google account that uses {email} to finish creating your
+            account.
+          </p>
+        </AuthHeading>
+        <ConfirmWithGoogle />
+        <div className="mt-8 border-t border-rule pt-6">
+          <SignOutButton clerk={clerkEnabled} />
+        </div>
+      </AuthFrame>
+    );
+  }
   let invite = null;
   if (email) {
     const meta = await getIdentityMetadata(identity);
@@ -59,7 +76,7 @@ async function DetailsStep({ identity }: { identity: NonNullable<Awaited<ReturnT
 
   if (!invite) {
     return (
-      <AuthFrame line="Membership is by invitation." width="default">
+      <AuthFrame line="An account starts from an invitation." width="default">
         <AuthHeading title="No invitation is linked to this account">
           <p>
             An account here starts from an invitation link. If someone invited you, open their link again and use the
@@ -78,7 +95,7 @@ async function DetailsStep({ identity }: { identity: NonNullable<Awaited<ReturnT
 
   return (
     <AuthFrame
-      line="Real names. Real work."
+      line="Your name goes on everything you post."
       width="wide"
     >
       <StepProgress steps={STEPS} current={0} className="mb-10" />
@@ -96,7 +113,7 @@ async function VerifyStep({ viewer }: { viewer: User }) {
 
   return (
     <AuthFrame
-      line="One account confirms it’s you."
+      line="A connected account confirms your name."
       width="wide"
       headerAction={<SignOutButton clerk={clerkEnabled} variant="ghost" size="sm" />}
     >

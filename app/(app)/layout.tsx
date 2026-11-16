@@ -1,13 +1,14 @@
 import { Suspense } from "react";
+import { preconnect } from "react-dom";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { NavigationProgress } from "@/components/shell/navigation-progress";
 import Link from "next/link";
 import { PlusIcon } from "@phosphor-icons/react/dist/ssr";
 import { requireActiveMember } from "@/lib/auth/viewer";
-import { getDb } from "@/lib/db";
-import { getSlotSummary } from "@/lib/invites/slots";
-import { loadMemberRef } from "@/lib/members/refs";
+import { getViewerSlotSummary } from "@/lib/invites/slots";
+import { cachedMemberRef } from "@/lib/members/refs";
 import { clerkEnabled } from "@/lib/env";
+import { getMediaBase } from "@/lib/media-config";
 import { Button } from "@/components/ui/button";
 import { RailNav, TabBar, type NavViewer } from "@/components/shell/nav";
 import { AccountMenu } from "@/components/shell/account-menu";
@@ -16,9 +17,13 @@ import { SlotMeter } from "@/components/shell/slot-meter";
 
 /** Authenticated shell: md icon rail, lg labelled rail, mobile top bar + bottom tabs. */
 export default async function AppLayout({ children }: LayoutProps<"/">) {
+  // Avatars and covers come from the media host. Opening that connection with the page's head, instead of when the
+  // first image tag is parsed, takes the DNS and TLS setup off the first image. No crossOrigin: images are no-cors.
+  const media = getMediaBase();
+  if (media) preconnect(media.origin);
   const viewer = await requireActiveMember();
-  const db = await getDb();
-  const [ref, slots] = await Promise.all([loadMemberRef(db, viewer.id), getSlotSummary(db, viewer.id)]);
+  // Two queries: the viewer row is already loaded, and the slot count is shared with the pages that show it too.
+  const [ref, slots] = await Promise.all([cachedMemberRef(viewer.id), getViewerSlotSummary(viewer)]);
   const nav: NavViewer = {
     handle: viewer.handle,
     legalName: viewer.legalName,

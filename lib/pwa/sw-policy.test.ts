@@ -9,6 +9,8 @@ type Policy = {
   shouldStore(response: Response): boolean;
   cachesToDelete(names: string[], keep: string[]): string[];
   keysToEvict(keys: string[], max: number): string[];
+  pushNotification(data: unknown, origin: string): { title: string; options: { body: string; tag?: string; data: { url: string } } };
+  notificationTarget(data: unknown, origin: string): string;
 };
 
 // public/sw-policy.js is a plain script (the worker loads it with importScripts), so load it the CommonJS way.
@@ -141,5 +143,27 @@ describe("cache housekeeping", () => {
     expect(policy.keysToEvict(["a", "b", "c", "d"], 2)).toEqual(["a", "b"]);
     expect(policy.keysToEvict(["a", "b"], 2)).toEqual([]);
     expect(policy.keysToEvict([], 2)).toEqual([]);
+  });
+});
+
+describe("push notifications", () => {
+  it("shows our payload, and a generic notification for anything else", () => {
+    const shown = policy.pushNotification({ title: "The Project Network", body: "Ada Li started following you", url: "/u/ada", tag: "n1" }, ORIGIN);
+    expect(shown.title).toBe("The Project Network");
+    expect(shown.options).toMatchObject({ body: "Ada Li started following you", tag: "n1", data: { url: "/u/ada" } });
+    for (const data of [null, "text", 42, {}]) {
+      const fallback = policy.pushNotification(data, ORIGIN);
+      expect(fallback.options.body).toBe("You have a new notification.");
+      expect(fallback.options.data.url).toBe("/notifications");
+      expect(fallback.options.tag).toBeUndefined();
+    }
+  });
+
+  it("opens only pages on this site", () => {
+    expect(policy.notificationTarget({ url: "/e/1#c-2" }, ORIGIN)).toBe(`${ORIGIN}/e/1#c-2`);
+    for (const url of ["https://evil.example/", "//evil.example/x", "/\\evil.example", "javascript:alert(1)", "e/1", 7, undefined]) {
+      expect(policy.notificationTarget({ url }, ORIGIN), String(url)).toBe(`${ORIGIN}/notifications`);
+    }
+    expect(policy.notificationTarget(null, ORIGIN)).toBe(`${ORIGIN}/notifications`);
   });
 });

@@ -24,7 +24,7 @@ export const KIND_COPY: Record<EntryKind, { title: string; when: string; heading
   },
   note: {
     title: "Note",
-    when: "A short thought. 500 characters.",
+    when: "A short note tied to your work. 500 characters.",
     heading: "New note",
   },
 };

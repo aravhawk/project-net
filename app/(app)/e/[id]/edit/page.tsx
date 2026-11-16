@@ -19,16 +19,17 @@ export default async function EditEntryPage({ params }: { params: Promise<{ id: 
   const [entry] = await db.select().from(entries).where(and(eq(entries.id, id), isNull(entries.deletedAt))).limit(1);
   if (!entry || entry.authorId !== viewer.id) notFound();
 
-  const open = await listOpenSpaces(db);
-  const [currentSpace] = await db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(eq(spaces.id, entry.spaceId)).limit(1);
+  // Once the entry is known to be the viewer's, the rest of the form's data is read in one round trip.
+  const [open, [currentSpace], [parent]] = await Promise.all([
+    listOpenSpaces(db),
+    db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(eq(spaces.id, entry.spaceId)).limit(1),
+    entry.kind === "update" && entry.parentId
+      ? db.select({ title: entries.title }).from(entries).where(eq(entries.id, entry.parentId)).limit(1)
+      : Promise.resolve([]),
+  ]);
   // An archived space stays selectable for entries already in it.
   const spaceOptions = currentSpace && !open.some((s) => s.id === currentSpace.id) ? [...open, currentSpace] : open;
-
-  let parentTitle: string | null = null;
-  if (entry.kind === "update" && entry.parentId) {
-    const [parent] = await db.select({ title: entries.title }).from(entries).where(eq(entries.id, entry.parentId)).limit(1);
-    parentTitle = parent?.title ?? null;
-  }
+  const parentTitle: string | null = parent?.title ?? null;
 
   return (
     <EntryForm

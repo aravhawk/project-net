@@ -2,13 +2,13 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/mod-fixtures";
-import { auditLog, slotGrants, spaces, users } from "@/lib/db/schema";
+import { auditLog, entries, slotGrants, spaces, users } from "@/lib/db/schema";
 import { makeEntry, makeComment } from "@/test/mod-fixtures";
 import type { Db } from "@/lib/db/core";
 import type { User } from "@/lib/db/schema";
 import { grantSlots, listMembers, setMemberRole } from "./members";
 import { issueInvite } from "@/lib/invites/service";
-import { createSpace, setSpaceArchived, slugify, updateSpace } from "./spaces";
+import { createSpace, listAdminSpaces, setSpaceArchived, slugify, updateSpace } from "./spaces";
 import { getInviteTree } from "./tree";
 import { listAuditLog } from "./audit";
 import { getSlotSummary } from "@/lib/invites/slots";
@@ -94,6 +94,17 @@ describe("admin services", () => {
     await expect(createSpace(db, founder.id, { name: "x" })).rejects.toMatchObject({ code: "invalid" });
   });
 
+  it("counts each space's own live entries and members", async () => {
+    const a = await createSpace(db, founder.id, { name: "Systems" });
+    const b = await createSpace(db, founder.id, { name: "Biology" });
+    const row = (spaceId: string, over: Partial<typeof entries.$inferInsert> = {}) =>
+      ({ kind: "note", authorId: member.id, spaceId, bodyMd: "x", bodyHtml: "<p>x</p>", tags: ["x"], ...over }) as typeof entries.$inferInsert;
+    await db.insert(entries).values([row(a.id), row(a.id), row(a.id, { deletedAt: new Date() }), row(b.id)]);
+    const counts = Object.fromEntries((await listAdminSpaces(db)).map((s) => [s.slug, s.entries]));
+    expect(counts[a.slug]).toBe(2);
+    expect(counts[b.slug]).toBe(1);
+  });
+
   it("pages and filters the audit log", async () => {
     await createSpace(db, founder.id, { name: "Systems" });
     await grantSlots(db, founder.id, member.id, 1, "welcome");
@@ -102,6 +113,18 @@ describe("admin services", () => {
     expect((await listAuditLog(db, { action: "space.*" })).rows.map((r) => r.action)).toEqual(["space.create"]);
     expect((await listAuditLog(db, { action: "slots.grant" })).rows[0].actor?.handle).toBe(founder.handle);
     expect((await listAuditLog(db, { page: 99 })).page).toBe(1);
+  });
+
+  it("reads the requested page, and clamps one past the end to the last page", async () => {
+    const at = (i: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, i));
+    await db.insert(auditLog).values(Array.from({ length: 45 }, (_, i) => ({ actorId: founder.id, action: `bulk.${i}`, createdAt: at(i) })));
+    const second = await listAuditLog(db, { action: "bulk.*", page: 2 });
+    expect(second).toMatchObject({ total: 45, page: 2, pages: 2 });
+    expect(second.rows.map((r) => r.action)).toEqual(["bulk.4", "bulk.3", "bulk.2", "bulk.1", "bulk.0"]);
+    const past = await listAuditLog(db, { action: "bulk.*", page: 7 });
+    expect(past.page).toBe(2);
+    expect(past.rows.map((r) => r.id)).toEqual(second.rows.map((r) => r.id));
+    expect((await listAuditLog(db, { action: "bulk.*", page: 1 })).rows[0].action).toBe("bulk.44");
   });
 
   it("resolves audit targets to names and links instead of short ids", async () => {

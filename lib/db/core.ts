@@ -67,11 +67,14 @@ async function create(): Promise<Db> {
     );
   }
   const { PGlite } = await import("@electric-sql/pglite");
+  const { pg_trgm } = await import("@electric-sql/pglite/contrib/pg_trgm");
   const { drizzle } = await import("drizzle-orm/pglite");
   const { migrate } = await import("drizzle-orm/pglite/migrator");
   const dataDir = process.env.PGLITE_DIR ?? path.join(process.cwd(), ".data", "pglite");
   if (dataDir !== "memory") mkdirSync(path.dirname(dataDir), { recursive: true });
-  const client = dataDir === "memory" ? new PGlite() : new PGlite(dataDir);
+  // pg_trgm backs the substring search indexes (drizzle/0006); Neon has it built in.
+  const extensions = { pg_trgm };
+  const client = dataDir === "memory" ? new PGlite({ extensions }) : new PGlite(dataDir, { extensions });
   const db = drizzle({ client, schema });
   await migrate(db, { migrationsFolder: path.join(process.cwd(), "drizzle") });
   return db as unknown as Db;

@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, type LegalSection } from "@/components/legal/legal-page";
 import { LEGAL_MIN_AGE, legalContactEmail } from "@/lib/legal";
+import { publicPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
+  path: "/privacy",
   title: "Privacy policy",
   description: "What The Project Network collects, why, who handles it and how you control it.",
-  robots: { index: false, follow: false },
-};
+});
 
 const PROCESSORS: { name: string; job: string }[] = [
   { name: "Clerk", job: "sign-in: your email address and your sessions" },
@@ -16,7 +17,12 @@ const PROCESSORS: { name: string; job: string }[] = [
   { name: "Cloudflare", job: "serving images, scanning them for known child sexual abuse material, and receiving mail sent to our address" },
   { name: "Resend", job: "sending the emails we send you, such as sign-in links and digests" },
   { name: "OpenAI", job: "automated moderation: images you upload are sent to its moderation service" },
+  { name: "Google", job: "only if you choose to sign in or join with it, to confirm your email address" },
   { name: "GitHub and ORCID", job: "only if you choose to connect them to earn a verified checkmark" },
+  {
+    name: "Your browser’s push service (Google, Mozilla, Apple or Microsoft)",
+    job: "only if you turn on push notifications, to deliver them to your device; each message is encrypted so only your device can read it",
+  },
 ];
 
 export default function PrivacyPage() {
@@ -32,6 +38,12 @@ export default function PrivacyPage() {
             post or do: entries, comments, images, signals, follows, saves, collections, mutes, blocks, flags and appeals,
             and your notification settings. If you connect GitHub, ORCID or a domain, the account name or identifier it
             gives us.
+          </p>
+          <p>
+            <strong className="font-medium text-ink">If you turn on push notifications.</strong> For each device you turn
+            them on for: the delivery address its browser gave us, the keys used to encrypt messages to it, a rough device
+            name such as “Chrome on Android”, and when it last received one. Turning push off on that device, or signing
+            out there, deletes them.
           </p>
           <p>
             <strong className="font-medium text-ink">What we record.</strong> When you registered and accepted these
@@ -64,7 +76,7 @@ export default function PrivacyPage() {
       body: (
         <ul>
           <li>to run your account and the network, and to show you the work of the people you follow;</li>
-          <li>to send sign-in links, notifications and the daily digest you have not turned off;</li>
+          <li>to send sign-in links, notifications, the push notifications you turned on and the daily digest you have not turned off;</li>
           <li>to keep the network safe: moderation, abuse prevention and security;</li>
           <li>to meet legal obligations and answer valid requests from the authorities.</li>
         </ul>
@@ -103,12 +115,14 @@ export default function PrivacyPage() {
       body: (
         <>
           <p>
-            We keep your account and content while your account exists. When you ask to delete your account, nothing is
-            removed for 30 days, so you can change your mind. After that we delete your profile, entries, comments,
-            images, saves and settings, and your sign-in account at Clerk. A bare record that the account existed, with
-            no name, email or content, stays so invitation records remain intact. Short-lived counters and backups
-            age out on their own, and some records of moderation decisions may be kept where needed for safety or the
-            law.
+            We keep your account and content while your account exists. An entry or comment you delete disappears from
+            the network at once, but its stored copy stays with your account. When you ask to delete your account,
+            nothing is removed for 30 days, so you can change your mind. After that we delete your profile, entries,
+            comments, images, saves, settings and push notification devices, and your sign-in account at Clerk, and we
+            clear the earlier names, handles and email addresses from our record of changes to your account. A bare
+            record that the account existed, with no name, email or content, stays so invitation records remain intact.
+            Short-lived counters and backups age out on their own, and some records of moderation decisions may be kept
+            where needed for safety or the law.
           </p>
         </>
       ),

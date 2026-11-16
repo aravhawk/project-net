@@ -1,6 +1,7 @@
 import "server-only";
+import { cache } from "react";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import type { DbOrTx } from "@/lib/db";
+import { getDb, type DbOrTx } from "@/lib/db";
 import { uploads, users, verifications } from "@/lib/db/schema";
 import { approvedMediaUrl } from "@/lib/media-sign";
 import type { MemberRef } from "@/components/member/member-name";
@@ -50,3 +51,9 @@ export function toMemberRef(r: MemberRefRow): MemberRef {
 export async function loadMemberRef(db: DbOrTx, id: string) {
   return (await loadMemberRefs(db, [id])).get(id) ?? null;
 }
+
+/**
+ * `loadMemberRef` at most once per member per request, for render paths (the shell asks for the viewer on every
+ * page). Outside a render, React's `cache` does not memoize, so actions and tests get a fresh read.
+ */
+export const cachedMemberRef = cache(async (id: string) => loadMemberRef(await getDb(), id));
