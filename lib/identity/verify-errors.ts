@@ -4,7 +4,7 @@
  * Pure (no server imports) so the settings page, the onboarding page, the bug report form and the tests share one table.
  * Each outcome has a short stable code the member sees ("Error V110"), the same code appears in the admin audit log
  * (`verification.fail`), and the table in docs/deployment.md explains what each one means and what to check. The slug is
- * what travels in the redirect URL (`?verify_error=<slug>`); the code is for people.
+ * what travels in the flash cookie (lib/identity/verify-flash.ts); the code is for people.
  */
 export type VerifyErrorSlug = "denied" | "state" | "used" | "reused" | "rejected" | "unreachable" | "profile" | "blocked" | "unavailable" | "failed";
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { asc, isNull } from "drizzle-orm";
 import { AuthFrame, AuthHeading } from "@/components/auth/frame";
@@ -17,6 +18,7 @@ import { clerkEnabled } from "@/lib/env";
 import { pick, type SearchParams } from "@/lib/feed/params";
 import { memberNo } from "@/lib/format";
 import { verifyFeedback } from "@/lib/identity/oauth";
+import { decodeVerifyFlash, VERIFY_FLASH_COOKIE } from "@/lib/identity/verify-flash";
 import { listDomainClaims, listVerifications } from "@/lib/identity/verify";
 import { findReservedInvite } from "@/lib/invites/service";
 import { loadMemberRef } from "@/lib/members/refs";
@@ -40,10 +42,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: S
     if (viewer.status === "active" && viewer.onboardedAt) redirect("/home");
     const sp = await searchParams;
     const verified = (await listVerifications(await getDb(), viewer.id)).length > 0;
-    // A sign-in that just connected an account lands here with ?verified=<provider>. The next step is shown, and the note
-    // is not part of the address, so drop it: a reload then does not carry it along.
-    if (verified && pick(sp.verified)) redirect("/onboarding");
-    return !verified && pick(sp.step) !== "spaces" ? <VerifyStep viewer={viewer} searchParams={searchParams} /> : <SpacesStepPage viewer={viewer} />;
+    return !verified && pick(sp.step) !== "spaces" ? <VerifyStep viewer={viewer} /> : <SpacesStepPage viewer={viewer} />;
   }
   return <DetailsStep identity={identity} />;
 }
@@ -89,15 +88,11 @@ async function DetailsStep({ identity }: { identity: NonNullable<Awaited<ReturnT
   );
 }
 
-async function VerifyStep({ viewer, searchParams }: { viewer: User; searchParams: SearchParams }) {
-  const sp = await searchParams;
+async function VerifyStep({ viewer }: { viewer: User }) {
   const db = await getDb();
   const claims = await listDomainClaims(db, viewer.id);
-  const feedback = verifyFeedback({
-    verified: pick(sp.verified),
-    verify_error: pick(sp.verify_error),
-    provider: pick(sp.provider),
-  });
+  // What a sign-in just did, left by the callback in a short-lived cookie (the notice clears it).
+  const feedback = verifyFeedback(decodeVerifyFlash((await cookies()).get(VERIFY_FLASH_COOKIE)?.value));
 
   return (
     <AuthFrame
