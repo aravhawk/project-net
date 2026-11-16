@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/auth/viewer";
@@ -9,6 +10,17 @@ import { StubRow } from "@/components/invite/stub-row";
 import { Reveal, TicketEntrance } from "@/components/landing/reveal";
 import { TrySignal } from "@/components/entry/try-signal";
 import { cn } from "@/lib/utils";
+import { publicPageMetadata, siteJsonLd, siteVerification } from "@/lib/seo/metadata";
+
+export const metadata: Metadata = {
+  ...publicPageMetadata({
+    path: "/",
+    title: { absolute: "The Project Network: projects and research under real names" },
+    description:
+      "An invitation-only site where members post projects, research and questions under their real names, and other members comment and follow along.",
+  }),
+  verification: siteVerification(),
+};
 
 /**
  * The only public marketing surface. Nothing from inside the network is shown here.
@@ -20,6 +32,8 @@ export default async function LandingPage() {
 
   return (
     <div className="relative overflow-x-clip">
+      {/* Structured data is a data block, not a script the browser runs, so the CSP's script-src does not apply to it. */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteJsonLd() }} />
       <noscript>
         <style>{".pn-reveal{opacity:1!important;transform:none!important}"}</style>
       </noscript>

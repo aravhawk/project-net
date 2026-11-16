@@ -2,11 +2,13 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { Wordmark } from "@/components/shell/wordmark";
 import { Button } from "@/components/ui/button";
+import { publicPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
+  path: "/conduct",
   title: "Code of conduct",
   description: "How members of The Project Network treat each other and each other’s work.",
-};
+});
 
 const RULES: { title: string; body: string }[] = [
   {

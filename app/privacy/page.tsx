@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, type LegalSection } from "@/components/legal/legal-page";
 import { LEGAL_MIN_AGE, legalContactEmail } from "@/lib/legal";
+import { publicPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
+  path: "/privacy",
   title: "Privacy policy",
   description: "What The Project Network collects, why, who handles it and how you control it.",
-  robots: { index: false, follow: false },
-};
+});
 
 const PROCESSORS: { name: string; job: string }[] = [
   { name: "Clerk", job: "sign-in: your email address and your sessions" },

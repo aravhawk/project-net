@@ -15,7 +15,7 @@ An invite-only social network for people who make things: software, hardware, re
 2. **Quality through accountability.** Invite lineage creates social cost for bringing in bad actors.
 3. **Quiet by design.** No public follower counts, no trending, no reposts (signal counts are public by owner decision). Attention is earned by substance.
 4. **Living work.** Projects evolve; the timeline of updates is first-class.
-5. **Closed and calm.** No federation, no public crawling, no ads, no tracking.
+5. **Closed and calm.** No federation, no crawling of member content, no ads, no tracking.
 
 ### Non-goals (v1)
 Federation/ActivityPub, native mobile apps, DMs, video hosting, paid tiers, public (logged-out) content, algorithmic recommendation, third-party API for outside developers, ads.
@@ -279,7 +279,7 @@ Mutations via **server actions** (typed). Read via RSC. Route handlers only for:
 - CSRF: server actions same-origin checks + SameSite cookies; strict CSP (nonce), `frame-ancestors none`, HSTS, Referrer-Policy, Permissions-Policy.
 - Output sanitized; user HTML never trusted; uploads validated by magic bytes, size-limited (images 10 MB, PDFs 25 MB), served from separate origin/domain, EXIF stripped.
 - Login/redeem/invite brute force limits; code enumeration mitigated by uniform responses and timing.
-- All content behind auth; `robots.txt` disallow all, `noindex` headers, no link previews exposing content to logged-out users.
+- All content behind auth; only the landing page and the legal pages are indexable (production only), everything else is `noindex` and disallowed in `robots.txt`; no link previews exposing content to logged-out users.
 - Data minimization: IPs stored hashed with rotating salt; no third-party trackers.
 - Backups: nightly encrypted Postgres dumps + object-storage versioning; restore tested.
 - GDPR-style export & erasure supported.

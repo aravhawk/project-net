@@ -56,7 +56,7 @@ Required in production (the server refuses to start without them, with one messa
 | `RESEND_API_KEY`, `MAIL_FROM` | Email |
 | `OPENAI_API_KEY` | Image moderation (without it every image is held for human review) |
 
-Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_JWT_KEY`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `INVITE_LINK_BASE_URL` (`https://joinpn.com`, for short invitation links, once the redirect below keeps the path), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up.
+Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_JWT_KEY`, `SUPPORT_EMAIL` (shown to suspended members, and where member bug reports are emailed), `INVITE_LINK_BASE_URL` (`https://joinpn.com`, for short invitation links, once the redirect below keeps the path), `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`. Optional: `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (callback `<app url>/api/verify/github/callback`), `ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET` (redirect `<app url>/api/verify/orcid/callback`). Without GitHub and ORCID, members can verify with a domain only, so set them up. Optional: `GOOGLE_SITE_VERIFICATION` and `BING_SITE_VERIFICATION` (see Search consoles below).
 
 ## Netlify
 
@@ -97,6 +97,16 @@ Cloudflare's free CSAM Scanning Tool hashes images **as they enter Cloudflare's 
 
 Locally, leave `MEDIA_BASE_URL` unset, or set `http://media.localhost:3000` to try the flow (browsers resolve `*.localhost` to your machine).
 
+## Search consoles
+
+Only the landing page, `/terms`, `/privacy` and `/conduct` are indexable, and only on the production deploy (`lib/seo/indexing.ts`).
+
+1. **Google Search Console:** add a URL-prefix property for `https://theprojectnet.com/`, choose the HTML tag method and copy only its `content` value into `GOOGLE_SITE_VERIFICATION` (Production context, Functions scope). Redeploy, then press Verify. A Domain property verified by a DNS TXT record on Netlify DNS works too and needs no variable.
+2. **Bing Webmaster Tools:** import the site from Search Console, or use the meta tag method with `BING_SITE_VERIFICATION`.
+3. Submit `https://theprojectnet.com/sitemap.xml` in both. Then use URL inspection on `/` and check that it is indexable and that the canonical is the `theprojectnet.com` URL.
+
+`joinpn.com` redirects to the app and `media.joinpn.com` serves a disallow-all `robots.txt`, so neither needs a property.
+
 ## Founders
 
 Set `FOUNDER_1_*`, `FOUNDER_2_*` and `FOUNDER_3_*` (name and email, handle optional; members No. 0000, 0001 and 0002 in that order), then:
@@ -131,6 +141,7 @@ When connecting GitHub or ORCID fails, the member sees a short code ("Error V110
 - An upload near 4 MB works.
 - The Clerk webhook endpoint shows a successful test delivery (after the site is public).
 - GitHub and ORCID verification have been tried against the live OAuth apps.
+- `/robots.txt` names the sitemap, `/sitemap.xml` lists the four public pages, and `curl -I https://theprojectnet.com/home` shows `X-Robots-Tag: noindex, nofollow`.
 
 ## Operations
 

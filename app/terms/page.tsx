@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, type LegalSection } from "@/components/legal/legal-page";
 import { LEGAL_MIN_AGE, legalContactEmail } from "@/lib/legal";
+import { publicPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMetadata({
+  path: "/terms",
   title: "Terms of service",
-  description: "The agreement between you and The Project Network.",
-  robots: { index: false, follow: false },
-};
+  description:
+    "The agreement between you and The Project Network: who can join, invitations, what you post, moderation and leaving.",
+});
 
 export default function TermsPage() {
   const email = legalContactEmail();

@@ -117,6 +117,10 @@ Netlify runs scheduled functions only for the published production deploy.
 - **Data export** at `/api/account/export` (JSON, rate limited) and **account deletion** from Settings > Account.
 - **Development sign-in** is impossible on a Netlify deploy, with Clerk configured, or with a real `DATABASE_URL` in a production build.
 
+## Search engines
+
+`lib/seo/indexing.ts` decides what may be indexed: the landing page, `/terms`, `/privacy` and `/conduct`, on the production deploy only. Member content is never indexable on any deploy. Three signals carry the decision and a test checks they agree for every path: the robots meta tag (the root layout defaults to noindex, `publicPageMetadata` in `lib/seo/metadata.ts` opts a public page in), the `X-Robots-Tag` header (`next.config.ts`), and `robots.txt` with the sitemap (`app/robots.ts`, `app/sitemap.ts`). A new top-level route fails `lib/seo/indexing.test.ts` until it is classified there. Public pages get a canonical URL on `NEXT_PUBLIC_APP_URL`, Open Graph and Twitter tags; the landing page also carries Organization and WebSite structured data and the search console verification tags.
+
 ## Haptics
 
 Light physical feedback for direct user actions, in `lib/haptics/` (logic, no dependency, client only and SSR safe) and `components/haptics/` (provider, `useHaptics`, `useFormHaptics`, the settings section). It never replaces visual or aria feedback, it only adds to it.
