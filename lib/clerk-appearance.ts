@@ -11,8 +11,12 @@ const base = {
   },
   elements: {
     rootBox: "w-full",
-    cardBox: "w-full max-w-none rounded-none border-0 bg-transparent shadow-none",
-    card: "w-full rounded-none border-0 bg-transparent p-0 shadow-none",
+    // Clerk's card box clips its overflow (`overflow: hidden`, to round its own corners), and we removed the card's
+    // padding, so the content sits right at that clip edge. Anything that is meant to reach past the edge was cut:
+    // the "Last used" badge (it hangs above and to the right of its button) and the 2px focus ring around the
+    // email field and the buttons. We draw no border or corners here, so there is nothing to clip: let it overflow.
+    cardBox: "w-full max-w-none overflow-visible rounded-none border-0 bg-transparent shadow-none",
+    card: "w-full overflow-visible rounded-none border-0 bg-transparent p-0 shadow-none",
     headerTitle: "type-display text-ink",
     headerSubtitle: "text-ink-2",
     formFieldLabel: "text-sm font-medium text-ink",
