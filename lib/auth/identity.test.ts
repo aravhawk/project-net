@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailProven, googleJoinSessionClaim, preProofCredentials, type CredentialUser } from "./identity";
+import { emailProven, googleJoinDecision, preProofCredentials, type CredentialUser } from "./identity";
 
 const google = (emailAddress: string, status = "verified") => ({ provider: "oauth_google", emailAddress, verification: { status } });
 
@@ -27,22 +27,30 @@ describe("emailProven", () => {
   });
 });
 
-describe("googleJoinSessionClaim", () => {
-  const at = (id: string, createdAt: number) => ({ id, createdAt });
+describe("googleJoinDecision", () => {
+  const at = (id: string, createdAt: number, status = "active") => ({ id, status, createdAt });
 
-  it("lets the only session register", () => {
-    expect(googleJoinSessionClaim("s1", [at("s1", 100)])).toEqual({ ok: true, revoke: [] });
+  it("lets the only session the account ever had register", () => {
+    expect(googleJoinDecision("s1", [at("s1", 100)], null)).toBe("register");
   });
 
-  it("lets the newest session register and ends the older ones, such as one opened from the link by someone else", () => {
-    expect(googleJoinSessionClaim("owner", [at("link", 100), at("owner", 500), at("other", 200)])).toEqual({ ok: true, revoke: ["link", "other"] });
+  it("seals when any other session exists or existed, whichever is newer", () => {
+    // Someone opened the link (link), the owner signed in later (owner), then the first person signed in again (again).
+    const sessions = [at("link", 100, "ended"), at("owner", 500), at("again", 900)];
+    expect(googleJoinDecision("again", sessions, null)).toBe("seal");
+    expect(googleJoinDecision("owner", sessions, null)).toBe("seal");
+    expect(googleJoinDecision("owner", [at("owner", 500), at("other", 100, "revoked")], null)).toBe("seal");
   });
 
-  it("refuses an older session, a tie, an unknown session and no session", () => {
-    expect(googleJoinSessionClaim("link", [at("link", 100), at("owner", 500)]).ok).toBe(false);
-    expect(googleJoinSessionClaim("a", [at("a", 100), at("b", 100)]).ok).toBe(false);
-    expect(googleJoinSessionClaim("gone", [at("a", 100)]).ok).toBe(false);
-    expect(googleJoinSessionClaim(null, [at("a", 100)]).ok).toBe(false);
+  it("after a seal, lets only a session that started later register", () => {
+    const sessions = [at("link", 100, "revoked"), at("owner", 500, "revoked"), at("fresh", 1500)];
+    expect(googleJoinDecision("fresh", sessions, 1000)).toBe("register");
+    expect(googleJoinDecision("owner", sessions, 1000)).toBe("seal");
+  });
+
+  it("seals for an unknown session or none", () => {
+    expect(googleJoinDecision("gone", [at("a", 100)], null)).toBe("seal");
+    expect(googleJoinDecision(null, [at("a", 100)], null)).toBe("seal");
   });
 });
 
