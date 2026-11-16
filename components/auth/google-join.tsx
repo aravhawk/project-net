@@ -23,7 +23,7 @@ export async function linkGoogle(user: NonNullable<ReturnType<typeof useClerk>["
  * part of the same sign-up. Either Clerk asks for more (carry on into Google with the ticket) or the ticket alone
  * completes the account (then link Google to it). Registration only goes ahead with a verified Google account for
  * the invited address (emailProven in lib/auth/identity.ts), so this page proves nothing by itself. A session it starts
- * before that proof cannot be used to register once the owner signs in elsewhere (googleJoinSessionClaim).
+ * before that proof is not trusted by itself (googleJoinDecision in lib/auth/identity.ts).
  */
 export function GoogleJoin({ ticket }: { ticket: string | null }) {
   const { isLoaded, signUp, setActive } = useSignUp();
