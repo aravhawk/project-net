@@ -15,7 +15,7 @@ export { TicketCodeEntry };
  * // Landing: visitor types a code
  * <Ticket variant="entry" />
  *
- * // /join/[code], /invites: show an issued code
+ * // /join/[code]: show an issued code to the invitee (the Invitations page uses the compact InviteCard instead)
  * <Ticket
  *   variant="display"
  *   code="PN-7K2M-QX9D"
