@@ -17,6 +17,7 @@ import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
 import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
 import { CollectionManage } from "@/components/collections/collection-manage";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 type Props = { params: Promise<{ id: string }>; searchParams: SearchParams };
 
@@ -64,8 +65,9 @@ export default async function CollectionPage({ params, searchParams }: Props) {
           {!c.isOwner ? (
             <span>
               By{" "}
-              <Link href={`/u/${c.owner.handle}`} className="text-ink hover:underline">
+              <Link href={`/u/${c.owner.handle}`} className="inline-flex items-center gap-1 text-ink hover:underline">
                 {c.owner.legalName}
+                {c.owner.verified ? <VerifiedMark /> : null}
               </Link>
             </span>
           ) : null}

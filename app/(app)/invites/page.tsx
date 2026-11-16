@@ -14,6 +14,7 @@ import { inviteLinkPrefix } from "@/lib/invites/link";
 import { listInvitees, listMyInvites } from "@/lib/invites/queries";
 import { getSlotSummary } from "@/lib/invites/slots";
 import { loadMemberRef } from "@/lib/members/refs";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export const metadata: Metadata = { title: "Invitations" };
 
@@ -42,7 +43,10 @@ export default async function InvitesPage() {
                 {invitees.map((m) => (
                   <li key={m.id} className="py-3">
                     <Link href={`/u/${m.handle}`} className="group grid gap-0.5">
-                      <span className="text-[15px] font-medium text-ink group-hover:underline">{m.legalName}</span>
+                      <span className="flex items-center gap-1 text-[15px] font-medium text-ink">
+                        <span className="group-hover:underline">{m.legalName}</span>
+                        {m.verified ? <VerifiedMark /> : null}
+                      </span>
                       <span className="type-meta">
                         @{m.handle} · {memberNo(m.memberNo)}
                       </span>
@@ -152,7 +156,7 @@ function Lineage({
   you,
   invitees,
 }: {
-  inviter: { handle: string; legalName: string; memberNo: number } | null;
+  inviter: { handle: string; legalName: string; memberNo: number; verified?: boolean } | null;
   founding: boolean;
   you: { name: string; no: number };
   invitees: number;
@@ -164,7 +168,10 @@ function Lineage({
       <li className={row}>
         {inviter ? (
           <Link href={`/u/${inviter.handle}`} className="min-w-0 text-ink hover:underline">
-            <span className="block truncate">{inviter.legalName}</span>
+            <span className="flex items-center gap-1">
+              <span className="truncate">{inviter.legalName}</span>
+              {inviter.verified ? <VerifiedMark /> : null}
+            </span>
             <span className="type-meta">Invited you · {memberNo(inviter.memberNo)}</span>
           </Link>
         ) : founding ? (

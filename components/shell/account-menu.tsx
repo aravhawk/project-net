@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar } from "@/components/member/avatar";
+import { VerifiedMark } from "@/components/member/verified-mark";
 import { InstallMenuItem } from "@/components/pwa/install-controls";
 import { memberNo } from "@/lib/format";
 import { devSignOutAction } from "@/app/actions/session";
@@ -48,7 +49,10 @@ export function AccountMenu({ viewer, clerk, compact = false }: { viewer: NavVie
         <Avatar name={viewer.legalName} src={viewer.avatarUrl} size={compact ? 30 : 34} />
         {compact ? null : (
           <span className="min-w-0 flex-1 md:hidden lg:block">
-            <span className="block truncate text-sm font-medium text-ink">{viewer.legalName}</span>
+            <span className="flex items-center gap-1 text-sm font-medium text-ink">
+              <span className="truncate">{viewer.legalName}</span>
+              {viewer.verified ? <VerifiedMark /> : null}
+            </span>
             <span className="block font-mono text-[11px] text-ink-3">{memberNo(viewer.memberNo)}</span>
           </span>
         )}
@@ -56,7 +60,10 @@ export function AccountMenu({ viewer, clerk, compact = false }: { viewer: NavVie
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="w-60">
         <DropdownMenuLabel className="grid gap-0.5 font-normal">
-          <span className="truncate text-sm font-medium text-ink">{viewer.legalName}</span>
+          <span className="flex items-center gap-1 text-sm font-medium text-ink">
+            <span className="truncate">{viewer.legalName}</span>
+            {viewer.verified ? <VerifiedMark /> : null}
+          </span>
           <span className="truncate text-xs text-ink-3">@{viewer.handle}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
