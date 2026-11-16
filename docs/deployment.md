@@ -119,7 +119,7 @@ When connecting GitHub or ORCID fails, the member sees a short code ("Error V110
 | `V110` | Provider did not accept the sign-in | The provider refused to exchange the sign-in code. Usual causes: the client secret in Netlify is wrong or was regenerated, the callback URL on the provider's app does not match NEXT_PUBLIC_APP_URL, or the code was reused. |
 | `V111` | Could not reach the provider | The request to the provider timed out or the network failed. Usually brief; check the provider's status page. |
 | `V112` | Could not read the profile | The provider accepted the sign-in but returned a profile or response we could not use (or was rate limited). |
-| `V113` | Sign-in already used | The provider said the one-time sign-in code was already redeemed or has expired (GitHub: bad_verification_code). Usually the same sign-in arrived twice; when the member already has the account connected, the site treats it as success and shows no error. |
+| `V113` | Sign-in already used | The provider said the one-time sign-in code was already redeemed or has expired (GitHub: bad_verification_code; ORCID: invalid_grant, "Reused authorization code"). Usually the same sign-in arrived twice; when the member already has the account connected, the site shows success and no error. |
 | `V120` | Account cannot add verifications | The member's account is suspended or banned, or its record could not be found. |
 | `V121` | Not set up on this site | The provider's client ID or secret is not set for this deploy (and Functions scope) in Netlify. |
 | `V190` | Could not complete the connection | An error on our side after the provider answered (for example a database error). The audit log entry names the error type. |

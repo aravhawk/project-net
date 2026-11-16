@@ -179,8 +179,15 @@ export async function fetchOrcidIdentity(code: string): Promise<ExternalIdentity
   const body = await json(res);
   const id = str(body.orcid);
   if (!res.ok || !id || !ORCID_ID.test(id)) {
-    const reason = str(body.error);
-    throw new OAuthError(`ORCID token exchange failed: ${reason ?? res.status}`, "rejected", reason);
+    const error = str(body.error);
+    // ORCID answers a spent code with invalid_grant and "Reused authorization code: <code>". Keep the words, not the code.
+    const said = str(body.error_description)?.split(":")[0].slice(0, 60) ?? null;
+    const reused = error === "invalid_grant" && /^reused authorization code/i.test(said ?? "");
+    throw new OAuthError(
+      `ORCID token exchange failed: ${error ?? res.status}${said ? ` (${said})` : ""}`,
+      "rejected",
+      reused ? "reused_authorization_code" : error,
+    );
   }
   return {
     externalId: id,
@@ -189,6 +196,18 @@ export async function fetchOrcidIdentity(code: string): Promise<ExternalIdentity
     // Absent when the researcher keeps their name private; the name review queue handles that case.
     name: str(body.name),
   };
+}
+
+const SPENT_CODE_REASONS = ["bad_verification_code", "reused_authorization_code"];
+
+/**
+ * Could this refusal be the same sign-in arriving a second time (its one-time code already spent)? Wider than the
+ * `reused` outcome on purpose: it also takes ORCID's bare invalid_grant. The callback only uses it to decide whether the
+ * member should be told they are connected, and only when they already have that account connected, so the worst a
+ * wrong guess does is say "connected" to someone who is.
+ */
+export function mayBeRepeatedSignIn(err: unknown): boolean {
+  return err instanceof OAuthError && err.kind === "rejected" && (SPENT_CODE_REASONS.includes(err.reason ?? "") || err.reason === "invalid_grant");
 }
 
 /**
@@ -200,9 +219,10 @@ export function classifyOAuthError(err: unknown): { slug: VerifyErrorSlug; detai
     return err.code === "already_used" ? { slug: "used", detail: err.code } : { slug: "blocked", detail: err.code };
   }
   if (err instanceof OAuthError) {
-    // GitHub says bad_verification_code for a code that was already redeemed, has expired, or does not match the request.
-    // Only that exact answer: ORCID's invalid_grant can also mean a setup mistake, which members should be able to report.
-    if (err.kind === "rejected" && err.reason === "bad_verification_code") {
+    // GitHub says bad_verification_code for a code that was already redeemed, has expired, or does not match the request;
+    // ORCID says invalid_grant "Reused authorization code". Only those exact answers: a bare invalid_grant can also mean a
+    // setup mistake, which members should be able to report, so it stays V110.
+    if (err.kind === "rejected" && SPENT_CODE_REASONS.includes(err.reason ?? "")) {
       return { slug: "reused", detail: err.message.slice(0, 160) };
     }
     return { slug: err.kind === "profile" ? "profile" : "rejected", detail: err.message.slice(0, 160) };

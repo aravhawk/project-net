@@ -3,6 +3,7 @@ import { UserError } from "@/lib/errors";
 import {
   OAuthError,
   classifyOAuthError,
+  mayBeRepeatedSignIn,
   createOAuthState,
   githubAuthorizeUrl,
   orcidAuthorizeUrl,
@@ -137,6 +138,8 @@ describe("classifyOAuthError", () => {
     expect(config.slug).toBe("rejected");
     expect(config.detail).toContain("incorrect_client_credentials");
     expect(classifyOAuthError(new OAuthError("ORCID token exchange failed: invalid_grant", "rejected", "invalid_grant")).slug).toBe("rejected");
+    // ORCID's "Reused authorization code" is the same thing as GitHub's spent code.
+    expect(classifyOAuthError(new OAuthError("ORCID token exchange failed: invalid_grant (Reused authorization code)", "rejected", "reused_authorization_code")).slug).toBe("reused");
     expect(classifyOAuthError(new OAuthError("GitHub profile could not be read", "profile")).slug).toBe("profile");
     expect(classifyOAuthError(new DOMException("t", "TimeoutError")).slug).toBe("unreachable");
     expect(classifyOAuthError(new TypeError("fetch failed")).slug).toBe("unreachable");
@@ -151,5 +154,19 @@ describe("docs", () => {
     const { readFileSync } = await import("node:fs");
     const doc = readFileSync("docs/deployment.md", "utf8");
     for (const e of Object.values(VERIFY_ERRORS)) expect(doc).toContain(`\`${e.code}\``);
+  });
+});
+
+describe("mayBeRepeatedSignIn", () => {
+  it("covers a spent GitHub or ORCID code, and ORCID's bare invalid_grant, and nothing else", () => {
+    const refused = (reason: string | null) => new OAuthError("x", "rejected", reason);
+    expect(mayBeRepeatedSignIn(refused("bad_verification_code"))).toBe(true);
+    expect(mayBeRepeatedSignIn(refused("reused_authorization_code"))).toBe(true);
+    expect(mayBeRepeatedSignIn(refused("invalid_grant"))).toBe(true);
+    expect(mayBeRepeatedSignIn(refused("incorrect_client_credentials"))).toBe(false);
+    expect(mayBeRepeatedSignIn(refused("redirect_uri_mismatch"))).toBe(false);
+    expect(mayBeRepeatedSignIn(refused(null))).toBe(false);
+    expect(mayBeRepeatedSignIn(new OAuthError("x", "profile", "bad_verification_code"))).toBe(false);
+    expect(mayBeRepeatedSignIn(new TypeError("fetch failed"))).toBe(false);
   });
 });

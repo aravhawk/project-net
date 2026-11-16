@@ -51,8 +51,11 @@ self.addEventListener("activate", function (event) {
           return caches.delete(name);
         }),
       );
-      // Lets the network request start while this worker wakes up, instead of after.
-      if (self.registration.navigationPreload) await self.registration.navigationPreload.enable();
+      // Navigation preload stays OFF. With it on, the browser sends every page request early, and when this worker then
+      // leaves a request to the browser (the /api/ pages, by design) it sends it a second time. A sign-in callback that
+      // arrives twice spends its one-time code on the first request and fails the second, so a member saw "connected"
+      // and an error together. The setting is stored on the registration, so older installs have it on until this runs.
+      if (self.registration.navigationPreload) await self.registration.navigationPreload.disable();
       await self.clients.claim();
     })(),
   );

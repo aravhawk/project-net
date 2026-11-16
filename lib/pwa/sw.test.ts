@@ -57,7 +57,8 @@ type Options = {
 function boot({ active = false, online = true, respond, preload, stores = new Map() }: Options = {}) {
   const handlers: Record<string, Handler> = {};
   const network: string[] = [];
-  const flags = { skipWaiting: 0, claimed: 0, preloadEnabled: false };
+  // preloadEnabled starts true: an older worker turned navigation preload on, and the setting outlives it on the registration.
+  const flags = { skipWaiting: 0, claimed: 0, preloadEnabled: true };
   const open = (name: string) => {
     if (!stores.has(name)) stores.set(name, memoryCache());
     return stores.get(name)!;
@@ -94,7 +95,7 @@ function boot({ active = false, online = true, respond, preload, stores = new Ma
       },
     },
     location: { origin: ORIGIN },
-    registration: { active: active ? {} : null, navigationPreload: { enable: async () => void (flags.preloadEnabled = true) } },
+    registration: { active: active ? {} : null, navigationPreload: { enable: async () => void (flags.preloadEnabled = true), disable: async () => void (flags.preloadEnabled = false) } },
     clients: { claim: async () => void flags.claimed++ },
     skipWaiting: async () => void flags.skipWaiting++,
     addEventListener: (type: string, handler: Handler) => void (handlers[type] = handler),
@@ -154,14 +155,15 @@ describe("public/sw.js", () => {
     expect(update.flags.skipWaiting).toBe(1);
   });
 
-  it("on activate removes old pn- caches, keeps the current ones and anyone else's, claims clients, enables preload", async () => {
+  it("on activate removes old pn- caches, keeps the current ones and anyone else's, claims clients, turns navigation preload off", async () => {
     const sw = boot();
     await sw.lifecycle("install");
     for (const name of ["pn-precache-000000000000", "pn-static-v0", "unrelated", "pn-static-v1"]) sw.stores.set(name, memoryCache());
     await sw.lifecycle("activate");
     expect([...sw.stores.keys()].sort()).toEqual([`pn-precache-${precacheRevision()}`, "pn-static-v1", "unrelated"].sort());
     expect(sw.flags.claimed).toBe(1);
-    expect(sw.flags.preloadEnabled).toBe(true);
+    // On: the browser would send a second request for every page the worker leaves alone, such as a one-time sign-in callback.
+    expect(sw.flags.preloadEnabled).toBe(false);
   });
 
   it("shows the offline page when a navigation fails, and the page itself when the network works", async () => {
@@ -239,6 +241,8 @@ describe("public/sw.js", () => {
       ["/api/uploads", { method: "POST" }],
       ["/api/notifications/unread", undefined],
       ["/api/account/export", { mode: "navigate" }],
+      ["/api/verify/github/callback?code=abc&state=def", { mode: "navigate" }],
+      ["/api/verify/orcid/callback?code=abc&state=def", { mode: "navigate" }],
       ["/media/abc123", undefined],
       ["/m/abc/full.webp", undefined],
       ["/_next/image?url=%2Fmedia%2Fabc&w=640&q=75", undefined],

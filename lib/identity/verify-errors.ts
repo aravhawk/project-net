@@ -44,7 +44,7 @@ export const VERIFY_ERRORS: Record<VerifyErrorSlug, VerifyErrorInfo> = {
     report: false,
     message: (p) => `That ${p} sign-in was already used. If ${p} shows as connected below, you are done. Otherwise start again from the button.`,
     meaning:
-      "The provider said the one-time sign-in code was already redeemed or has expired (GitHub: bad_verification_code). Usually the same sign-in arrived twice; when the member already has the account connected, the site treats it as success and shows no error.",
+      "The provider said the one-time sign-in code was already redeemed or has expired (GitHub: bad_verification_code; ORCID: invalid_grant, \"Reused authorization code\"). Usually the same sign-in arrived twice; when the member already has the account connected, the site shows success and no error.",
   },
   rejected: {
     code: "V110",

@@ -9,6 +9,7 @@ import {
   fetchGithubIdentity,
   fetchOrcidIdentity,
   githubAuthorizeUrl,
+  mayBeRepeatedSignIn,
   OAUTH_COOKIE_MAX_AGE,
   oauthCookieName,
   oauthCookiePath,
@@ -104,7 +105,7 @@ export async function oauthCallback(provider: OAuthProvider, req: NextRequest) {
     });
   } catch (err) {
     const { slug, detail } = classifyOAuthError(err);
-    if (slug === "reused" && (await alreadyConnected(viewer.id, provider))) {
+    if (mayBeRepeatedSignIn(err) && (await alreadyConnected(viewer.id, provider))) {
       // The one-time code was spent a moment ago, most likely by the same sign-in arriving twice, and it did connect
       // this member. They have what they asked for, so show that instead of an error. The state cookie is signed,
       // tied to this member and cleared by the first response, so a replay from elsewhere never reaches this point.

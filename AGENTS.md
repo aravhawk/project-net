@@ -44,7 +44,7 @@ pnpm db:generate | pnpm db:migrate                    # schema changes; see CONT
 - **Two domains.** `theprojectnet.com` is the app. `joinpn.com` lives on Cloudflare: media (`media.joinpn.com`), a redirect to the app, and email. Keep media off the app domain so session cookies never reach it.
 - **Uploads cap at 4 MB** (Netlify accepts about 4.5 MB of request body). Every image is served by our own routes; storage has no public URLs.
 - **Production deploys cost Netlify credits.** Batch changes; docs-only pushes are skipped.
-- **The service worker must never cache signed-in pages, API calls, media or anything with cookies.**
+- **The service worker must never cache signed-in pages, API calls, media or anything with cookies**, and must keep navigation preload off: with it on, every page the worker leaves alone is requested twice, which broke the one-time GitHub and ORCID sign-in codes.
 - **No route-level `loading.tsx`.** React holds a page back about 300ms after it shows a fallback, so on fast pages a skeleton made navigation slower. The current page stays until the next is ready, and `components/shell/navigation-progress.tsx` is the feedback for a slow one. Use `<Suspense>` inside a page only for genuinely slow parts.
 - **Haptics** are added with `data-haptic="kind"` or `haptic(kind)`, never alongside a `toast.error` (it already fires `error`).
 
