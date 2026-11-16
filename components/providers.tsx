@@ -3,6 +3,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
+import { PwaRuntime } from "@/components/pwa/pwa-runtime";
 import { clerkEnabled } from "@/lib/env";
 
 /**
@@ -16,7 +17,13 @@ export async function Providers({ children }: { children: React.ReactNode }) {
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange nonce={nonce}>
       <TooltipProvider delayDuration={250}>
         {children}
-        <Toaster position="bottom-right" />
+        {/* On a phone the toasts clear the 56px tab bar and the home indicator. */}
+        <Toaster
+          position="bottom-right"
+          offset={{ bottom: "calc(1.5rem + env(safe-area-inset-bottom))" }}
+          mobileOffset={{ bottom: "calc(4.5rem + env(safe-area-inset-bottom))" }}
+        />
+        <PwaRuntime />
       </TooltipProvider>
     </ThemeProvider>
   );

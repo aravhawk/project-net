@@ -42,3 +42,32 @@ describe("proxy and the media host", () => {
     expect(page.headers.get("content-security-policy")).toContain("img-src 'self' data: blob: https://media.joinpn.com");
   });
 });
+
+describe("proxy matcher and the PWA files", () => {
+  // The first matcher entry is a path-to-regexp group around a plain regex; the proxy must not run (no Clerk, no CSP) for these.
+  const matchesProxy = async (path: string) => {
+    const { config } = await import("./proxy");
+    return config.matcher.some((m) => new RegExp(`^${m}$`).test(path));
+  };
+
+  it("does not run for the service worker, the manifest, icons, screenshots or the offline page", async () => {
+    for (const path of [
+      "/sw.js",
+      "/sw-policy.js",
+      "/offline.html",
+      "/offline.js",
+      "/offline/newsreader-regular.ttf",
+      "/manifest.webmanifest",
+      "/icons/icon-192.png",
+      "/icons/icon-maskable-512.png",
+      "/icons/shortcut-new.png",
+      "/screenshots/wide-home.png",
+    ]) {
+      expect(await matchesProxy(path), path).toBe(false);
+    }
+  });
+
+  it("still runs for pages and APIs", async () => {
+    for (const path of ["/", "/home", "/sign-in", "/e/42", "/api/uploads", "/media/abc"]) expect(await matchesProxy(path), path).toBe(true);
+  });
+});

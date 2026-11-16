@@ -56,7 +56,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </header>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-rule bg-paper/95 px-4 backdrop-blur-md md:hidden">
+      <header className="sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center justify-between border-b pt-[env(safe-area-inset-top)] border-rule bg-paper/95 px-4 backdrop-blur-md md:hidden">
         <Wordmark />
         <div className="w-auto">
           <AccountMenu viewer={nav} clerk={clerkEnabled} compact />

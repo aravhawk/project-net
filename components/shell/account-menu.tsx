@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar } from "@/components/member/avatar";
+import { InstallMenuItem } from "@/components/pwa/install-controls";
 import { memberNo } from "@/lib/format";
 import { devSignOutAction } from "@/app/actions/session";
 import type { NavViewer } from "./nav";
@@ -68,6 +69,7 @@ export function AccountMenu({ viewer, clerk, compact = false }: { viewer: NavVie
         <DropdownMenuItem asChild>
           <Link href="/welcome">How it works</Link>
         </DropdownMenuItem>
+        <InstallMenuItem />
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs font-normal text-ink-3">Appearance</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
