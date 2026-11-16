@@ -67,9 +67,11 @@ export default function TermsPage() {
           <p>
             To run the network, you give us permission to store your content, show it to the members who are allowed to
             see it, resize and re-encode your images, produce excerpts and previews, send it in notifications and email,
-            and keep backups. This permission is limited to operating The Project Network and ends when your content is
-            deleted, apart from short-lived backups. We do not sell your content and we do not use it to train
-            artificial intelligence models.
+            and keep backups. This permission is limited to operating The Project Network and lasts until your account is
+            deleted, apart from short-lived backups. An entry or comment you delete disappears from the network at once,
+            but we keep the stored copy with your account until then, so moderators can still act on reports about it
+            and your data download stays complete. We do not sell your content and we do not use it to train artificial
+            intelligence models.
           </p>
           <p>
             Your work is visible to signed-in members, not to the public. Other members can still copy or screenshot
@@ -113,8 +115,8 @@ export default function TermsPage() {
       body: (
         <>
           <p>
-            You can delete your account at any time in Settings. Nothing is removed for 30 days, and you can cancel by
-            signing in during that time. After that your profile, entries, comments, images and other content are
+            You can delete your account at any time in Settings. Nothing is removed for 30 days. To cancel during that
+            time, sign in and choose Cancel deletion. After that your profile, entries, comments, images and other content are
             deleted. A bare record that the account existed, without your name, email or content, stays so that
             invitation records remain intact.
           </p>
