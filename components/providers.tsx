@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { ClerkProvider } from "@clerk/nextjs";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { HapticsProvider } from "@/components/haptics/haptics-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { clerkEnabled } from "@/lib/env";
 
@@ -17,6 +18,7 @@ export async function Providers({ children }: { children: React.ReactNode }) {
       <TooltipProvider delayDuration={250}>
         {children}
         <Toaster position="bottom-right" />
+        <HapticsProvider />
       </TooltipProvider>
     </ThemeProvider>
   );

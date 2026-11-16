@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { HapticsSetting } from "@/components/haptics/haptics-setting";
 import { DigestForm, ThemeChoice } from "@/components/settings/preferences";
 import { SettingsSection } from "@/components/settings/section";
 import { MutedSection } from "@/components/social/muted-section";
@@ -16,6 +17,7 @@ export default async function PreferencesPage() {
       <SettingsSection title="Appearance">
         <ThemeChoice />
       </SettingsSection>
+      <HapticsSetting />
       <SettingsSection title="Email digest" description="Unread notifications, by email.">
         <DigestForm value={digest} />
       </SettingsSection>
