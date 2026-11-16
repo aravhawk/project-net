@@ -86,28 +86,34 @@ function sameBytes(a: Uint8Array, b: Uint8Array) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-/** Stop push on this browser: the server forgets it, then the browser drops the subscription. */
+/**
+ * Drop this browser's subscription and tell the server, both at once. The browser side comes first in importance: once
+ * it is gone the push service refuses anything sent to it (404 or 410), and the server deletes the device on its next
+ * attempt even if it never heard from us.
+ */
+async function revoke(sub: PushSubscription): Promise<void> {
+  await Promise.allSettled([sub.unsubscribe(), unsubscribePushAction(sub.endpoint)]);
+}
+
+/** Stop push on this browser. */
 export async function disablePush(): Promise<void> {
   const reg = await registration(1500);
   const sub = await reg?.pushManager.getSubscription();
   if (!sub) return;
-  await unsubscribePushAction(sub.endpoint);
-  await sub.unsubscribe().catch(() => false);
+  await revoke(sub);
 }
 
 /**
- * Before signing out: the next person on this browser must not receive this member's notifications. Never holds sign
- * out up for long. If it cannot finish (offline), the device stays registered until push is turned off on it, someone
- * else turns it on here, or the browser drops the subscription.
+ * Before signing out: the next person on this browser must not receive this member's notifications. The browser drops
+ * its subscription straight away, alongside the server request, so a slow server cannot leave it in place (see
+ * revoke). Sign out waits at most two seconds for both.
  */
 export async function forgetPushOnSignOut(): Promise<void> {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
   const work = (async () => {
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = await reg?.pushManager?.getSubscription();
-    if (!sub) return;
-    await unsubscribePushAction(sub.endpoint).catch(() => undefined);
-    await sub.unsubscribe().catch(() => false);
+    if (sub) await revoke(sub);
   })().catch(() => undefined);
   await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 2000))]);
 }
