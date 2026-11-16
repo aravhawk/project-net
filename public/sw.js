@@ -76,7 +76,7 @@ async function navigate(event) {
   try {
     var preloaded = await event.preloadResponse;
     return preloaded || (await fetch(event.request));
-  } catch (error) {
+  } catch {
     var offline = await caches.match(policy.OFFLINE_URL, { cacheName: PRECACHE });
     return (
       offline ||

@@ -19,7 +19,7 @@
       if (!response.ok) throw new Error("not ok");
       status.textContent = "Back online.";
       reload();
-    } catch (error) {
+    } catch {
       status.textContent = "Still offline. Check your connection and try again.";
       button.disabled = false;
       button.focus();

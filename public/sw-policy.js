@@ -59,7 +59,7 @@
     var url;
     try {
       url = new URL(request.url);
-    } catch (e) {
+    } catch {
       return bypass("url");
     }
     if (url.origin !== origin) return bypass("cross-origin"); // Clerk, Cloudflare Turnstile, the media host
