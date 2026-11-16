@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import type { Db } from "@/lib/db";
-import { bookmarks, entries, signals } from "@/lib/db/schema";
+import type { Db, DbOrTx } from "@/lib/db";
+import { bookmarks, entries, notifications, signals } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { notify } from "@/lib/notify";
 
@@ -15,6 +15,20 @@ async function visibleEntry(db: Db, entryId: string) {
   return e;
 }
 
+/** A withdrawn signal takes its notification with it, so signalling again never stacks a second one. */
+async function withdrawSignalNotice(tx: DbOrTx, authorId: string, actorId: string, entryId: string) {
+  await tx
+    .delete(notifications)
+    .where(
+      and(
+        eq(notifications.userId, authorId),
+        eq(notifications.type, "signal"),
+        eq(notifications.actorId, actorId),
+        eq(notifications.entryId, entryId),
+      ),
+    );
+}
+
 /** Idempotent set of the viewer's signal. Returns the new count. */
 export async function setSignal(db: Db, userId: string, entryId: string, on: boolean) {
   const entry = await visibleEntry(db, entryId);
@@ -22,6 +36,7 @@ export async function setSignal(db: Db, userId: string, entryId: string, on: boo
     if (on) {
       const inserted = await tx.insert(signals).values({ entryId, userId }).onConflictDoNothing().returning();
       if (inserted.length) {
+        await withdrawSignalNotice(tx, entry.authorId, userId, entryId);
         await tx.update(entries).set({ signalCount: sql`${entries.signalCount} + 1` }).where(eq(entries.id, entryId));
         await notify(tx, { userId: entry.authorId, type: "signal", actorId: userId, entryId });
       }
@@ -31,6 +46,7 @@ export async function setSignal(db: Db, userId: string, entryId: string, on: boo
         .where(and(eq(signals.entryId, entryId), eq(signals.userId, userId)))
         .returning();
       if (removed.length) {
+        await withdrawSignalNotice(tx, entry.authorId, userId, entryId);
         await tx
           .update(entries)
           .set({ signalCount: sql`greatest(${entries.signalCount} - 1, 0)` })

@@ -5,6 +5,7 @@ import type { Db } from "@/lib/db/core";
 import { blocks, entries, notificationPrefs, notifications, spaces, users } from "@/lib/db/schema";
 import { listNotifications, markAllRead, markRead, unreadCount } from "./queries";
 import { composeDigest, runDigest } from "./digest";
+import { setSignal } from "@/lib/entries/social";
 import { describeNotification, notificationHref, plainSentence } from "./text";
 
 let db: Db;
@@ -180,5 +181,22 @@ describe("digest", () => {
     expect(res3.failed).toBe(1);
     const [pending] = await db.select().from(notifications).where(eq(notifications.userId, later.id));
     expect(pending.emailedAt).toBeNull();
+  });
+});
+
+describe("signals", () => {
+  it("keeps one notification per member however often they toggle a signal", async () => {
+    const author = await user("Author Member");
+    const a = await user("Signal A");
+    const b = await user("Signal B");
+    const e = await entryBy(author.id, "Toggled entry");
+    for (const who of [a, b]) {
+      await setSignal(db, who.id, e.id, true);
+      await setSignal(db, who.id, e.id, false);
+      await setSignal(db, who.id, e.id, true);
+    }
+    await setSignal(db, b.id, e.id, false);
+    const rows = await db.select().from(notifications).where(eq(notifications.userId, author.id));
+    expect(rows.map((r) => r.actorId)).toEqual([a.id]);
   });
 });
