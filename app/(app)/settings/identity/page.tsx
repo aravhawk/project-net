@@ -13,6 +13,7 @@ import { lastHandleChange, nextAllowedChange } from "@/lib/identity/profile";
 import { verifyFeedback } from "@/lib/identity/oauth";
 import { listDomainClaims, listVerifications, PROVIDER_LABEL } from "@/lib/identity/verify";
 import { safeUrl } from "@/lib/profile/queries";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Identity" };
 
@@ -38,6 +39,8 @@ export default async function IdentitySettingsPage({ searchParams }: { searchPar
   const handleLock = nextAllowedChange(lastHandle);
   const nameLock = nextAllowedChange(viewer.nameChangedAt);
   const feedback = verifyFeedback({ verified: pick(sp.verified), verify_error: pick(sp.verify_error), provider: pick(sp.provider) });
+  // Only the first paint after a sign-in: the notice removes the parameter from the address, so a reload is the plain page.
+  const justConnected = feedback?.tone === "ok" ? pick(sp.verified) : null;
 
   return (
     <div className="grid gap-12">
@@ -58,7 +61,7 @@ export default async function IdentitySettingsPage({ searchParams }: { searchPar
         ) : (
           <ul className="m-0 list-none divide-y divide-rule border-y border-rule p-0">
             {verifications.map((v) => (
-              <VerificationRow key={v.id} v={v} />
+              <VerificationRow key={v.id} v={v} fresh={v.provider === justConnected} />
             ))}
           </ul>
         )}
@@ -72,11 +75,11 @@ export default async function IdentitySettingsPage({ searchParams }: { searchPar
   );
 }
 
-function VerificationRow({ v }: { v: Verification }) {
+function VerificationRow({ v, fresh }: { v: Verification; fresh: boolean }) {
   const Icon = ICON[v.provider];
   const href = v.profileUrl ? safeUrl(v.profileUrl) : null;
   return (
-    <li className="flex items-center gap-4 py-3.5">
+    <li className={cn("flex items-center gap-4 py-3.5", fresh && "pn-roll")}>
       <Icon aria-hidden className="size-5 shrink-0 text-ink-2" />
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-medium text-ink">{PROVIDER_LABEL[v.provider] === "domain" ? "Domain" : PROVIDER_LABEL[v.provider]}</p>

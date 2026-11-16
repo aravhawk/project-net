@@ -40,6 +40,9 @@ export default async function OnboardingPage({ searchParams }: { searchParams: S
     if (viewer.status === "active" && viewer.onboardedAt) redirect("/home");
     const sp = await searchParams;
     const verified = (await listVerifications(await getDb(), viewer.id)).length > 0;
+    // A sign-in that just connected an account lands here with ?verified=<provider>. The next step is shown, and the note
+    // is not part of the address, so drop it: a reload then does not carry it along.
+    if (verified && pick(sp.verified)) redirect("/onboarding");
     return !verified && pick(sp.step) !== "spaces" ? <VerifyStep viewer={viewer} searchParams={searchParams} /> : <SpacesStepPage viewer={viewer} />;
   }
   return <DetailsStep identity={identity} />;
