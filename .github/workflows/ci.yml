@@ -12,7 +12,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -21,8 +21,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
+      # Lint and typecheck do not depend on each other, so run them side by side. Both must pass.
+      - name: Lint and typecheck
+        run: |
+          pnpm lint & lint=$!
+          pnpm typecheck & types=$!
+          wait $lint; lint_status=$?
+          wait $types; types_status=$?
+          exit $(( lint_status || types_status ))
       - run: pnpm vitest run --pool=forks --maxWorkers=2
         env:
           NODE_OPTIONS: --max-old-space-size=4096
