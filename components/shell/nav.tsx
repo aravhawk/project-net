@@ -117,8 +117,8 @@ function UnreadDot({ show, className }: { show: boolean; className?: string }) {
 }
 
 /**
- * Treats a pressed nav link as active at once, before the server has answered, so the marker moves with the finger
- * and not after the page arrives (the same idea as the sliding tab underline). The pressed link counts only while the
+ * Treats a pressed nav link as active at once, before the server has answered, so the highlight moves with the finger
+ * and not after the page arrives. The pressed link counts only while the
  * path is still the one it was pressed on, so it clears itself as soon as the route changes; a timeout covers
  * navigations that never change the path (a redirect back, a failure). Modified clicks open elsewhere and are ignored.
  */
@@ -136,9 +136,6 @@ function useIntendedPath(path: string) {
   return { intended: pressed && pressed.from === path ? pressed.href : path, onPress };
 }
 
-/** Height of a rail link (h-10) plus the grid gap (gap-0.5): how far the marker moves per item. */
-const RAIL_STEP = "2.625rem";
-
 /** Desktop rail (md: icons only, lg+: labels). */
 export function RailNav({ viewer }: { viewer: NavViewer }) {
   const path = usePathname();
@@ -152,22 +149,8 @@ export function RailNav({ viewer }: { viewer: NavViewer }) {
     () => "",
   );
   const items = navItems(viewer);
-  const activeIndex = items.findIndex((item) => isActive(item, intended));
   return (
-    <nav aria-label="Primary" className="relative grid gap-0.5">
-      {/*
-        One marker that slides to the active link with a CSS transform (the compositor animates it: no JavaScript
-        animation library, and the server already draws it in the right place). It fades out on pages that are not in
-        the rail. Reduced motion turns the transition off globally (app/globals.css).
-      */}
-      <span
-        aria-hidden
-        className={cn(
-          "pointer-events-none absolute top-2 left-0 h-6 w-[2px] rounded-full bg-signal transition-[transform,opacity] duration-300 ease-out-quint",
-          activeIndex < 0 && "opacity-0",
-        )}
-        style={{ transform: `translateY(calc(${Math.max(activeIndex, 0)} * ${RAIL_STEP}))` }}
-      />
+    <nav aria-label="Primary" className="grid gap-0.5">
       {items.map((item) => {
         const active = isActive(item, intended);
         const Icon = item.icon;

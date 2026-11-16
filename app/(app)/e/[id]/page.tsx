@@ -6,7 +6,7 @@ import { ArrowUpRightIcon, CheckCircleIcon, EyeSlashIcon } from "@phosphor-icons
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
-import { excerpt, longDate, memberNo, plural } from "@/lib/format";
+import { excerpt, longDate, plural } from "@/lib/format";
 import { hydrateEntryCards, type EntryCard } from "@/lib/entries/cards";
 import {
   findComment,
@@ -328,7 +328,6 @@ export default async function EntryPage({ params }: Props) {
               <div className="flex min-w-0 flex-wrap items-center gap-x-2">
                 {kind === "research" ? <span className="text-ink-3">By</span> : null}
                 <MemberName member={author} className="max-sm:-my-2.5 max-sm:py-2.5" />
-                <span className="type-meta">{memberNo(author.memberNo)}</span>
               </div>
               <p className="type-meta">
                 <time dateTime={entry.publishedAt.toISOString()}>{longDate(entry.publishedAt)}</time>

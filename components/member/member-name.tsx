@@ -11,26 +11,23 @@ export type MemberRef = {
   verified: boolean;
 };
 
-/** Official name, verified seal, then @handle. Real names are always shown. */
+/** Official name and verified seal. The @handle is opt-in: profiles and staff views show it, feeds and posts do not. */
 export function MemberName({
   member,
-  showHandle = true,
+  showHandle = false,
   link = true,
   className,
-  handleClassName,
 }: {
   member: Pick<MemberRef, "handle" | "legalName" | "verified">;
   showHandle?: boolean;
   link?: boolean;
   className?: string;
-  /** Extra classes for the @handle, for example to drop it on narrow screens. */
-  handleClassName?: string;
 }) {
   const inner = (
     <>
       <span className="truncate font-medium text-ink">{member.legalName}</span>
       {member.verified ? <VerifiedMark /> : null}
-      {showHandle ? <span className={cn("truncate text-ink-3", handleClassName)}>@{member.handle}</span> : null}
+      {showHandle ? <span className={"truncate text-ink-3"}>@{member.handle}</span> : null}
     </>
   );
   const cls = cn("relative z-10 inline-flex min-w-0 items-center gap-1", className);

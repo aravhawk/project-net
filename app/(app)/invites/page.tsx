@@ -47,9 +47,6 @@ export default async function InvitesPage() {
                         <span className="group-hover:underline">{m.legalName}</span>
                         {m.verified ? <VerifiedMark /> : null}
                       </span>
-                      <span className="type-meta">
-                        @{m.handle} · {memberNo(m.memberNo)}
-                      </span>
                       <span className="type-meta">{m.settingUp ? "Setting up" : `Joined ${longDate(m.joinedAt)}`}</span>
                     </Link>
                   </li>
