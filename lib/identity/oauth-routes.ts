@@ -17,7 +17,7 @@ import {
   verifyOAuthState,
   type OAuthProvider,
 } from "./oauth";
-import { recordVerification, recordVerifyFailure } from "./verify";
+import { listVerifications, recordVerification, recordVerifyFailure } from "./verify";
 import { VERIFY_ERRORS, type VerifyErrorSlug } from "./verify-errors";
 
 /** Shared implementation behind /api/verify/<provider>/start and /callback. */
@@ -36,6 +36,14 @@ async function note(userId: string, provider: OAuthProvider, slug: VerifyErrorSl
     await recordVerifyFailure(await getDb(), userId, provider, slug, detail);
   } catch {
     /* best effort */
+  }
+}
+
+async function alreadyConnected(userId: string, provider: OAuthProvider): Promise<boolean> {
+  try {
+    return (await listVerifications(await getDb(), userId)).some((v) => v.provider === provider);
+  } catch {
+    return false;
   }
 }
 
@@ -96,6 +104,14 @@ export async function oauthCallback(provider: OAuthProvider, req: NextRequest) {
     });
   } catch (err) {
     const { slug, detail } = classifyOAuthError(err);
+    if (slug === "reused" && (await alreadyConnected(viewer.id, provider))) {
+      // The one-time code was spent a moment ago, most likely by the same sign-in arriving twice, and it did connect
+      // this member. They have what they asked for, so show that instead of an error. The state cookie is signed,
+      // tied to this member and cleared by the first response, so a replay from elsewhere never reaches this point.
+      const res = clearCookie(to(req, `${next}?verified=${provider}`), provider);
+      res.headers.set("Cache-Control", "no-store");
+      return res;
+    }
     if (slug !== "used") {
       // The code and detail are what the audit log shows; the full error is kept here only for the cases we did not expect.
       console.error(`verify:${provider} callback failed [${VERIFY_ERRORS[slug].code}] ${detail}`, slug === "failed" ? err : "");

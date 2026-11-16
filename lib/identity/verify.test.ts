@@ -11,6 +11,7 @@ import {
   createDomainClaim,
   deleteDomainClaim,
   listDomainClaims,
+  listVerifications,
   recordDevVerification,
   recordVerification,
   recordVerifyFailure,
@@ -338,5 +339,15 @@ describe("recordVerifyFailure", () => {
     const { member } = await pendingMember();
     for (let i = 0; i < LIMITS.profile.max + 3; i++) await recordVerifyFailure(db, member.id, "github", "failed", "Error");
     expect((await failures(member.id)).length).toBeLessThanOrEqual(LIMITS.profile.max);
+  });
+});
+
+describe("listVerifications (what the callback checks before showing a spent sign-in code as success)", () => {
+  it("shows a member's own provider and nobody else's", async () => {
+    const { member } = await pendingMember();
+    const { member: other } = await pendingMember();
+    await recordVerification(db, { userId: member.id, provider: "github", externalId: "4242", handle: "ada", profileUrl: null, providerName: "Ada Lovelace" });
+    expect((await listVerifications(db, member.id)).map((v) => v.provider)).toEqual(["github"]);
+    expect(await listVerifications(db, other.id)).toEqual([]);
   });
 });
