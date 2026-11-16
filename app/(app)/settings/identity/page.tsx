@@ -65,7 +65,14 @@ export default async function IdentitySettingsPage({ searchParams }: { searchPar
         <div className="mt-10">
           <h3 className="mb-1 text-sm font-medium text-ink">Add another</h3>
           <p className="mb-6 text-[14px] leading-relaxed text-ink-2">More verified accounts make your profile easier to trust. One earns the checkmark.</p>
-          <VerificationPanel next="/settings/identity" claims={claims} feedback={feedback} heading="h4" devSkip={false} />
+          <VerificationPanel
+            next="/settings/identity"
+            claims={claims}
+            feedback={feedback}
+            heading="h4"
+            devSkip={false}
+            connected={verifications.flatMap((v) => (v.provider === "github" || v.provider === "orcid" ? [v.provider] : []))}
+          />
         </div>
       </SettingsSection>
     </div>
