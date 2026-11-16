@@ -53,6 +53,43 @@ export function emailProven(user: ProofUser, primaryEmail: string): boolean {
   );
 }
 
+/** An active Clerk session of the identity: its id and when it started (epoch milliseconds). */
+export type SessionInfo = { id: string; createdAt: number };
+
+/**
+ * Which session may register a "Continue with Google" account, and which sessions to end first. The invitation link
+ * goes to the browser, and when Clerk can complete the account on the link alone, whoever opened it holds a session
+ * before anyone has proven the address. The rightful owner always signs in later (the link works once, and signing in
+ * again needs the inbox or the Google account), so only the newest active session may register, and every other
+ * session is ended. An older session, or one Clerk no longer lists, may not.
+ */
+export function googleJoinSessionClaim(currentId: string | null, sessions: SessionInfo[]): { ok: boolean; revoke: string[] } {
+  const current = sessions.find((s) => s.id === currentId);
+  if (!current) return { ok: false, revoke: [] };
+  const others = sessions.filter((s) => s.id !== current.id);
+  if (others.some((s) => s.createdAt >= current.createdAt)) return { ok: false, revoke: [] };
+  return { ok: true, revoke: others.map((s) => s.id) };
+}
+
+/**
+ * Before registering a "Continue with Google" account: true when this session may register (see
+ * googleJoinSessionClaim), after ending the identity's other sessions. Always true for every other kind of account.
+ */
+export async function claimGoogleJoinSession(identity: Identity, meta: Record<string, unknown>): Promise<boolean> {
+  if (!clerkEnabled || meta.joinVia !== "google") return true;
+  const { auth, clerkClient } = await import("@clerk/nextjs/server");
+  const { sessionId } = await auth();
+  const clerk = await clerkClient();
+  const list = await clerk.sessions.getSessionList({ userId: identity.id, status: "active", limit: 100 });
+  const claim = googleJoinSessionClaim(
+    sessionId,
+    list.data.map((s) => ({ id: s.id, createdAt: s.createdAt })),
+  );
+  if (!claim.ok) return false;
+  await Promise.all(claim.revoke.map((id) => clerk.sessions.revokeSession(id)));
+  return true;
+}
+
 /** Verified primary email of the current identity (fetched from Clerk when needed). */
 export async function getIdentityEmail(identity: Identity): Promise<string | null> {
   return (await getIdentityProof(identity)).email;

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
-import { getIdentity, getIdentityMetadata, getIdentityProof } from "@/lib/auth/identity";
+import { claimGoogleJoinSession, getIdentity, getIdentityMetadata, getIdentityProof } from "@/lib/auth/identity";
 import { getViewer, requireMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -56,8 +56,11 @@ export async function registerAction(_prev: FormState, form: FormData): Promise<
     const { email, proven } = await getIdentityProof(identity);
     if (email && !proven) throw new UserError("Confirm this email address with Google first.", "email_unproven");
     if (!email) throw new UserError("We couldn’t confirm the email address on this account. Sign out and sign in again.", "no_email");
-    const db = await getDb();
     const meta = await getIdentityMetadata(identity);
+    if (!(await claimGoogleJoinSession(identity, meta))) {
+      throw new UserError("Finish joining on the device where you signed in most recently.", "session_superseded");
+    }
+    const db = await getDb();
     const code = typeof meta.inviteCode === "string" ? meta.inviteCode : null;
     const invite = (code ? await findReservedInvite(db, { email, code }) : null) ?? (await findReservedInvite(db, { email }));
     if (!invite) throw new UserError("No invitation is linked to this account.", "invite_invalid");
