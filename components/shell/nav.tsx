@@ -1,9 +1,9 @@
 "use client";
 
-import Link, { useLinkStatus } from "next/link";
-import { motion } from "motion/react";
+import Link from "next/link";
+import { motion, useReducedMotion } from "motion/react";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, type MouseEvent } from "react";
 import {
   BellSimpleIcon,
   BookmarkSimpleIcon,
@@ -74,36 +74,56 @@ export function useUnread() {
   return unread;
 }
 
+/** Fades in when the first poll answers, instead of popping into the rail a moment after the page is up. */
 function UnreadDot({ show, className }: { show: boolean; className?: string }) {
   if (!show) return null;
-  return <span aria-label="Unread notifications" className={cn("size-2 rounded-full bg-signal", className)} />;
+  return <span aria-label="Unread notifications" className={cn("size-2 rounded-full bg-signal animate-in fade-in-0 duration-300", className)} />;
 }
 
-/** The moment a rail link is pressed its marker shows, pulsing until the page arrives. */
-function Pending() {
-  const { pending } = useLinkStatus();
-  return pending ? <span aria-hidden className="absolute top-2 bottom-2 left-0 w-[2px] animate-pulse rounded-full bg-signal" /> : null;
+/**
+ * Treats a pressed nav link as active at once, before the server has answered, so the marker moves with the finger
+ * and not after the page arrives (the same idea as the sliding tab underline). The pressed link counts only while the
+ * path is still the one it was pressed on, so it clears itself as soon as the route changes; a timeout covers
+ * navigations that never change the path (a redirect back, a failure). Modified clicks open elsewhere and are ignored.
+ */
+function useIntendedPath(path: string) {
+  const [pressed, setPressed] = useState<{ href: string; from: string } | null>(null);
+  useEffect(() => {
+    if (!pressed) return;
+    const t = window.setTimeout(() => setPressed(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [pressed]);
+  const onPress = (href: string) => (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    setPressed({ href, from: path });
+  };
+  return { intended: pressed && pressed.from === path ? pressed.href : path, onPress };
 }
 
 /** Desktop rail (md: icons only, lg+: labels). */
 export function RailNav({ viewer }: { viewer: NavViewer }) {
   const path = usePathname();
+  const { intended, onPress } = useIntendedPath(path);
+  const reduce = useReducedMotion();
   const unread = useUnread();
+  // The shortcut hint depends on the platform, which the server cannot know: draw it once the client has chosen
+  // (fading in) rather than printing a Mac key and swapping it for "Ctrl" right after hydration.
   const mod = useSyncExternalStore(
     () => () => {},
     () => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl "),
-    () => "⌘",
+    () => "",
   );
   return (
     <nav aria-label="Primary" className="grid gap-0.5">
       {navItems(viewer).map((item) => {
-        const active = isActive(item, path);
+        const active = isActive(item, intended);
         const Icon = item.icon;
         return (
           <Link
             key={item.href}
             href={item.href}
-            aria-current={active ? "page" : undefined}
+            onClick={onPress(item.href)}
+            aria-current={isActive(item, path) ? "page" : undefined}
             title={item.label}
             className={cn(
               "relative flex h-10 items-center gap-3 rounded-md px-2.5 text-[15px] transition-colors md:justify-center lg:justify-start",
@@ -114,16 +134,14 @@ export function RailNav({ viewer }: { viewer: NavViewer }) {
               <motion.span
                 aria-hidden
                 layoutId="rail-active"
-                transition={{ type: "spring", stiffness: 520, damping: 40 }}
+                transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40 }}
                 className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-signal"
               />
-            ) : (
-              <Pending />
-            )}
+            ) : null}
             <Icon weight={active ? "fill" : "regular"} className="size-5 shrink-0" />
             <span className="md:sr-only lg:not-sr-only">{item.label}</span>
-            {item.href === "/search" ? (
-              <kbd aria-hidden className="ml-auto hidden font-mono text-[11px] text-ink-3 lg:block">
+            {item.href === "/search" && mod ? (
+              <kbd aria-hidden className="ml-auto hidden font-mono text-[11px] text-ink-3 animate-in fade-in-0 duration-300 lg:block">
                 {mod}K
               </kbd>
             ) : null}
@@ -138,6 +156,7 @@ export function RailNav({ viewer }: { viewer: NavViewer }) {
 /** Mobile bottom tab bar. */
 export function TabBar({ viewer }: { viewer: NavViewer }) {
   const path = usePathname();
+  const { intended, onPress } = useIntendedPath(path);
   const unread = useUnread();
   const tabs: Item[] = [
     { href: "/home", label: "Home", icon: HouseSimpleIcon },
@@ -149,20 +168,21 @@ export function TabBar({ viewer }: { viewer: NavViewer }) {
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md [view-transition-name:pn-tabbar] md:hidden"
     >
       <ul className="grid grid-cols-5">
         {tabs.map((t) => {
-          const active = isActive(t, path);
+          const active = isActive(t, intended);
           const Icon = t.icon;
           const isNew = t.href === "/new";
           return (
             <li key={t.href}>
               <Link
                 href={t.href}
-                aria-current={active ? "page" : undefined}
+                onClick={onPress(t.href)}
+                aria-current={isActive(t, path) ? "page" : undefined}
                 className={cn(
-                  "relative flex h-14 flex-col items-center justify-center gap-0.5 text-[11px]",
+                  "relative flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] transition-colors",
                   active ? "text-ink" : "text-ink-3",
                 )}
               >

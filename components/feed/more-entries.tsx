@@ -52,13 +52,13 @@ export function MoreEntries({
   return (
     <>
       {cards.length > 0 ? (
-        <div className="divide-y divide-rule border-b border-rule">
+        <div className="divide-y divide-rule border-b border-rule animate-in fade-in-0 duration-200">
           {cards.map((c) => (variant === "project" ? <ProjectRow key={c.id} card={c} /> : <EntryRow key={c.id} card={c} showSpace={showSpace} collectionId={collectionId} />))}
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-3 px-4 py-6 sm:px-6">
         {next ? (
-          <Button type="button" variant="outline" onClick={load} disabled={pending} aria-busy={pending}>
+          <Button type="button" variant="outline" onClick={load} disabled={pending} aria-busy={pending} className="min-w-28">
             {pending ? "Loading" : "Load more"}
           </Button>
         ) : null}
