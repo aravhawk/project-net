@@ -26,6 +26,7 @@ const PRIVATE_PATHS = [
   "/saved",
   "/saved/all",
   "/search",
+  "/tags/robotics",
   "/new",
   "/notifications",
   "/invites",

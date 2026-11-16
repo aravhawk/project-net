@@ -130,7 +130,7 @@ function Tags({ tags }: { tags: string[] }) {
       {tags.map((t) => (
         <li key={t}>
           <Link
-            href={`/search?tag=${encodeURIComponent(t)}`}
+            href={`/tags/${encodeURIComponent(t)}`}
             className="inline-flex h-10 items-center rounded-md border border-rule-strong px-3 font-mono text-[13px] text-ink-2 sm:h-8 sm:px-2.5 transition-colors hover:border-ink-3 hover:bg-paper-2 hover:text-ink"
           >
             {t}

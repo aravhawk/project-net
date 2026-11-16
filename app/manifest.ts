@@ -51,7 +51,7 @@ export default function manifest(): MetadataRoute.Manifest {
         name: "Search",
         short_name: "Search",
         description: "Search entries and members",
-        url: "/search",
+        url: "/home?search=1",
         icons: [{ src: "/icons/shortcut-search.png", sizes: "192x192", type: "image/png" }],
       },
     ],

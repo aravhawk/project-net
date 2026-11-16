@@ -95,7 +95,7 @@ Markdown subset (CommonMark + tables, fenced code with syntax highlighting, foot
 - **Following**: chronological, from followed members/projects/tags.
 - **Discover**: transparent, non-personalized ranking: recency weighted by distinct commenters and signals, with a per-author diversity cap. Formula documented in-app.
 - **Space pages** (§4.7), **Tag pages**, **Project pages**, **Profile pages**, **Collections**.
-- Filters: kind, status, tag. Search (§8.6).
+- Filters: kind, status, tag. Search is the command palette (Cmd or Ctrl K).
 
 ### 4.7 Topic spaces **[DECIDED by owner]**
 - Curated **topic spaces** (e.g. Robotics, Biology, Systems, Climate, Art & Code) with their own feeds, descriptions and pinned entries. Spaces are **created by founders only** in v1 (member proposals via a form to founders in a later milestone).
@@ -157,7 +157,7 @@ All user-uploaded images (avatars, covers, post media) are **quarantined until s
 - **Copy**: calm and precise. No streaks, no gamification, no red notification badges counts beyond a dot.
 
 ### Primary screens
-Landing/Login, Join (invite redemption), Onboarding (profile, interests, follow suggestions from inviter), Home (Following/Discover), Entry detail, Project page, Compose, Profile, Invites (slots, codes, who joined, lineage), Notifications, Search, Collections, Settings (account, privacy, notifications, sessions, data export), Moderation console, Admin (users, invites tree, audit log).
+Landing/Login, Join (invite redemption), Onboarding (profile, interests, follow suggestions from inviter), Home (Following/Discover), Entry detail, Project page, Compose, Profile, Invites (slots, codes, who joined, lineage), Notifications, Tag, Collections, Settings (account, privacy, notifications, sessions, data export), Moderation console, Admin (users, invites tree, audit log).
 
 ---
 

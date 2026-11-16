@@ -11,6 +11,7 @@ import { clerkEnabled } from "@/lib/env";
 import { getMediaBase } from "@/lib/media-config";
 import { Button } from "@/components/ui/button";
 import { RailNav, TabBar, type NavViewer } from "@/components/shell/nav";
+import { SearchButton } from "@/components/shell/search-button";
 import { AccountMenu } from "@/components/shell/account-menu";
 import { Wordmark } from "@/components/shell/wordmark";
 import { SlotMeter } from "@/components/shell/slot-meter";
@@ -73,7 +74,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       {/* Mobile top bar */}
       <header className="sticky top-0 z-30 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center justify-between border-b pt-[env(safe-area-inset-top)] border-rule bg-paper/95 px-4 backdrop-blur-md [view-transition-name:pn-topbar] md:hidden">
         <Wordmark />
-        <div className="w-auto">
+        <div className="flex items-center gap-1">
+          <SearchButton />
           <AccountMenu viewer={nav} clerk={clerkEnabled} compact />
         </div>
       </header>

@@ -5,6 +5,7 @@ import { ArrowRightIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { KindMark } from "@/components/entry/kind-mark";
 import { TrySignal } from "@/components/entry/try-signal";
+import { Keys } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
 const KINDS = ["project", "update", "research", "ask", "note"] as const;
@@ -23,7 +24,7 @@ function Row({ term, line, children, className }: { term: string; line: string; 
 
 /** The last onboarding step: the four ideas the network runs on, each shown with the real thing. */
 /** `slots` is null for founders, who invite without a limit. */
-export function Basics({ slots, shortcut }: { slots: number | null; shortcut: string }) {
+export function Basics({ slots, shortcut }: { slots: number | null; shortcut: readonly string[] }) {
   return (
     <div className="grid gap-8">
       <ul className="m-0 list-none divide-y divide-rule border-y border-rule p-0">
@@ -52,9 +53,7 @@ export function Basics({ slots, shortcut }: { slots: number | null; shortcut: st
           </span>
         </Row>
         <Row term="Anywhere" line="Jump to any page, person or action from the keyboard." className="max-sm:hidden">
-          <kbd className="inline-flex h-8 items-center rounded-md border border-rule-strong bg-card px-2.5 font-mono text-[13px] text-ink">
-            {shortcut}
-          </kbd>
+          <Keys keys={shortcut} decorative={false} className="gap-1.5" keyClassName="h-8 min-w-8 px-2.5 text-sm text-ink" />
         </Row>
       </ul>
       <div className="flex flex-wrap items-center gap-3">
