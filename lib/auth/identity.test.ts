@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailProven } from "./identity";
+import { emailProven, googleJoinSessionClaim } from "./identity";
 
 const google = (emailAddress: string, status = "verified") => ({ provider: "oauth_google", emailAddress, verification: { status } });
 
@@ -24,5 +24,24 @@ describe("emailProven", () => {
     expect(
       emailProven({ publicMetadata: meta, externalAccounts: [{ provider: "oauth_github", emailAddress: "ada@example.org", verification: { status: "verified" } }] }, "ada@example.org"),
     ).toBe(false);
+  });
+});
+
+describe("googleJoinSessionClaim", () => {
+  const at = (id: string, createdAt: number) => ({ id, createdAt });
+
+  it("lets the only session register", () => {
+    expect(googleJoinSessionClaim("s1", [at("s1", 100)])).toEqual({ ok: true, revoke: [] });
+  });
+
+  it("lets the newest session register and ends the older ones, such as one opened from the link by someone else", () => {
+    expect(googleJoinSessionClaim("owner", [at("link", 100), at("owner", 500), at("other", 200)])).toEqual({ ok: true, revoke: ["link", "other"] });
+  });
+
+  it("refuses an older session, a tie, an unknown session and no session", () => {
+    expect(googleJoinSessionClaim("link", [at("link", 100), at("owner", 500)]).ok).toBe(false);
+    expect(googleJoinSessionClaim("a", [at("a", 100), at("b", 100)]).ok).toBe(false);
+    expect(googleJoinSessionClaim("gone", [at("a", 100)]).ok).toBe(false);
+    expect(googleJoinSessionClaim(null, [at("a", 100)]).ok).toBe(false);
   });
 });
