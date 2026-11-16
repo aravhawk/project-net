@@ -20,7 +20,7 @@ import type { EntryKind, ProjectStatus } from "@/components/entry/kind-mark";
 
 /**
  * Feed queries. Every feed is an indexed keyset query over entry ids that applies the visibility rule
- * (BUILD.md), followed by one batched hydration. Cursors are opaque base64url strings.
+ * (docs/architecture.md), followed by one batched hydration. Cursors are opaque base64url strings.
  *
  * - Chronological feeds: cursor = base64url(`<publishedAt microsecond ISO>|<id>`), ordered by
  *   published_at desc, id asc (matches entries_published_idx).

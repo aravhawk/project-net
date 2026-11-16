@@ -1,6 +1,6 @@
-# The Project Network — Product & Engineering Spec
+# The Project Network: product and engineering spec
 
-Status: v1.2 (owner decisions applied: Clerk passwordless auth, topic spaces, community flagging, Netlify+Neon hosting, real-name verification, content safety, no probation, public signal counts, two co-founders). Decisions marked **[DECIDED]** are final unless reopened; **[DEFAULT]** are sensible defaults open to change.
+Status: current (November 2026). This is the design record for what is built; where it and the code disagree, the code is right and this should be fixed. Decisions marked **[DECIDED]** were made by the owners.
 
 ---
 
@@ -40,25 +40,25 @@ Federation/ActivityPub, native mobile apps, DMs, video hosting, paid tiers, publ
 - Each member has **10 invite slots total, lifetime** (founders are uncapped, see below). Slot accounting:
   - Issuing an invite reserves a slot.
   - Accepted invite: slot consumed permanently.
-  - Expired (14 days) or revoked unused invite: slot returned.
+  - Expired (14 days if bound to an email, 7 days for an open link) or cancelled unused invitation: slot returned, and the invitation is **deleted** (code, email and note are not kept). Only accepted invitations remain, as lineage.
 - Invites are single-use codes, e.g. `PN-7K2M-QX9D`, optionally bound to an email address (bound invites only work for that email, verified at signup). Unbound links are allowed but expire after 7 days.
-- **Founders**: three co-founders (members No. 0000, 0001 and 0002), created via CLI seed (`pnpm founder:create`), with **equal, top-level `founder` role**. Founders have **unlimited invitations** (no slot cap and no daily limit, enforced in the service layer and the database trigger) plus full admin. Founders cannot be demoted, suspended or banned through the UI; changing a founder requires the CLI. Admin/founder may grant extra slots (`slot_grants`), audited.
-- **Invite tree**: every user has `invited_by`. Profile displays "Invited by @handle". Tree visible to admins; a member sees only their direct inviter and invitees.
-- **Accountability**: strikes against a member (confirmed severe violation) cascade as a warning to their inviter; a banned member's unaccepted invites are revoked and their inviter loses one slot permanently on a spam/abuse ban (admin discretion, audited). Inviter may be notified a guest was removed.
-- **No probation period [DECIDED by owner].** New members can invite immediately once verified (§3.1). Abuse is contained by invite rate limits, verification, and lineage accountability instead.
-- Invite activity is rate limited (max 3 issued per 24h) to prevent bulk dumps.
+- **Founders**: three co-founders (members No. 0000, 0001 and 0002), created via CLI seed (`pnpm founders:create`), with **equal, top-level `founder` role**. Founders have **unlimited invitations** (no slot cap and no daily limit, enforced in the service layer and the database trigger) plus full admin. Founders cannot be demoted, suspended or banned through the UI; changing a founder requires the CLI. Admin/founder may grant extra slots (`slot_grants`), audited.
+- **Invite tree**: every user has `invited_by`. Who invited a member is **never shown publicly**: not on profiles, not in feeds. A member sees their own inviter and invitees; staff and founders see the whole tree in the admin console.
+- **Accountability**: strikes against a member (confirmed severe violation) cascade as a warning to their inviter; a banned member's unaccepted invites are deleted and their inviter loses one slot permanently on a spam/abuse ban (admin discretion, audited). Inviter may be notified a guest was removed.
+- **No probation period [DECIDED by owner].** New members can invite immediately after registering. Abuse is contained by invite rate limits, the lineage accountability above, moderation, and optional verification instead.
+- Invite activity is rate limited (max 3 issued per 24h, counted from the audit log so cancelling cannot get around it; founders are exempt) to prevent bulk dumps.
 
 ### 3.2 Invite gating with Clerk **[DECIDED]**
 - Clerk sign-up is **restricted**: the sign-in/sign-up UI is only reachable from `/join/CODE` after our server validates the code. We create a Clerk **invitation/sign-up ticket** bound to that code (and email if bound), so an account cannot be created by going to Clerk's hosted routes directly.
-- Clerk webhook `user.created` is the only path that creates our `users` row, and it requires a matching reserved invite; unmatched Clerk users are deleted via the Clerk API. Defense in depth: every `(app)` request requires an `active` or `pending_verification` row in our DB, not just a valid Clerk session.
+- Clerk webhook `user.created` is the only path that creates our `users` row, and it requires a matching reserved invite; unmatched Clerk users are deleted via the Clerk API. Defense in depth: every `(app)` request requires an `active` row in our DB, not just a valid Clerk session.
 - Google sign-in supplies an email only; the **legal name is entered separately** and verified per §3.1 (Google display name is not trusted as identity).
 - Email changes must re-verify through Clerk; bound invites check the verified Clerk email.
 
-### 3.1 Real identity & verification **[DECIDED by owner]**
+### 3.1 Real identity and verification **[DECIDED by owner]**
 - **No anonymity.** Every member registers with their official (real) name, shown as their display name. Handles may be nickname-style slugs, but the real name is always displayed beside it.
-- **At least one verified credential is required to activate an account**: GitHub, ORCID, or domain ownership (DNS TXT / meta tag / `.well-known` file). Any combination allowed; more verifications show more badges.
-- Until one credential is verified the account is `pending_verification`: can see onboarding and invite status only; cannot post, comment or invite.
-- **Name consistency check**: the entered name is fuzzy-compared (normalized, diacritic/transliteration-aware, token-order-insensitive) to the name on the verified provider (GitHub profile name, ORCID record name; for domains, name found on the page where available). Match -> auto-approve. Mismatch or provider has no name -> **name review queue** for a founder/moderator, never auto-rejected.
+- **Verification is optional and earns a checkmark.** Members are active from the moment they register. Connecting GitHub, ORCID or a domain (DNS TXT or `.well-known` file) shows a verified checkmark beside their name; any combination is allowed and more verifications show more badges. Most members will not own a domain, so GitHub and ORCID are the common routes. Unverified members can do everything a verified one can; the checkmark tells others the name was confirmed.
+- The onboarding verify step can be skipped, and verifying is always available later in Settings > Identity.
+- **Name consistency check**: the entered name is fuzzy-compared (normalized, diacritic/transliteration-aware, token-order-insensitive) to the name on the verified provider (GitHub profile name, ORCID record name; for domains, name found on the page where available). When a member verifies, a match auto-approves the name. Mismatch or provider has no name -> **name review queue** for a founder/moderator, never auto-rejected.
 - Name changes require re-review; limited to once per 90 days.
 - Impersonation of known people/organizations is a bannable offense, reported via the normal flow.
 
@@ -190,19 +190,14 @@ Landing/Login, Join (invite redemption), Onboarding (profile, interests, follow 
 
 ### 7.2 Structure
 ```
-app/
-  (public)/            landing, login, join/[code]
-  (app)/               authenticated shell
-    home/ e/[id]/ p/[slug]/ @[handle]/ compose/ invites/
-    notifications/ search/ collections/ settings/
-  (admin)/             moderation + admin console
-  api/                 notifications poll, uploads (token/complete), cron/*, health, OAuth callbacks
-lib/
-  db/ (schema, migrations, client)  auth/  invites/  entries/
-  feed/  notifications/  moderation/  storage/  markdown/  mail/  jobs/
-components/ (ui primitives, feed, composer, invites, profile)
-scripts/ (founder:create, seed, backup, export)
-docs/
+app/            Next.js App Router: public pages (landing, sign-in, join), the authenticated shell in (app)/,
+                onboarding, media routes (/media, /m), and api/ (uploads, cron, webhooks, OAuth callbacks)
+components/    UI by area: shell, entry, member, invite, auth, verify, moderation, admin, settings
+lib/           domain services by area (invites, identity, entries, feed, moderation, notifications, account, ...)
+drizzle/       SQL migrations
+scripts/       migrate, seed-dev, founders:create
+netlify/       scheduled functions that call the cron routes
+docs/          this spec, architecture notes, deployment guide
 ```
 Domain logic lives in `lib/<domain>` as pure service functions taking a `db` handle (transactional), consumed by server actions and route handlers. UI never touches the DB directly except via these services (authorization lives in services).
 
@@ -223,10 +218,10 @@ Domain logic lives in `lib/<domain>` as pure service functions taking a `db` han
 users(id, member_no serial unique, handle citext unique, email citext unique, email_verified_at,
       clerk_user_id unique, display_name, bio, avatar_key, links jsonb, location, pronouns,
       legal_name, name_review_status enum(auto_ok,pending,approved,rejected),
-      role enum(member,moderator,admin,founder), status enum(pending_verification,active,suspended,banned,deleted),
+      role enum(member,moderator,admin,founder), status enum(active,suspended,banned,deleted) (pending_verification still exists in the enum, unused),
       invited_by -> users, invite_id -> invites, extra_slots int default 0,
       created_at, last_seen_at, deleted_at)
-invites(id, code unique, issuer_id -> users, bound_email citext null, status enum(open,redeemed,expired,revoked),
+invites(id, code unique, issuer_id -> users, bound_email citext null, status enum(open,redeemed) (expired and revoked remain in the enum but are unused: those invitations are deleted),
         redeemed_by -> users null, created_at, expires_at, redeemed_at, note)
 slot_grants(id, user_id, delta, reason, granted_by, created_at)
 entries(id, kind enum, author_id, space_id, parent_id null -> entries (updates -> project), slug null unique,
@@ -262,9 +257,9 @@ Indexes: `entries(created_at desc,id)`, `entries(author_id,created_at)`, GIN on 
 
 ## 9. Key flows
 
-**Redeem invite → account**: open `/join/CODE` → code validated (exists, open, unexpired, email match if bound) → form (handle, **legal name**, CoC consent; email comes from Clerk; handle screened per §5.1) → transactionally create user (`pending_verification`), mark invite redeemed, set `invited_by`, assign `member_no` → email verification → **connect GitHub / ORCID / domain** (§3.1) → name check → `active` → onboarding (profile, interests, suggested follows starting with inviter) → notify inviter.
+**Redeem invite → account**: open `/join/CODE` → code validated (exists, open, unexpired) → the member enters their email, Clerk emails a sign-up link bound to the code → form (handle, **legal name**, code of conduct; handle screened per §5.1) → transactionally create the user (`active`), mark the invite redeemed, set `invited_by`, follow and notify the inviter, queue anything ambiguous for name review → onboarding (optional verification, spaces, a short tour). Verification (§3.1) can happen at any time and only earns the checkmark.
 
-**Issue invite**: Invites page shows slots (`used/10`), list of codes with status, create (optional email/note) → service checks active+verified status, rate limit, slot availability → code generated (crockford base32, 8 chars, CSPRNG) → optional email sent from the system with the inviter's name.
+**Issue invite**: Invites page shows slots (used of 10; founders unlimited), waiting and accepted invitations, create (optional email and note) → service checks active status, the daily limit, slot availability (all under a row lock on the issuer) → code generated (Crockford base32, 8 characters, CSPRNG) → optional email from the system with the inviter's name. Cancelling an invitation deletes it.
 
 **Publish entry**: composer → Zod validate → sanitize/render markdown → persist → extract mentions/tags/backlinks → enqueue notifications and search indexing → fan-out-on-read for feeds (no precomputed timelines at this scale).
 
@@ -306,27 +301,5 @@ Designed for 1k–50k members (invite cap makes growth organic). p95 page render
 
 ---
 
-## 14. Milestones
-
-| M | Scope |
-|---|---|
-| **M0 Foundations** | Repo tooling, design tokens/theme, DB schema + migrations, PGlite dev, auth/session core, founder CLI, CI |
-| **M1 Membership** | Invite issue/redeem/revoke/expire, real-name registration, GitHub/ORCID/domain verification, name screening + review queue, onboarding, profile, invites page + lineage, email verify |
-| **M2 Content** | Entries (all kinds), markdown pipeline, quarantined uploads + image moderation pipeline, comments, signals, bookmarks/collections, project pages with updates |
-| **M3 Discovery** | Follows, Following + Discover feeds, tags, search, notifications (in-app polling + email digests) |
-| **M4 Trust & polish** | Reports/mod console, blocks/mutes, admin console + audit, CSAM hash-matching integration (launch blocker), data export/deletion, a11y + visual QA |
-| **M5 Launch** | Netlify + Neon production setup, backups (Neon PITR + exports), observability, seeded founding cohort, content guidelines, load check |
-
----
-
 ## 15. Naming/branding
 Working name **The Project Network** (short: **PN**). Fully custom branding: wordmark, "Member No." numbering, ticket-style invite codes. No Mastodon/ActivityPub branding or code. Since the build is original (no Mastodon fork), no AGPL obligations apply; choose license for our own code later (default: proprietary).
-
----
-
-## 16. Open questions
-Resolved by owner: name (The Project Network), no probation, public signal counts, all four entry kinds, Netlify + Neon (moved from Vercel), warm-paper editorial look, GitHub/ORCID/domain verification (at least one required), real names mandatory, two equal co-founders, OpenAI moderation, Resend email, topic spaces (founder-curated), fully private content, Clerk with passkeys/magic links/Google (no passwords), community flagging with auto-hide.
-
-Also resolved: domains **theprojectnet.com** (the site) and **joinpn.com** (media host `media.joinpn.com` behind Cloudflare, email sender, and a redirect to the site), launch spaces **Software & Systems, AI & Machine Learning, Hardware & Robotics, Science & Research**, auto-hide flag threshold **3**, founders seeded from env vars (`FOUNDER_1_EMAIL/NAME`, `FOUNDER_2_EMAIL/NAME`).
-
-Still open: none blocking M0. Brand display name stays "The Project Network".

@@ -7,10 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "founders:create": "tsx scripts/founders.ts",
-    "founder:create": "tsx scripts/founders.ts",
     "seed:dev": "tsx scripts/seed-dev.ts"
   },
   "dependencies": {

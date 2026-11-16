@@ -35,7 +35,7 @@ const POLL_MAX = 20;
  * The server decides the outcome: approved and pending/held images come back with a url (visible to the owner),
  * rejected images do not and are never passed to onChange. Whenever a value is present (including after a remount or
  * a reload) the real status is fetched from GET /api/uploads/<id>, so a held or pending image keeps its note.
- * Contract: docs/BUILD.md.
+ * Contract: docs/architecture.md (Uploads and media).
  */
 export function ImageUpload({
   purpose,

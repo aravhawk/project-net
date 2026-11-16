@@ -113,7 +113,7 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
     info.push("Media host: approved images are served from MEDIA_BASE_URL through Cloudflare.");
   } else if (mode === "production") {
     warnings.push(
-      "MEDIA_BASE_URL is not set: CSAM scanning via Cloudflare is not active (images are served only through the login-gated /media route, which Cloudflare cannot scan). See README, Production setup.",
+      "MEDIA_BASE_URL is not set: CSAM scanning via Cloudflare is not active (images are served only through the login-gated /media route, which Cloudflare cannot scan). See docs/deployment.md.",
     );
   }
 

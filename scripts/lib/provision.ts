@@ -2,7 +2,7 @@ import { and, eq, or, sql } from "drizzle-orm";
 import type { Db } from "../../lib/db/core";
 import { auditLog, spaceMembers, spaces, users, type User } from "../../lib/db/schema";
 
-/** Launch spaces (SPEC §16). Re-running never overwrites edits a founder made later. */
+/** Launch spaces. Re-running never overwrites edits a founder made later. */
 export const LAUNCH_SPACES = [
   {
     slug: "software-systems",
