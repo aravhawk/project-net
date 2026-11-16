@@ -23,6 +23,8 @@ export const metadata: Metadata = {
   applicationName: "The Project Network",
   // Installed on an iPhone or iPad. "default" keeps the status bar readable on the paper background in both themes.
   appleWebApp: { capable: true, title: "Project Network", statusBarStyle: "default" },
+  // Next only emits the unprefixed mobile-web-app-capable tag; older iOS versions still look for the Apple one.
+  other: { "apple-mobile-web-app-capable": "yes" },
   formatDetection: { telephone: false, email: false, address: false },
 };
 
