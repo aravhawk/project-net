@@ -35,19 +35,43 @@ export async function getIdentity(): Promise<Identity | null> {
   return { id: `dev:${email}`, email };
 }
 
+type ProofUser = {
+  publicMetadata?: Record<string, unknown> | null;
+  externalAccounts?: { provider: string; emailAddress?: string | null; verification?: { status?: string | null } | null }[];
+};
+
+/**
+ * Whether the primary email was proven by its owner. A sign-up link that went to the inbox proves it. A "Continue with
+ * Google" invitation (public metadata `joinVia: "google"`) hands the link to the visitor's browser instead, so there
+ * the proof is a verified Google account with exactly that address. Without it the address is only claimed.
+ */
+export function emailProven(user: ProofUser, primaryEmail: string): boolean {
+  if (user.publicMetadata?.joinVia !== "google") return true;
+  const want = primaryEmail.trim().toLowerCase();
+  return (user.externalAccounts ?? []).some(
+    (a) => a.provider.includes("google") && a.verification?.status === "verified" && a.emailAddress?.trim().toLowerCase() === want,
+  );
+}
+
 /** Verified primary email of the current identity (fetched from Clerk when needed). */
 export async function getIdentityEmail(identity: Identity): Promise<string | null> {
-  if (identity.email) return identity.email.toLowerCase();
-  if (!clerkEnabled) return null;
+  return (await getIdentityProof(identity)).email;
+}
+
+/** The verified primary email, and whether its owner has proven it (see `emailProven`). Registration needs both. */
+export async function getIdentityProof(identity: Identity): Promise<{ email: string | null; proven: boolean }> {
+  if (identity.email) return { email: identity.email.toLowerCase(), proven: true };
+  if (!clerkEnabled) return { email: null, proven: false };
   const { clerkClient } = await import("@clerk/nextjs/server");
   try {
     const user = await (await clerkClient()).users.getUser(identity.id);
     const primary = user.emailAddresses.find((e) => e.id === user.primaryEmailAddressId);
-    if (!primary || primary.verification?.status !== "verified") return null;
-    return primary.emailAddress.toLowerCase();
+    if (!primary || primary.verification?.status !== "verified") return { email: null, proven: false };
+    const email = primary.emailAddress.toLowerCase();
+    return { email, proven: emailProven(user, email) };
   } catch (err) {
     // A session can outlive its Clerk user for up to a minute (the account was deleted). That is "no email", not a crash.
-    if ((err as { status?: number })?.status === 404) return null;
+    if ((err as { status?: number })?.status === 404) return { email: null, proven: false };
     throw err;
   }
 }

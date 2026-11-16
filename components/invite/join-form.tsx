@@ -1,15 +1,18 @@
 "use client";
 
 import { useActionState, useId } from "react";
-import { ArrowRightIcon, EnvelopeSimpleIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, EnvelopeSimpleIcon, GoogleLogoIcon } from "@phosphor-icons/react";
 import { startJoinAction } from "@/app/actions/invites";
 import { Field, Input } from "@/components/ui/field";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { fieldError, formError } from "@/components/forms/form-message";
 import { useFormHaptics } from "@/components/haptics/use-form-haptics";
 
-/** Email step on /join/<code>. Bound invitations show their address read-only. */
-export function JoinForm({ code, boundEmail }: { code: string; boundEmail: string | null }) {
+/**
+ * Email step on /join/<code>. Bound invitations show their address read-only. With `google`, the visitor can confirm
+ * the address with their Google account instead of an emailed link (it must be the same address).
+ */
+export function JoinForm({ code, boundEmail, google = false }: { code: string; boundEmail: string | null; google?: boolean }) {
   const [state, action] = useActionState(startJoinAction, null);
   useFormHaptics(state);
   const id = useId();
@@ -63,10 +66,21 @@ export function JoinForm({ code, boundEmail }: { code: string; boundEmail: strin
           {generalError}
         </p>
       ) : null}
-      <SubmitButton pendingLabel="Continuing" className="h-12 w-full sm:w-auto sm:self-start sm:px-6">
-        Continue
-        <ArrowRightIcon aria-hidden />
-      </SubmitButton>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <SubmitButton pendingLabel="Continuing" className="h-12 w-full sm:w-auto sm:px-6">
+          Email me a link
+          <ArrowRightIcon aria-hidden />
+        </SubmitButton>
+        {google ? (
+          <SubmitButton name="via" value="google" variant="outline" pendingLabel="Continuing" className="h-12 w-full sm:w-auto sm:px-6">
+            <GoogleLogoIcon aria-hidden />
+            Continue with Google
+          </SubmitButton>
+        ) : null}
+      </div>
+      {google ? (
+        <p className="text-[13px] leading-snug text-ink-3">With Google, use the Google account that has the address above.</p>
+      ) : null}
     </form>
   );
 }

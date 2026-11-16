@@ -3,6 +3,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { asc, isNull } from "drizzle-orm";
+import { ConfirmWithGoogle } from "@/components/auth/google-join";
 import { AuthFrame, AuthHeading } from "@/components/auth/frame";
 import { ProfileStep } from "@/components/auth/profile-step";
 import { SignOutButton } from "@/components/auth/sign-out-button";
@@ -10,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { SpacesStep } from "@/components/auth/spaces-step";
 import { StepProgress } from "@/components/auth/step-progress";
 import { VerificationPanel } from "@/components/verify/verification-panel";
-import { getIdentity, getIdentityEmail, getIdentityMetadata } from "@/lib/auth/identity";
+import { getIdentity, getIdentityMetadata, getIdentityProof } from "@/lib/auth/identity";
 import { getViewer } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { spaces, type User } from "@/lib/db/schema";
@@ -49,7 +50,23 @@ export default async function OnboardingPage({ searchParams }: { searchParams: S
 
 async function DetailsStep({ identity }: { identity: NonNullable<Awaited<ReturnType<typeof getIdentity>>> }) {
   const db = await getDb();
-  const email = await getIdentityEmail(identity);
+  const { email, proven } = await getIdentityProof(identity);
+  if (email && !proven) {
+    return (
+      <AuthFrame line="Welcome. Let’s set you up." width="narrow">
+        <AuthHeading title="Confirm your email with Google">
+          <p>
+            You chose to continue with Google. Connect the Google account that uses {email} to finish creating your
+            account.
+          </p>
+        </AuthHeading>
+        <ConfirmWithGoogle />
+        <div className="mt-8 border-t border-rule pt-6">
+          <SignOutButton clerk={clerkEnabled} />
+        </div>
+      </AuthFrame>
+    );
+  }
   let invite = null;
   if (email) {
     const meta = await getIdentityMetadata(identity);

@@ -28,7 +28,7 @@ Create a **production** instance on `theprojectnet.com` (keys start `pk_live_` a
 1. **Application name** "The Project Network" (it appears in Clerk's emails).
 2. **Email address** required, with email verification link and code as the fallback.
 3. **Passwords off.** A fresh instance requires one, and invitation sign-up then stops at `missing_requirements: password`. Passkeys need Clerk Pro and are skipped for now. Do not enable phone or username.
-4. **Google** social connection, with your own Google OAuth client.
+4. **Google** social connection, with your own Google OAuth client. It serves sign-in and "Continue with Google" on `/join/<code>`: that path hands the sign-up link to the browser, so the invitation is tagged `joinVia: "google"` and registration (`emailProven` in `lib/auth/identity.ts`) requires a verified Google account with the invited address. Test it once on the dev instance after any change to the sign-up requirements.
 5. **Sign-up mode: Restricted.** Only an invitation ticket created at `/join/<code>` can create an account.
 6. **Bot sign-up protection** on (Cloudflare Turnstile; the CSP already allows it).
 7. **Allow users to delete their accounts: off.** Deletion goes through Settings > Account with a 30 day grace period.

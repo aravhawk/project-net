@@ -35,27 +35,39 @@ export async function startJoinAction(_prev: FormState, form: FormData): Promise
 
       if (clerkEnabled) {
         const { clerkClient } = await import("@clerk/nextjs/server");
-        // Clerk always emails the sign-up link (notify) and the visitor opens it from their inbox. A Clerk ticket marks
-        // the address verified, so skipping the email would let anyone register an address they do not own. This is
-        // what makes the email on every account a proven one, for bound and open invitations alike.
+        const clerk = await clerkClient();
+        // Email: Clerk emails the sign-up link and the visitor opens it from their inbox. A Clerk ticket marks the
+        // address verified, so handing the link straight to the browser would let anyone register an address they do
+        // not own. That is what makes the email on every account a proven one, for bound and open invitations alike.
         //
-        // redirectUrl must be the page that mounts <SignUp> (app/sign-up): Clerk's ticket endpoint answers 303 to
+        // Google: the link goes to the browser instead, because Google is the proof. The invitation is tagged
+        // `joinVia: "google"`, and registration then requires a verified Google account with this exact address
+        // (emailProven in lib/auth/identity.ts), so the link alone proves nothing. It leads to /sign-up/google, not
+        // /sign-up: the prebuilt <SignUp> would finish the sign-up on the ticket and never offer Google.
+        //
+        // Email redirectUrl must be the page that mounts <SignUp> (app/sign-up): Clerk's ticket endpoint answers 303 to
         // `<redirectUrl>?__clerk_status=sign_up&__clerk_ticket=...` and only <SignUp> consumes the ticket. After
         // sign-up that page sends the new account on to /onboarding (forceRedirectUrl).
-        const notify = true;
+        const viaGoogle = text(form, "via") === "google";
         try {
-          const invitation = await (await clerkClient()).invitations.createInvitation({
+          // A pending invitation keeps the way it was created (link by email or by browser), so replace it: otherwise a
+          // second try would reuse the other kind, and an earlier email link would stay valid next to the new one.
+          const pending = await clerk.invitations.getInvitationList({ status: "pending", query: reserved, limit: 100 });
+          for (const old of pending.data) {
+            if (old.emailAddress.toLowerCase() === reserved) await clerk.invitations.revokeInvitation(old.id);
+          }
+          const invitation = await clerk.invitations.createInvitation({
             emailAddress: reserved,
-            redirectUrl: `${APP_URL}/sign-up`,
-            publicMetadata: { inviteCode: invite.code },
-            notify,
+            redirectUrl: `${APP_URL}${viaGoogle ? "/sign-up/google" : "/sign-up"}`,
+            publicMetadata: { inviteCode: invite.code, joinVia: viaGoogle ? "google" : "email" },
+            notify: !viaGoogle,
             ignoreExisting: true,
           });
-          if (notify) {
-            emailedTo = reserved;
-          } else {
+          if (viaGoogle) {
             if (!invitation.url) throw new Error("Clerk invitation has no url");
             destination = invitation.url;
+          } else {
+            emailedTo = reserved;
           }
         } catch (err) {
           console.error("join: could not create Clerk invitation", err);
