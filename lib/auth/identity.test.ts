@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailProven, googleJoinSessionClaim } from "./identity";
+import { emailProven, googleJoinSessionClaim, preProofCredentials, type CredentialUser } from "./identity";
 
 const google = (emailAddress: string, status = "verified") => ({ provider: "oauth_google", emailAddress, verification: { status } });
 
@@ -43,5 +43,50 @@ describe("googleJoinSessionClaim", () => {
     expect(googleJoinSessionClaim("a", [at("a", 100), at("b", 100)]).ok).toBe(false);
     expect(googleJoinSessionClaim("gone", [at("a", 100)]).ok).toBe(false);
     expect(googleJoinSessionClaim(null, [at("a", 100)]).ok).toBe(false);
+  });
+});
+
+describe("preProofCredentials", () => {
+  const base: CredentialUser = {
+    primaryEmailAddressId: "em_ada",
+    emailAddresses: [{ id: "em_ada", emailAddress: "ada@example.org" }],
+    phoneNumbers: [],
+    externalAccounts: [{ id: "ea_google", ...google("ada@example.org") }],
+    web3Wallets: [],
+    enterpriseAccounts: [],
+    passwordEnabled: false,
+    twoFactorEnabled: false,
+  };
+
+  it("keeps an account that has only the invited address and its Google account", () => {
+    expect(preProofCredentials(base)).toEqual({ emails: [], phones: [], externalAccounts: [], disableMfa: false, blocked: false });
+  });
+
+  it("removes what a session from the link could have added before the owner arrived", () => {
+    const planted: CredentialUser = {
+      ...base,
+      emailAddresses: [...base.emailAddresses, { id: "em_eve", emailAddress: "eve@example.org" }],
+      phoneNumbers: [{ id: "ph_eve" }],
+      externalAccounts: [
+        ...base.externalAccounts,
+        { id: "ea_eve_google", ...google("eve@example.org") },
+        { id: "ea_eve_github", provider: "oauth_github", emailAddress: "ada@example.org", verification: { status: "verified" } },
+      ],
+      twoFactorEnabled: true,
+    };
+    expect(preProofCredentials(planted)).toEqual({
+      emails: ["em_eve"],
+      phones: ["ph_eve"],
+      externalAccounts: ["ea_eve_google", "ea_eve_github"],
+      disableMfa: true,
+      blocked: false,
+    });
+  });
+
+  it("blocks what it cannot remove, or an account with no primary address", () => {
+    expect(preProofCredentials({ ...base, passwordEnabled: true }).blocked).toBe(true);
+    expect(preProofCredentials({ ...base, web3Wallets: [{}] }).blocked).toBe(true);
+    expect(preProofCredentials({ ...base, enterpriseAccounts: [{}] }).blocked).toBe(true);
+    expect(preProofCredentials({ ...base, primaryEmailAddressId: null }).blocked).toBe(true);
   });
 });
