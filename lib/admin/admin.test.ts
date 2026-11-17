@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/mod-fixtures";
-import { auditLog, entries, slotGrants, spaces, users, verifications } from "@/lib/db/schema";
+import { auditLog, entries, notifications, slotGrants, spaces, users, verifications } from "@/lib/db/schema";
 import { makeEntry, makeComment } from "@/test/mod-fixtures";
 import type { Db } from "@/lib/db/core";
 import type { User } from "@/lib/db/schema";
@@ -37,6 +37,27 @@ describe("admin services", () => {
     // @ts-expect-error founder is not assignable
     await expect(setMemberRole(db, founder.id, member.id, "founder")).rejects.toMatchObject({ code: "invalid" });
     expect((await db.select().from(auditLog).where(eq(auditLog.action, "user.role"))).length).toBe(1);
+  });
+
+  it("tells a member when their role changes, in plain words, and stays quiet when nothing changed", async () => {
+    const told = async () =>
+      (await db.select().from(notifications).where(eq(notifications.userId, member.id))).map((n) => (n.data as { message: string }).message);
+    await setMemberRole(db, founder.id, member.id, "moderator");
+    await setMemberRole(db, founder.id, member.id, "moderator"); // no change, no second notice
+    expect(await told()).toEqual(["You are now a moderator. You can review reports and flagged content in Moderation."]);
+    await setMemberRole(db, founder.id, member.id, "outreach");
+    await setMemberRole(db, founder.id, member.id, "member");
+    const all = await db.select().from(notifications).where(eq(notifications.userId, member.id));
+    expect(all).toHaveLength(3);
+    expect(all.every((n) => n.type === "moderation" && n.actorId === null)).toBe(true);
+    expect(await told()).toEqual(
+      expect.arrayContaining([
+        "You are no longer a moderator. You are now on outreach, with unlimited invitations.",
+        expect.stringContaining("You are no longer on outreach."),
+      ]),
+    );
+    // The founder who made the change is not told about it.
+    expect(await db.select().from(notifications).where(eq(notifications.userId, founder.id))).toHaveLength(0);
   });
 
   it("a founder can put a member on outreach and back, and a moderator can still act on them", async () => {

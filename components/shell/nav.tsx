@@ -53,6 +53,17 @@ export function navItems(v: NavViewer): Item[] {
   return items;
 }
 
+/**
+ * What the phone's tab bar has no room for: the rest of the rail. The account menu shows these on a phone, so every
+ * page the rail reaches is reachable there too. Add a rail item that is not in `TabBar` and it appears here by itself.
+ */
+export function overflowItems(v: NavViewer): Item[] {
+  const inTabBar = new Set(["/home", "/spaces", "/notifications", `/u/${v.handle}`]);
+  // Search has its own button in the top bar and Settings is already a row in the account menu.
+  const elsewhere = new Set(["#search", "/settings"]);
+  return navItems(v).filter((item) => !inTabBar.has(item.href) && !elsewhere.has(item.href));
+}
+
 function isActive(item: Item, path: string) {
   return item.match ? item.match(path) : path === item.href || path.startsWith(`${item.href}/`);
 }

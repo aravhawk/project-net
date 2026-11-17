@@ -13,3 +13,24 @@ export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 export const hasUnlimitedInvites = (role: string | null | undefined) => role === "founder" || role === "outreach";
 
 export const isStaffRole = (role: string | null | undefined) => role === "moderator" || role === "founder";
+
+/**
+ * What a member is told when a founder changes their role. Says what changed and what it means for them, in the
+ * same terms as the pages: a moderator reviews reports, outreach has unlimited invitations, and leaving outreach
+ * brings back the ordinary limit while the invitations already sent stay valid.
+ */
+export function roleChangeMessage(from: string, to: string): string {
+  if (to === "moderator") {
+    return from === "outreach"
+      ? "You are now a moderator and no longer on outreach. You can review reports in Moderation, and your invitation limit is back to the standard one."
+      : "You are now a moderator. You can review reports and flagged content in Moderation.";
+  }
+  if (to === "outreach") {
+    return from === "moderator"
+      ? "You are no longer a moderator. You are now on outreach, with unlimited invitations."
+      : "You are now on outreach. You can send unlimited invitations.";
+  }
+  return from === "moderator"
+    ? "You are no longer a moderator."
+    : "You are no longer on outreach. Invitations you already sent stay valid, and your invitation limit is back to the standard one.";
+}

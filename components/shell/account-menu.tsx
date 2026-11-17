@@ -20,7 +20,7 @@ import { VerifiedMark } from "@/components/member/verified-mark";
 import { InstallMenuItem } from "@/components/pwa/install-controls";
 import { memberNo } from "@/lib/format";
 import { devSignOutAction } from "@/app/actions/session";
-import type { NavViewer } from "./nav";
+import { overflowItems, type NavViewer } from "./nav";
 
 function ClerkSignOutItem() {
   const { signOut } = useClerk();
@@ -41,6 +41,8 @@ function DevSignOutItem() {
 
 export function AccountMenu({ viewer, clerk, compact = false }: { viewer: NavViewer; clerk: boolean; compact?: boolean }) {
   const { theme, setTheme } = useTheme();
+  // The compact menu is the phone's: the tab bar has five slots, so Saved, Invitations, Moderation and Admin live here.
+  const more = compact ? overflowItems(viewer) : [];
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -59,7 +61,7 @@ export function AccountMenu({ viewer, clerk, compact = false }: { viewer: NavVie
         )}
         {compact ? null : <DotsThreeIcon className="size-4 text-ink-3 md:hidden lg:block" />}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="top" className="w-60">
+      <DropdownMenuContent align={compact ? "end" : "start"} side={compact ? "bottom" : "top"} className="w-60">
         <DropdownMenuLabel className="grid gap-0.5 font-normal">
           <span className="flex items-center gap-1 text-sm font-medium text-ink">
             <span className="truncate">{viewer.legalName}</span>
@@ -68,6 +70,23 @@ export function AccountMenu({ viewer, clerk, compact = false }: { viewer: NavVie
           <span className="truncate text-xs text-ink-3">@{viewer.handle}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {more.length ? (
+          <>
+            {more.map(({ href, label, icon: Icon }) => (
+              <DropdownMenuItem key={href} asChild>
+                <Link href={href} data-haptic="selection" className="h-10">
+                  <Icon /> {label}
+                  {href === "/invites" ? (
+                    <span className="ml-auto font-mono text-xs text-ink-3">
+                      {viewer.invitesAvailable === Number.MAX_SAFE_INTEGER ? "Unlimited" : `${viewer.invitesAvailable} left`}
+                    </span>
+                  ) : null}
+                </Link>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         <DropdownMenuItem asChild>
           <Link href={`/u/${viewer.handle}`}>Profile</Link>
         </DropdownMenuItem>
