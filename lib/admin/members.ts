@@ -7,7 +7,7 @@ import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notify";
 import { loadActor } from "@/lib/moderation/authz";
 import { getSlotSummary } from "@/lib/invites/slots";
-import { ASSIGNABLE_ROLES, hasUnlimitedInvites, type AssignableRole } from "@/lib/roles";
+import { ASSIGNABLE_ROLES, hasUnlimitedInvites, roleChangeMessage, type AssignableRole } from "@/lib/roles";
 
 export const MEMBERS_PAGE_SIZE = 50;
 export const MAX_SLOT_DELTA = 10;
@@ -108,6 +108,8 @@ export async function setMemberRole(db: Db, actorId: string, targetId: string, r
       .set({ role, ...(leavingOutreach ? { inviteResetAt: sql`now()` } : {}) })
       .where(eq(users.id, target.id));
     await audit(tx, actor.id, "user.role", { type: "user", id: target.id }, { from: target.role, to: role, ...(leavingOutreach ? { inviteReset: true } : {}) });
+    // Tell the member. Like the slot grant, it comes from nobody: the founder is not named.
+    await notify(tx, { userId: target.id, type: "moderation", actorId: null, data: { action: "role_changed", message: roleChangeMessage(target.role, role) } });
     return { changed: true };
   });
 }
