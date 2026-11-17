@@ -29,6 +29,7 @@ import {
 } from "@/lib/db/schema";
 import { screenHandle } from "@/lib/identity/screening";
 import { getInviteTree } from "@/lib/admin/tree";
+import { loadCommentTree } from "@/lib/entries/detail";
 import { getSlotSummary } from "@/lib/invites/slots";
 import { listInvitees } from "@/lib/invites/queries";
 import { getProfile } from "@/lib/profile/queries";
@@ -359,6 +360,27 @@ describe("a member nobody was invited by", () => {
     expect((await listInvitees(db, inviter.id)).map((i) => i.id)).toEqual([keeper.member.id]);
     const { roots } = await getInviteTree(db);
     expect(roots.flatMap((r) => [r, ...r.children]).some((n) => n.status === "deleted")).toBe(false);
+  });
+
+  it("keeps replies to their comments under an emptied placeholder", async () => {
+    const inviter = await makeUser(db, { handle: "inviter_3", email: "inviter3@example.org" });
+    const { member } = await invited(inviter.id, 6);
+    const reader = await makeUser(db, { handle: "reader_1", email: "reader1@example.org" });
+    const [space] = await db.insert(spaces).values({ slug: "s2", name: "Space 2" }).returning();
+    const [note] = await db
+      .insert(entries)
+      .values({ kind: "note", authorId: inviter.id, spaceId: space.id, bodyMd: "x", bodyHtml: "<p>x</p>", tags: ["t"] })
+      .returning();
+    const [parent] = await db.insert(comments).values({ entryId: note.id, authorId: member.id, bodyMd: "q", bodyHtml: "<p>q</p>" }).returning();
+    await db.insert(comments).values({ entryId: note.id, authorId: reader.id, parentId: parent.id, depth: 1, bodyMd: "a", bodyHtml: "<p>a</p>" });
+
+    await deleteAccountNow(db, (await makeUser(db, { role: "founder" })).id, member.id, deps());
+
+    expect(await db.select().from(users).where(eq(users.id, member.id))).toHaveLength(0);
+    const tree = await loadCommentTree(db, { id: reader.id, staff: false }, note);
+    expect(tree).toHaveLength(1);
+    expect(tree[0]).toMatchObject({ id: parent.id, state: "deleted", author: null, bodyHtml: "" });
+    expect(tree[0].children.map((c) => c.state)).toEqual(["ok"]);
   });
 
   it("also works through the grace period purge", async () => {

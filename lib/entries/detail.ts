@@ -5,7 +5,7 @@ import type { Db, DbOrTx } from "@/lib/db";
 import { blocks, bookmarks, comments, entries, entryCollaborators, projectWatches, signals, spaces, uploads, users, verifications } from "@/lib/db/schema";
 import type { Entry } from "@/lib/db/schema";
 import { approvedMediaUrl } from "@/lib/media-sign";
-import { toMemberRef } from "@/lib/members/refs";
+import { toMemberRef, type MemberRefRow } from "@/lib/members/refs";
 import type { MemberRef } from "@/components/member/member-name";
 import { hydrateEntryCards, type EntryCard } from "./cards";
 import { COMMENT_EDIT_WINDOW_MS } from "./validation";
@@ -275,7 +275,9 @@ export async function loadCommentTree(db: DbOrTx, viewer: DetailViewer, entry: P
       blocked: sql<boolean>`exists (select 1 from ${blocks} where (${blocks.userId} = ${viewer.id} and ${blocks.blockedId} = ${comments.authorId}) or (${blocks.userId} = ${comments.authorId} and ${blocks.blockedId} = ${viewer.id}))`,
     })
     .from(comments)
-    .innerJoin(users, eq(users.id, comments.authorId))
+    // A left join: a deleted member with nobody to keep in the lineage has no users row, but a comment that others
+    // replied to stays as an emptied placeholder so the thread keeps its shape.
+    .leftJoin(users, eq(users.id, comments.authorId))
     .leftJoin(uploads, eq(uploads.id, users.avatarUploadId))
     .where(eq(comments.entryId, entry.id))
     .orderBy(asc(comments.createdAt), asc(comments.id));
@@ -286,7 +288,7 @@ export async function loadCommentTree(db: DbOrTx, viewer: DetailViewer, entry: P
     const mine = c.authorId === viewer.id;
     let state: CommentState = "ok";
     if (c.deletedAt) state = "deleted";
-    else if (!mine && !viewer.staff && (blocked || authorStatus !== "active")) state = "unavailable";
+    else if (!author.id || (!mine && !viewer.staff && (blocked || authorStatus !== "active"))) state = "unavailable";
     else if (c.hiddenAt) state = "hidden";
     const canRead = state === "ok" || (state === "hidden" && (mine || viewer.staff));
     const canEdit = mine && state === "ok" && now.getTime() - c.createdAt.getTime() <= COMMENT_EDIT_WINDOW_MS;
@@ -294,7 +296,7 @@ export async function loadCommentTree(db: DbOrTx, viewer: DetailViewer, entry: P
       id: c.id,
       depth: c.depth,
       state,
-      author: state === "deleted" || state === "unavailable" ? null : toMemberRef(author),
+      author: state === "deleted" || state === "unavailable" || !author.id ? null : toMemberRef(author as MemberRefRow),
       bodyHtml: canRead ? c.bodyHtml : "",
       bodyMd: canEdit ? c.bodyMd : null,
       createdAt: c.createdAt.toISOString(),
