@@ -18,7 +18,7 @@ With no environment variables the app uses an embedded Postgres (`.data/pglite`)
 2. Before you push: `pnpm lint`, `pnpm typecheck`, `pnpm test`.
 3. Merge with a **merge commit**. Production deploys when `main` changes (docs-only changes are skipped), and each deploy costs build credits, so batch changes rather than pushing many small ones.
 
-Every push to a non-draft pull request from this repository is reviewed by a Cursor agent (`.github/workflows/pr-review.yml`, code in `.github/pr-review`). It leaves inline comments on changed lines, never posts the same finding twice, and never approves or requests changes. It needs the `CURSOR_API_KEY` repository secret; set the `CURSOR_REVIEW_MODEL` repository variable to change the model (default `composer-2.5`). Its parsing logic is tested by `pnpm test`; the reviewer has its own `package.json` so the app does not install the SDK.
+Every push to a non-draft pull request from this repository is also reviewed by an AI reviewer (OpenCode with Kimi K3.1 Pro, in a Daytona sandbox) that leaves inline comments. It is set up in [docs/deployment.md](docs/deployment.md#pull-request-reviewer), and its code is in `lib/pr-review` and `netlify/functions/pr-review.mts`. It never approves or blocks a merge, and treat its comments as suggestions.
 
 Commit messages: a short imperative summary, then a body that says why.
 

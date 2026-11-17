@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.25",
+    "@daytona/sdk": "^0.232.0",
     "@electric-sql/pglite": "^0.5.15",
     "@neondatabase/serverless": "^1.2.0",
     "@netlify/blobs": "11.1.9",

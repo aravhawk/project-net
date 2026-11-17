@@ -68,6 +68,18 @@ Add the site from the GitHub repository. `netlify.toml` sets the build (`pnpm bu
 - **Builds cost credits** (15 per production deploy). `netlify.toml` skips builds for pushes that only change docs and images.
 - **Visitor access:** a new site is team-login protected. Turn that off (Site configuration > Access & security) to go public. Until then Clerk webhooks, OAuth callbacks and cron calls get a 401.
 
+## Pull request reviewer
+
+Optional. Every push to a non-draft pull request from this repository is reviewed by **OpenCode** running **Kimi K3.1 Pro** (`morph-kimik31`, reasoning effort high) through **Morph**, inside a **Daytona** sandbox. It leaves inline comments on changed lines, never repeats a finding it already posted, and never approves or requests changes. It also sets a `pr-review` commit status (pending while it works, success or failure after).
+
+How it runs: GitHub calls the background function `netlify/functions/pr-review.mts` (up to 15 minutes, the 202 goes back at once). The function checks the webhook signature, downloads the commit's tarball with the GitHub token, and starts a Daytona sandbox that can reach only `api.morphllm.com`. It uploads the checkout and the diff, runs OpenCode with read-only tools (no edits, shell or web), reads the JSON findings back, deletes the sandbox, and posts the review itself. The sandbox holds the Morph key and nothing else: no GitHub credential. If a newer push arrives while a review runs, the old review is dropped.
+
+1. **Variables** (Functions scope, Production context; see `.env.example`): `PR_REVIEW_WEBHOOK_SECRET`, `PR_REVIEW_GITHUB_TOKEN` (fine-grained, this repository only: Contents read, Pull requests write, Commit statuses write), `MORPH_API_KEY` (a key used only for reviews) and `DAYTONA_API_KEY`.
+2. **Webhook:** repository Settings > Webhooks > Add webhook. Payload URL `https://theprojectnet.com/.netlify/functions/pr-review`, content type `application/json`, the secret above, and only the **Pull requests** event.
+3. **First run:** Daytona builds the sandbox image (Node and OpenCode) once and reuses it, so the first review after this deploy can take a few minutes longer. Check the Functions tab log (lines start with `[pr-review]`) and Daytona's sandbox list if a review does not appear.
+
+The function runs only on the production deploy, so reviews start after this is merged to `main` and deployed. It ignores drafts and pull requests from forks, which cannot see the secrets anyway. Pull request titles, descriptions, diffs and file contents are sent to Morph, and the checkout is held by Daytona for the length of the review.
+
 ## Media host and CSAM scanning
 
 Cloudflare's free CSAM Scanning Tool hashes images **as they enter Cloudflare's cache** and checks them against known-abuse hash lists. It cannot see a login-gated, uncacheable response, so approved images are also served from a Cloudflare-proxied hostname:
