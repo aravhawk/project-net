@@ -19,7 +19,7 @@ export type TreeNode = {
 };
 
 /**
- * The full invite lineage, founders (and any member without an inviter) at the roots. Plain serializable objects so a
+ * The full invite lineage, administrators (and any member without an inviter) at the roots. Plain serializable objects so a
  * client component can render it. Cycle-safe: a node is attached at most once.
  */
 export async function getInviteTree(db: DbOrTx): Promise<{ roots: TreeNode[]; total: number }> {

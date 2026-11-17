@@ -12,7 +12,7 @@ import { STATUS_LABEL } from "@/lib/moderation/labels";
 type Found = { id: string; handle: string; legalName: string; verified: boolean; status: string; unlimited: boolean; available: number; cap: number };
 
 /**
- * Two steps on one form: find the member by handle (so the founder sees who they are about to change and how many
+ * Two steps on one form: find the member by handle (so the administrator sees who they are about to change and how many
  * slots they have), then give or take slots with a reason. The reason is required and audited.
  */
 export function SlotGrantForm() {
@@ -104,7 +104,7 @@ export function SlotGrantForm() {
             </p>
             <p className="text-[14px] text-ink-3">
               @{found.handle}, {STATUS_LABEL[found.status]?.toLowerCase() ?? found.status}.{" "}
-              {found.unlimited ? "Founder, unlimited invitations." : `${found.available} of ${found.cap} slots free.`}
+              {found.unlimited ? "Administrator, unlimited invitations." : `${found.available} of ${found.cap} slots free.`}
             </p>
           </div>
           <Field label="Change" htmlFor={`${uid}-delta`} hint="Positive gives slots, negative takes them. Up to 10 at a time.">

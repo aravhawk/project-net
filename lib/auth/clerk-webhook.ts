@@ -54,7 +54,7 @@ async function onUserCreated(db: Db, data: ClerkUserData, deps: ClerkWebhookDeps
 
   const email = primaryVerifiedEmail(data);
   if (email) {
-    // A founder row pre-provisioned by `pnpm founders:create` (no identity yet) is linked on first sign-in by email.
+    // An administrator row pre-provisioned by `pnpm founders:create` (no identity yet) is linked on first sign-in by email.
     const [preProvisioned] = await db
       .select({ id: users.id })
       .from(users)
@@ -107,11 +107,11 @@ async function onUserDeleted(db: Db, clerkUserId: string | undefined): Promise<W
     await requestAccountDeletion(db, row.id, { source: "clerk" });
   } catch (err) {
     if (err instanceof UserError && err.code === "founder") {
-      // Founders change only through the CLI (SPEC §3); someone deleting the Clerk user must not start a purge.
+      // Administrators change only through the CLI (SPEC §3); someone deleting the Clerk user must not start a purge.
       await audit(db, row.id, "account.deletion_blocked", { type: "user", id: row.id }, { source: "clerk", reason: "founder" });
       return { handled: true, action: "founder_blocked" };
     }
-    // A founder deleting the account removes the Clerk user, and this event can arrive before that commit is visible.
+    // An administrator deleting the account removes the Clerk user, and this event can arrive before that commit is visible.
     if (err instanceof UserError && err.code === "not_found") return { handled: false, action: "ignored_unlinked" };
     throw err;
   }

@@ -23,7 +23,7 @@ function Row({ term, line, children, className }: { term: string; line: string; 
 }
 
 /** The last onboarding step: the four ideas the network runs on, each shown with the real thing. */
-/** `slots` is null for founders, who invite without a limit. */
+/** `slots` is null for administrators, who invite without a limit. */
 export function Basics({ slots, shortcut }: { slots: number | null; shortcut: readonly string[] }) {
   return (
     <div className="grid gap-8">

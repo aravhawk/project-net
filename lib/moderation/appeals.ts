@@ -194,8 +194,8 @@ export async function listAppeals(db: DbOrTx): Promise<{ pending: StaffAppeal[];
 }
 
 /**
- * Decide an appeal. Approve reinstates the member (a ban can only be lifted by a founder, so appeals from banned
- * members are decided by founders) with an optional note to them. Reject needs a response, which the member reads on
+ * Decide an appeal. Approve reinstates the member (a ban can only be lifted by an administrator, so appeals from banned
+ * members are decided by administrators) with an optional note to them. Reject needs a response, which the member reads on
  * the suspended page. Both are audited.
  */
 export async function resolveAppeal(
@@ -217,7 +217,7 @@ export async function resolveAppeal(
 
     const target = await lockTarget(tx, actor, appeal.userId);
     if (target.status === "banned" && actor.role !== "founder") {
-      throw new UserError("Only a founder decides appeals from banned members.", "forbidden");
+      throw new UserError("Only an administrator decides appeals from banned members.", "forbidden");
     }
 
     if (outcome === "approved") {

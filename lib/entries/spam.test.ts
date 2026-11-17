@@ -104,7 +104,7 @@ describe("entry link limit for new members", () => {
 
   it("does not limit established members or staff", async () => {
     await expect(createEntry(db, veteran, note(`Many ${links(6)}`))).resolves.toBeTruthy();
-    await expect(createEntry(db, founder, note(`Many founders ${links(6)}`))).resolves.toBeTruthy();
+    await expect(createEntry(db, founder, note(`Many administrators ${links(6)}`))).resolves.toBeTruthy();
   });
 
   it("stops limiting after seven days", async () => {

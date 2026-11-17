@@ -33,7 +33,7 @@ export type AdminMemberRow = {
   /** Has connected GitHub, ORCID or a domain: the checkmark shows beside the name. */
   verified: boolean;
   inviter: { handle: string; legalName: string; verified: boolean } | null;
-  /** `cap` is null for founders and outreach members, who have unlimited invitations. */
+  /** `cap` is null for administrators and outreach members, who have unlimited invitations. */
   slots: { cap: number | null; used: number };
 };
 
@@ -88,7 +88,7 @@ export async function listMembers(db: DbOrTx, f: MemberFilters): Promise<{ rows:
   };
 }
 
-/** Founder only. Moves a member between member, outreach and moderator. Founders are never changed here. */
+/** Administrator only. Moves a member between member, outreach and moderator. Administrators are never changed here. */
 export async function setMemberRole(db: Db, actorId: string, targetId: string, role: AssignableRole) {
   const actor = await loadActor(db, actorId, "founder");
   if (!ASSIGNABLE_ROLES.includes(role)) throw new UserError("Choose member, outreach or moderator.", "invalid");
@@ -96,26 +96,26 @@ export async function setMemberRole(db: Db, actorId: string, targetId: string, r
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
     if (!target) throw new UserError("That member doesn’t exist.", "not_found");
     if (target.id === actor.id) throw new UserError("You can’t change your own role.", "forbidden");
-    if (target.role === "founder") throw new UserError("Founders can’t be changed from the console.", "forbidden");
+    if (target.role === "founder") throw new UserError("Administrators can’t be changed from the console.", "forbidden");
     if (target.status === "deleted") throw new UserError("This account was deleted. Nothing can be changed.", "invalid");
     if (target.status !== "active" && role !== "member") throw new UserError("Only active members can be moderators or on outreach.", "invalid");
     if (target.role === role) return { changed: false };
     // Leaving outreach starts the invitation count over: what they sent as outreach stays valid but no longer takes a
-    // slot, so they get the ordinary 10 from here (a founder can still raise it with Invite slots).
+    // slot, so they get the ordinary 10 from here (an administrator can still raise it with Invite slots).
     const leavingOutreach = hasUnlimitedInvites(target.role) && !hasUnlimitedInvites(role);
     await tx
       .update(users)
       .set({ role, ...(leavingOutreach ? { inviteResetAt: sql`now()` } : {}) })
       .where(eq(users.id, target.id));
     await audit(tx, actor.id, "user.role", { type: "user", id: target.id }, { from: target.role, to: role, ...(leavingOutreach ? { inviteReset: true } : {}) });
-    // Tell the member. Like the slot grant, it comes from nobody: the founder is not named.
+    // Tell the member. Like the slot grant, it comes from nobody: the administrator is not named.
     await notify(tx, { userId: target.id, type: "moderation", actorId: null, data: { action: "role_changed", message: roleChangeMessage(target.role, role) } });
     return { changed: true };
   });
 }
 
 /**
- * Founder grants or removes invite slots (slot_grants + users.extra_slots stay in step, in one transaction).
+ * Administrator grants or removes invite slots (slot_grants + users.extra_slots stay in step, in one transaction).
  * The reason is mandatory and audited.
  */
 export async function grantSlots(db: Db, actorId: string, targetId: string, delta: number, reasonInput: string) {
@@ -129,7 +129,7 @@ export async function grantSlots(db: Db, actorId: string, targetId: string, delt
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
     if (!target) throw new UserError("That member doesn’t exist.", "not_found");
     if (target.status === "banned" || target.status === "deleted") throw new UserError("Banned or deleted members can’t receive slots.", "invalid");
-    if (hasUnlimitedInvites(target.role)) throw new UserError("Founders and outreach members already have unlimited invitations.", "invalid");
+    if (hasUnlimitedInvites(target.role)) throw new UserError("Administrators and outreach members already have unlimited invitations.", "invalid");
     await tx.insert(slotGrants).values({ userId: target.id, delta, reason, grantedById: actor.id });
     const [updated] = await tx
       .update(users)

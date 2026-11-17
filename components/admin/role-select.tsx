@@ -8,7 +8,7 @@ import type { AssignableRole } from "@/lib/roles";
 
 const ROLE_ARTICLE: Record<AssignableRole, string> = { member: "a member", outreach: "on outreach", moderator: "a moderator" };
 
-/** Member, outreach and moderator are the only roles a founder can assign here. The server enforces the same rule. */
+/** Member, outreach and moderator are the only roles an administrator can assign here. The server enforces the same rule. */
 export function RoleSelect({ memberId, name, role, disabled }: { memberId: string; name: string; role: AssignableRole; disabled?: boolean }) {
   const [value, setValue] = useState(role);
   const [pending, start] = useTransition();

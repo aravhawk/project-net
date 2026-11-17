@@ -12,7 +12,7 @@ export async function joinSpace(db: DbOrTx, userId: string, spaceId: string) {
   await db.insert(spaceMembers).values({ spaceId, userId }).onConflictDoNothing();
 }
 
-/** Leave a space. Stewards stay until a founder changes their role. */
+/** Leave a space. Stewards stay until an administrator changes their role. */
 export async function leaveSpace(db: DbOrTx, userId: string, spaceId: string) {
   const [row] = await db
     .select({ role: spaceMembers.role })
@@ -20,6 +20,6 @@ export async function leaveSpace(db: DbOrTx, userId: string, spaceId: string) {
     .where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)))
     .limit(1);
   if (!row) return;
-  if (row.role === "steward") throw new UserError("Stewards stay in the spaces they steward. Ask a founder to change your role first.", "invalid");
+  if (row.role === "steward") throw new UserError("Stewards stay in the spaces they steward. Ask an administrator to change your role first.", "invalid");
   await db.delete(spaceMembers).where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)));
 }

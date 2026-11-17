@@ -80,7 +80,7 @@ describe("clerk webhook handling", () => {
       expect((await handleClerkWebhook(db, event("user.created", clerkUser("user_e", "old@example.org")), deps())).action).toBe("deleted_unmatched");
     });
 
-    it("keeps a pre-provisioned founder and an already linked member", async () => {
+    it("keeps a pre-provisioned administrator and an already linked member", async () => {
       await makeUser(db, { email: "founder@example.org", identityId: null, role: "founder", handle: "fnd" });
       const linked = await makeUser(db, { identityId: "user_linked" });
       expect((await handleClerkWebhook(db, event("user.created", clerkUser("user_f", "founder@example.org")), deps())).action).toBe("preprovisioned");
@@ -141,7 +141,7 @@ describe("clerk webhook handling", () => {
       expect((await db.select().from(auditLog).where(eq(auditLog.action, "account.deletion_requested")))[0].meta).toEqual({ source: "clerk" });
     });
 
-    it("never starts a purge for a founder", async () => {
+    it("never starts a purge for an administrator", async () => {
       const f = await makeUser(db, { identityId: "user_f", role: "founder" });
       expect((await handleClerkWebhook(db, deleted("user_f"), deps())).action).toBe("founder_blocked");
       expect((await db.select().from(users).where(eq(users.id, f.id)))[0].deletionRequestedAt).toBeNull();

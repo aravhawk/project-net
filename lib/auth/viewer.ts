@@ -10,7 +10,7 @@ import { activateLegacyPending } from "./legacy";
 
 /**
  * Resolve the current member (our users row) for this request. Cached per request.
- * Pre-provisioned rows (founders created by CLI with identity_id = null) are linked on first sign-in by verified email.
+ * Pre-provisioned rows (administrators created by CLI with identity_id = null) are linked on first sign-in by verified email.
  */
 export const getViewer = cache(async (): Promise<User | null> => {
   const identity = await getIdentity();
@@ -32,7 +32,7 @@ export const getViewer = cache(async (): Promise<User | null> => {
 export function isStaff(user: Pick<User, "role">) {
   return isStaffRole(user.role);
 }
-export function isFounder(user: Pick<User, "role">) {
+export function isAdministrator(user: Pick<User, "role">) {
   return user.role === "founder";
 }
 
@@ -64,8 +64,8 @@ export async function requireStaff(): Promise<User> {
   return viewer;
 }
 
-export async function requireFounder(): Promise<User> {
+export async function requireAdministrator(): Promise<User> {
   const viewer = await requireActiveMember();
-  if (!isFounder(viewer)) redirect("/home");
+  if (!isAdministrator(viewer)) redirect("/home");
   return viewer;
 }

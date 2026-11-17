@@ -281,7 +281,7 @@ export type MemberDossier = {
   user: typeof users.$inferSelect;
   self: StaffRef;
   inviter: StaffRef | null;
-  /** Needed to know whether an abuse ban can take a slot from the inviter (never from a founder). */
+  /** Needed to know whether an abuse ban can take a slot from the inviter (never from an administrator). */
   inviterRole: Role | null;
   invitees: StaffRef[];
   verifications: { provider: string; handle: string | null; providerName: string | null }[];

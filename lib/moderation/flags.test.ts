@@ -85,7 +85,7 @@ describe("flagging", () => {
     expect((await entry()).hiddenAt).not.toBeNull();
   });
 
-  it("never auto-hides a founder's content but keeps it queued", async () => {
+  it("never auto-hides an administrator's content but keeps it queued", async () => {
     const e = await makeEntry(db, founder.id);
     for (let i = 0; i < 4; i++) await flag((await makeUser(db)).id, e.id);
     const [row] = await db.select().from(entries).where(eq(entries.id, e.id));
@@ -139,7 +139,7 @@ describe("flagging", () => {
     expect(log).toHaveLength(1);
   });
 
-  it("only staff resolve, and moderators cannot act on founder content", async () => {
+  it("only staff resolve, and moderators cannot act on administrator content", async () => {
     const member = await makeUser(db);
     await flag(member.id);
     await expect(resolveFlags(db, member.id, { targetType: "entry", targetId: entryId, outcome: "upheld" })).rejects.toMatchObject({ code: "forbidden" });

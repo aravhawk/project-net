@@ -119,9 +119,11 @@ export default function PrivacyPage() {
             the network at once, but its stored copy stays with your account. When you ask to delete your account,
             nothing is removed for 30 days, so you can change your mind. After that we delete your profile, entries,
             comments, images, saves, settings and push notification devices, and your sign-in account at Clerk, and we
-            clear the earlier names, handles and email addresses from our record of changes to your account. A bare
-            record that the account existed, with no name, email or content, stays so invitation records remain intact.
-            A founder can also delete an account straight away, for example when someone asks us to remove a duplicate
+            clear the earlier names, handles and email addresses from our record of changes to your account. If you
+            invited someone, a bare record that the account existed, with no name, email or content, stays so the
+            invitation records of the people you invited remain intact. If you did not, nothing of the account stays, and
+            the invitation you joined with is deleted, which gives your inviter the place back.
+            An administrator can also delete an account straight away, for example when someone asks us to remove a duplicate
             account. The same things are deleted at once, and the GitHub, ORCID and domain connections it held are freed
             to be connected to another account.
             Short-lived counters and backups age out on their own, and some records of moderation decisions may be kept

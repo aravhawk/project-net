@@ -30,7 +30,7 @@ export function FlagActions({
   const [which, setWhich] = useState<string | null>(null);
 
   if (!canAct) {
-    return <p className="text-[13px] text-ink-3">Only a founder can act on this content.</p>;
+    return <p className="text-[13px] text-ink-3">Only an administrator can act on this content.</p>;
   }
 
   function run(key: string, fn: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string) {

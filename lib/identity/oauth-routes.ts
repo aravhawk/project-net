@@ -51,7 +51,7 @@ function clearCookie(res: NextResponse, provider: OAuthProvider) {
   return res;
 }
 
-/** Record a failure for founders, whatever happens: a problem recording it must not change what the member sees. */
+/** Record a failure for administrators, whatever happens: a problem recording it must not change what the member sees. */
 async function note(userId: string, provider: OAuthProvider, slug: VerifyErrorSlug, detail?: string) {
   try {
     await recordVerifyFailure(await getDb(), userId, provider, slug, detail);

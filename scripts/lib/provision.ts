@@ -2,7 +2,7 @@ import { and, eq, or, sql } from "drizzle-orm";
 import type { Db } from "../../lib/db/core";
 import { auditLog, spaceMembers, spaces, users, type User } from "../../lib/db/schema";
 
-/** Launch spaces. Re-running never overwrites edits a founder made later. */
+/** Launch spaces. Re-running never overwrites edits an administrator made later. */
 export const LAUNCH_SPACES = [
   {
     slug: "software-systems",
@@ -26,10 +26,10 @@ export const LAUNCH_SPACES = [
   },
 ] as const;
 
-/** `memberNo` is the founder's fixed member number: founders are numbered from 0000 in the order they are listed. */
-export type FounderSpec = { email: string; name: string; handle: string; memberNo: number };
+/** `memberNo` is the administrator's fixed member number: administrators are numbered from 0000 in the order they are listed. */
+export type AdministratorSpec = { email: string; name: string; handle: string; memberNo: number };
 
-export const MAX_FOUNDERS = 3;
+export const MAX_ADMINISTRATORS = 3;
 
 const HANDLE = /^[a-z0-9_]{3,24}$/;
 
@@ -42,10 +42,10 @@ function deriveHandle(name: string): string {
   return folded.slice(0, 24);
 }
 
-/** FOUNDER_1_* to FOUNDER_3_* from the environment. Each is optional, at least one is required. Founder n is member n - 1. */
-export function readFounderSpecs(env: NodeJS.ProcessEnv): FounderSpec[] {
-  const specs: FounderSpec[] = [];
-  for (let n = 1; n <= MAX_FOUNDERS; n++) {
+/** FOUNDER_1_* to FOUNDER_3_* from the environment. Each is optional, at least one is required. Administrator n is member n - 1. */
+export function readAdministratorSpecs(env: NodeJS.ProcessEnv): AdministratorSpec[] {
+  const specs: AdministratorSpec[] = [];
+  for (let n = 1; n <= MAX_ADMINISTRATORS; n++) {
     const email = env[`FOUNDER_${n}_EMAIL`]?.trim().toLowerCase();
     const name = env[`FOUNDER_${n}_NAME`]?.trim();
     if (!email && !name) continue;
@@ -53,7 +53,7 @@ export function readFounderSpecs(env: NodeJS.ProcessEnv): FounderSpec[] {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error(`FOUNDER_${n}_EMAIL is not a valid email address.`);
     const handle = (env[`FOUNDER_${n}_HANDLE`]?.trim().toLowerCase() || deriveHandle(name)).replace(/^@/, "");
     if (!HANDLE.test(handle)) {
-      throw new Error(`Founder ${n} handle "${handle}" must be 3 to 24 lowercase letters, numbers or underscores. Set FOUNDER_${n}_HANDLE.`);
+      throw new Error(`Administrator ${n} handle "${handle}" must be 3 to 24 lowercase letters, numbers or underscores. Set FOUNDER_${n}_HANDLE.`);
     }
     specs.push({ email, name, handle, memberNo: n - 1 });
   }
@@ -71,7 +71,7 @@ async function clerk<T>(secret: string, path: string, init?: RequestInit): Promi
 }
 
 /** Find the Clerk user for an email, or create one (the email is marked verified, no password). Returns the Clerk user id. */
-export async function findOrCreateClerkUser(secret: string, spec: FounderSpec): Promise<string> {
+export async function findOrCreateClerkUser(secret: string, spec: AdministratorSpec): Promise<string> {
   const found = await clerk<{ id: string }[]>(secret, `/users?email_address=${encodeURIComponent(spec.email)}&limit=1`);
   if (found[0]?.id) return found[0].id;
   const [first, ...rest] = spec.name.split(/\s+/);
@@ -90,11 +90,11 @@ export async function findOrCreateClerkUser(secret: string, spec: FounderSpec): 
 
 // ---------------------------------------------------------------- database
 /**
- * Create or update a founder: role founder, active, onboarded, name approved. Safe to run again.
+ * Create or update an administrator: role founder, active, onboarded, name approved. Safe to run again.
  * Pass `identityId` null to provision the row before an identity exists (the Clerk user.created webhook finds such a
  * row by email and leaves the new Clerk user alone; the identity is linked on first sign-in or by a second call).
  */
-export async function upsertFounder(db: Db, spec: FounderSpec, identityId: string | null): Promise<{ user: User; created: boolean }> {
+export async function upsertAdministrator(db: Db, spec: AdministratorSpec, identityId: string | null): Promise<{ user: User; created: boolean }> {
   const [existing] = await db
     .select()
     .from(users)
@@ -147,8 +147,8 @@ export async function upsertFounder(db: Db, spec: FounderSpec, identityId: strin
 }
 
 /**
- * Founders take explicit member numbers (0000 up), which the serial sequence knows nothing about. Move it past the
- * highest number in use so the next member to join gets the next free one. Call after creating founders.
+ * Administrators take explicit member numbers (0000 up), which the serial sequence knows nothing about. Move it past the
+ * highest number in use so the next member to join gets the next free one. Call after creating administrators.
  */
 export async function syncMemberNumbers(db: Db) {
   await db.execute(

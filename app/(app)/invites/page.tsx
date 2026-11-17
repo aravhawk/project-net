@@ -69,7 +69,7 @@ export default async function InvitesPage() {
         title="Invitations"
         description={
           slots.unlimited
-            ? viewer.role === "outreach" ? "You are on outreach, so you can invite without limit." : "As a founder you can invite without limit."
+            ? viewer.role === "outreach" ? "You are on outreach, so you can invite without limit." : "As an administrator you can invite without limit."
             : "Ten for life. An accepted invitation is spent; an unused one comes back."
         }
       />

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ClipboardTextIcon, FunnelIcon } from "@phosphor-icons/react/dist/ssr";
-import { requireFounder } from "@/lib/auth/viewer";
+import { requireAdministrator } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { listAuditActions, listAuditLog, type AuditRow } from "@/lib/admin/audit";
 import { auditActionLabel } from "@/lib/moderation/labels";
@@ -18,7 +18,7 @@ const stamp = (d: Date) =>
   d.toLocaleString("en", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: false, timeZone: "UTC" });
 
 export default async function AuditPage({ searchParams }: { searchParams: SearchParams }) {
-  await requireFounder();
+  await requireAdministrator();
   const sp = await searchParams;
   const db = await getDb();
   const actions = await listAuditActions(db);

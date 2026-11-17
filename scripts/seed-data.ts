@@ -11,7 +11,7 @@ export type SeedMember = {
   name: string;
   handle: string;
   email: string;
-  /** "f1" and "f2" are the two founders. */
+  /** "f1" and "f2" are the two administrators. */
   inviter: string;
   joinedDaysAgo: number;
   spaces: SpaceSlug[];

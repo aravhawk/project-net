@@ -91,13 +91,13 @@ describe("issueInvite", () => {
     await expect(issueInvite(db, issuer.id)).resolves.toBeTruthy();
   });
 
-  it("founders have no slot cap", async () => {
+  it("administrators have no slot cap", async () => {
     const founder = await makeUser(db, { role: "founder" });
     for (let i = 0; i < 15; i++) await issueInvite(db, founder.id); // well past 10 total
     const slots = await getSlotSummary(db, founder.id);
     expect(slots).toMatchObject({ unlimited: true, cap: Infinity, available: Infinity, pending: 15 });
 
-    // The database backstop agrees: a direct insert past 10 still succeeds for a founder.
+    // The database backstop agrees: a direct insert past 10 still succeeds for an administrator.
     await expect(
       db.insert(invites).values({ code: "PN-FFFF-0001", issuerId: founder.id, expiresAt: new Date(Date.now() + 86_400_000) }),
     ).resolves.toBeTruthy();
@@ -171,7 +171,7 @@ describe("issueInvite", () => {
       db.insert(invites).values({ code: "PN-RSET-0001", issuerId: outreach.id, expiresAt: new Date(Date.now() + 86_400_000) }),
     ).rejects.toThrow();
 
-    // A founder can still raise the cap by hand.
+    // An administrator can still raise the cap by hand.
     await grantSlots(db, founder.id, outreach.id, 2, "Earned it");
     expect((await getSlotSummary(db, outreach.id)).available).toBe(2);
     await expect(issueInvite(db, outreach.id)).resolves.toBeTruthy();
@@ -208,7 +208,7 @@ describe("issueInvite", () => {
 });
 
 describe("slotSummaryFor", () => {
-  it("matches getSlotSummary from the loaded row, for members with extra slots and for founders", async () => {
+  it("matches getSlotSummary from the loaded row, for members with extra slots and for administrators", async () => {
     const member = await makeUser(db, { extraSlots: 2 });
     const founder = await makeUser(db, { role: "founder" });
     await issueInvite(db, member.id);

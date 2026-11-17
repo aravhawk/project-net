@@ -13,7 +13,7 @@ import { UserError } from "@/lib/errors";
 import { reviewUpload } from "@/lib/moderation/uploads";
 import { deleteAccountNow } from "@/lib/account/deletion";
 import { accountPurgeDeps } from "@/lib/account/purge-deps";
-import { requireFounder } from "@/lib/auth/viewer";
+import { requireAdministrator } from "@/lib/auth/viewer";
 
 const id = z.uuid();
 const target = z.enum(["entry", "comment"]);
@@ -110,7 +110,7 @@ export async function banMemberAction(memberId: string, reason: string, penalize
   return res;
 }
 
-/** Founders only (the service re-checks). Reason is mandatory and the member is told. */
+/** Administrators only (the service re-checks). Reason is mandatory and the member is told. */
 export async function liftBanAction(memberId: string, reason: string) {
   const viewer = await requireStaff();
   const res = await toResult(async () => liftBan(await getDb(), viewer.id, id.parse(memberId), reasonText.parse(reason)));
@@ -122,11 +122,11 @@ export async function liftBanAction(memberId: string, reason: string) {
 }
 
 /**
- * Founders only (the service re-checks). Erases the account now, with no grace period. Returns which connected accounts
+ * Administrators only (the service re-checks). Erases the account now, with no grace period. Returns which connected accounts
  * were released so the toast can say so.
  */
 export async function deleteAccountNowAction(memberId: string) {
-  const viewer = await requireFounder();
+  const viewer = await requireAdministrator();
   const res = await toResult(async () => deleteAccountNow(await getDb(), viewer.id, id.parse(memberId), accountPurgeDeps));
   if (res.ok) {
     refreshMod();

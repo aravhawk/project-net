@@ -28,6 +28,10 @@ import {
   verifications,
 } from "@/lib/db/schema";
 import { screenHandle } from "@/lib/identity/screening";
+import { getInviteTree } from "@/lib/admin/tree";
+import { loadCommentTree } from "@/lib/entries/detail";
+import { getSlotSummary } from "@/lib/invites/slots";
+import { listInvitees } from "@/lib/invites/queries";
 import { getProfile } from "@/lib/profile/queries";
 import { cancelAccountDeletion, deleteAccountNow, GRACE_MS, listDueAccounts, purgeAccount, purgeDueAccounts, requestAccountDeletion, type PurgeDeps } from "./deletion";
 
@@ -153,7 +157,7 @@ describe("account deletion", () => {
     expect(actions).toContain("account.deletion_cancelled");
   });
 
-  it("never lets a founder delete the account from the app", async () => {
+  it("never lets an administrator delete the account from the app", async () => {
     const w = await world(db);
     await expect(requestAccountDeletion(db, w.founder.id)).rejects.toMatchObject({ code: "founder" });
   });
@@ -173,7 +177,7 @@ describe("account deletion", () => {
     expect((await db.select().from(users).where(eq(users.id, w.a.id)))[0].status).toBe("active");
   });
 
-  it("never purges a founder, even with a stale request", async () => {
+  it("never purges an administrator, even with a stale request", async () => {
     const w = await world(db);
     await db.update(users).set({ deletionRequestedAt: daysAgo(90) }).where(eq(users.id, w.founder.id));
     expect(await listDueAccounts(db)).toEqual([]);
@@ -326,6 +330,88 @@ describe("account deletion", () => {
   });
 });
 
+describe("a member nobody was invited by", () => {
+  let db: Db;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+
+  async function invited(inviterId: string, n: number) {
+    const [invite] = await db
+      .insert(invites)
+      .values({ code: `PN-LEAF-000${n}`, issuerId: inviterId, status: "redeemed", expiresAt: daysAgo(-5) })
+      .returning();
+    const member = await makeUser(db, { handle: `leaf_${n}`, email: `leaf${n}@example.org`, invitedById: inviterId, inviteId: invite.id });
+    await db.update(invites).set({ redeemedById: member.id }).where(eq(invites.id, invite.id));
+    return { invite, member };
+  }
+
+  it("is removed completely, returns the inviter's slot and leaves no Former member in the lineage", async () => {
+    const inviter = await makeUser(db, { handle: "inviter_1", email: "inviter1@example.org" });
+    const keeper = await invited(inviter.id, 1);
+    const spare = await invited(inviter.id, 2);
+    expect((await getSlotSummary(db, inviter.id)).redeemed).toBe(2);
+
+    await deleteAccountNow(db, (await makeUser(db, { role: "founder" })).id, spare.member.id, deps());
+
+    expect(await db.select().from(users).where(eq(users.id, spare.member.id))).toHaveLength(0);
+    expect(await db.select().from(invites).where(eq(invites.id, spare.invite.id))).toHaveLength(0);
+    expect((await getSlotSummary(db, inviter.id)).redeemed).toBe(1);
+    expect((await listInvitees(db, inviter.id)).map((i) => i.id)).toEqual([keeper.member.id]);
+    const { roots } = await getInviteTree(db);
+    expect(roots.flatMap((r) => [r, ...r.children]).some((n) => n.status === "deleted")).toBe(false);
+  });
+
+  it("keeps replies to their comments under an emptied placeholder", async () => {
+    const inviter = await makeUser(db, { handle: "inviter_3", email: "inviter3@example.org" });
+    const { member } = await invited(inviter.id, 6);
+    const reader = await makeUser(db, { handle: "reader_1", email: "reader1@example.org" });
+    const [space] = await db.insert(spaces).values({ slug: "s2", name: "Space 2" }).returning();
+    const [note] = await db
+      .insert(entries)
+      .values({ kind: "note", authorId: inviter.id, spaceId: space.id, bodyMd: "x", bodyHtml: "<p>x</p>", tags: ["t"] })
+      .returning();
+    const [parent] = await db.insert(comments).values({ entryId: note.id, authorId: member.id, bodyMd: "q", bodyHtml: "<p>q</p>" }).returning();
+    await db.insert(comments).values({ entryId: note.id, authorId: reader.id, parentId: parent.id, depth: 1, bodyMd: "a", bodyHtml: "<p>a</p>" });
+
+    await deleteAccountNow(db, (await makeUser(db, { role: "founder" })).id, member.id, deps());
+
+    expect(await db.select().from(users).where(eq(users.id, member.id))).toHaveLength(0);
+    const tree = await loadCommentTree(db, { id: reader.id, staff: false }, note);
+    expect(tree).toHaveLength(1);
+    expect(tree[0]).toMatchObject({ id: parent.id, state: "deleted", author: null, bodyHtml: "" });
+    expect(tree[0].children.map((c) => c.state)).toEqual(["ok"]);
+  });
+
+  it("also works through the grace period purge", async () => {
+    const inviter = await makeUser(db, { handle: "inviter_2", email: "inviter2@example.org" });
+    const { member } = await invited(inviter.id, 3);
+    await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, member.id));
+    expect(await purgeDueAccounts(db, deps())).toEqual({ purged: 1, failed: 0 });
+    expect(await db.select().from(users).where(eq(users.id, member.id))).toHaveLength(0);
+    expect((await getSlotSummary(db, inviter.id)).redeemed).toBe(0);
+  });
+
+  it("takes a Former member above it along once nobody is left below", async () => {
+    const root = await makeUser(db, { handle: "root_1", email: "root1@example.org" });
+    const mid = await invited(root.id, 4);
+    const low = await invited(mid.member.id, 5);
+    const d = deps();
+    const founder = await makeUser(db, { role: "founder" });
+
+    await deleteAccountNow(db, founder.id, mid.member.id, d);
+    const [tomb] = await db.select().from(users).where(eq(users.id, mid.member.id));
+    expect(tomb.status).toBe("deleted");
+    expect((await getSlotSummary(db, root.id)).redeemed).toBe(1);
+
+    await deleteAccountNow(db, founder.id, low.member.id, d);
+    expect(await db.select().from(users).where(eq(users.id, low.member.id))).toHaveLength(0);
+    expect(await db.select().from(users).where(eq(users.id, mid.member.id))).toHaveLength(0);
+    expect(await db.select().from(invites).where(eq(invites.id, mid.invite.id))).toHaveLength(0);
+    expect((await getSlotSummary(db, root.id)).redeemed).toBe(0);
+  });
+});
+
 describe("deleted members", () => {
   it("keep their tombstone handle reserved so nobody can take it first", () => {
     expect(screenHandle("former_12")).toEqual({ ok: false, reason: "reserved" });
@@ -341,7 +427,7 @@ describe("deleted members", () => {
   });
 });
 
-describe("a founder deleting an account on the spot", () => {
+describe("an administrator deleting an account on the spot", () => {
   let db: Db;
   beforeEach(async () => {
     db = await createTestDb();
@@ -363,7 +449,7 @@ describe("a founder deleting an account on the spot", () => {
     expect(await db.select().from(entries).where(eq(entries.authorId, w.a.id))).toHaveLength(0);
     expect(await db.select().from(domainClaims).where(eq(domainClaims.userId, w.a.id))).toHaveLength(0);
     expect(await db.select().from(invites).where(eq(invites.id, w.open.id))).toHaveLength(0);
-    // The lineage stays: the founder's invitation of ada is still there.
+    // The lineage stays: the administrator's invitation of ada is still there.
     expect((await db.select().from(invites).where(eq(invites.id, w.inviteIn.id)))[0].status).toBe("redeemed");
     const log = await db.select().from(auditLog).where(eq(auditLog.action, "account.delete"));
     expect(log).toHaveLength(1);
@@ -383,10 +469,10 @@ describe("a founder deleting an account on the spot", () => {
     const w = await world(db);
     await db.update(users).set({ status: "banned" }).where(eq(users.id, w.b.id));
     await expect(deleteAccountNow(db, w.founder.id, w.b.id, deps())).resolves.toBeTruthy();
-    expect((await db.select().from(users).where(eq(users.id, w.b.id)))[0].status).toBe("deleted");
+    expect(await db.select().from(users).where(eq(users.id, w.b.id))).toHaveLength(0);
   });
 
-  it("is for founders only, never on a founder or yourself, and not twice", async () => {
+  it("is for administrators only, never on an administrator or yourself, and not twice", async () => {
     const w = await world(db);
     const d = deps();
     const mod = await makeUser(db, { role: "moderator" });

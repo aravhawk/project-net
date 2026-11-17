@@ -119,7 +119,7 @@ describe("appeals", () => {
       expect((await db.select().from(auditLog)).map((l) => l.action)).toContain("appeal.reject");
     });
 
-    it("appeals from banned members are decided by founders, and lift the ban", async () => {
+    it("appeals from banned members are decided by administrators, and lift the ban", async () => {
       await banMember(db, founder.id, member.id, { reason: "Abuse" });
       const { id } = await submitAppeal(db, member.id, TEXT);
       await expect(resolveAppeal(db, mod.id, id, "approved")).rejects.toMatchObject({ code: "forbidden" });
