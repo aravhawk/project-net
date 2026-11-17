@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { follows, invites, nameReviews, users, type User } from "@/lib/db/schema";
+import { follows, invites, nameReviews, notificationPrefs, users, type User } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { UserError } from "@/lib/errors";
 import { audit } from "@/lib/audit";
@@ -23,6 +23,7 @@ export type RegisterInput = {
   acceptTerms: boolean;
   /** Confirmed they are at least MIN_AGE years old. */
   confirmAge: boolean;
+  digestOptIn?: boolean;
 };
 
 /** Youngest age at which anyone may join. The Terms of Service and the sign-up form state the same number. */
@@ -80,6 +81,7 @@ export async function registerMember(db: Db, input: RegisterInput): Promise<User
         })
         .returning();
 
+      await tx.insert(notificationPrefs).values({ userId: user.id, emailDigest: input.digestOptIn ? "daily" : "off" });
       await redeemInvite(tx, { inviteId: invite.id, email, redeemedById: user.id });
       await tx.insert(follows).values({ followerId: user.id, followeeId: invite.issuerId }).onConflictDoNothing();
 

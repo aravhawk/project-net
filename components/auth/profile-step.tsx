@@ -142,6 +142,11 @@ export function ProfileStep() {
         </Agreement>
       </fieldset>
 
+      <label className="flex cursor-pointer items-start gap-3 text-[15px] leading-snug text-ink">
+        <input name="digest" type="checkbox" data-haptic="selection" className="mt-0.5 size-5 shrink-0 cursor-pointer accent-signal" />
+        <span>Send me a daily email digest of unread notifications. I can change this in settings.</span>
+      </label>
+
       {general ? (
         <p role="alert" className="text-[13px] leading-snug text-danger">
           {general}

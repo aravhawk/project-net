@@ -27,6 +27,14 @@ const good = {
 };
 
 describe("validateEnv", () => {
+  it("requires complete SES configuration when SES is selected", () => {
+    const missing = validateEnv({ ...good, MAIL_PROVIDER: "ses" });
+    expect(missing.errors.join(" ")).toContain("SES_REGION");
+    expect(missing.errors.join(" ")).toContain("SES_ACCESS_KEY_ID");
+    expect(missing.errors.join(" ")).toContain("SES_SECRET_ACCESS_KEY");
+    const configured = validateEnv({ ...good, RESEND_API_KEY: "", MAIL_PROVIDER: "ses", SES_REGION: "us-east-2", SES_ACCESS_KEY_ID: "example", SES_SECRET_ACCESS_KEY: "example" });
+    expect(configured.errors).toEqual([]);
+  });
   it("accepts a complete production environment", () => {
     const r = validateEnv(good);
     expect(r.errors).toEqual([]);

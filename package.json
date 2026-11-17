@@ -15,6 +15,7 @@
     "seed:dev": "tsx scripts/seed-dev.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-sesv2": "^3.1169.0",
     "@clerk/nextjs": "^7.9.25",
     "@electric-sql/pglite": "^0.5.15",
     "@neondatabase/serverless": "^1.2.0",

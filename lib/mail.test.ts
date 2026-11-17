@@ -8,7 +8,7 @@ vi.mock("@/lib/env", () => ({
   mailFrom: "The Project Network <hello@example.org>",
 }));
 
-import { escapeHtml, htmlEmail, sendMail } from "./mail";
+import { escapeHtml, htmlEmail, sendMail, sesMessage } from "./mail";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -19,6 +19,16 @@ afterEach(() => {
 const message = { to: "ada@example.com", subject: "Hello", text: "Plain body\nsecond line", html: "<p>Plain body</p>" };
 
 describe("sendMail", () => {
+  it("prepares the SES recipient, bodies, and feedback address", () => {
+    expect(sesMessage(message)).toEqual({
+      FromEmailAddress: "The Project Network <hello@example.org>",
+      FeedbackForwardingEmailAddress: "hello@joinpn.com",
+      Destination: { ToAddresses: [message.to] },
+      Content: { Simple: { Subject: { Data: message.subject, Charset: "UTF-8" }, Body: {
+        Text: { Data: message.text, Charset: "UTF-8" }, Html: { Data: message.html, Charset: "UTF-8" },
+      } } },
+    });
+  });
   it("prints to the console when no provider key is set", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const fetchSpy = vi.fn();

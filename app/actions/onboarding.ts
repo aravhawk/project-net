@@ -78,6 +78,7 @@ export async function registerAction(_prev: FormState, form: FormData): Promise<
       acceptCoc: form.get("coc") === "on",
       acceptTerms: form.get("terms") === "on",
       confirmAge: form.get("age") === "on",
+      digestOptIn: form.get("digest") === "on",
     });
   }, FIELDS);
 

@@ -129,7 +129,12 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
 
   // ---- vendors
   if (!set(env, "OPENAI_API_KEY")) vendor.push("OPENAI_API_KEY is not set: every uploaded image would be held for human review.");
-  if (!set(env, "RESEND_API_KEY")) vendor.push("RESEND_API_KEY is not set: invitations and digests would only be printed to the log.");
+  if (env.MAIL_PROVIDER && !["ses", "resend"].includes(env.MAIL_PROVIDER)) errors.push("MAIL_PROVIDER must be ses or resend.");
+  if (env.MAIL_PROVIDER === "ses") {
+    for (const key of ["SES_REGION", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"]) {
+      if (!set(env, key)) vendor.push(`${key} is required when MAIL_PROVIDER is ses.`);
+    }
+  } else if (!set(env, "RESEND_API_KEY")) vendor.push("RESEND_API_KEY is not set: invitations and digests would only be printed to the log.");
   if (!set(env, "MAIL_FROM")) vendor.push('MAIL_FROM is not set (for example "The Project Network <hello@your-domain>", a sender verified in Resend).');
   if (!set(env, "SUPPORT_EMAIL")) warnings.push("SUPPORT_EMAIL is not set: suspended members are not told where to appeal.");
 

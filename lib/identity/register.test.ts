@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { auditLog, follows, invites, nameReviews, users } from "@/lib/db/schema";
+import { auditLog, follows, invites, nameReviews, notificationPrefs, users } from "@/lib/db/schema";
 import { issueInvite, reserveInvite } from "@/lib/invites/service";
 import { registerMember } from "./register";
 
@@ -41,6 +41,8 @@ describe("registerMember", () => {
     // Verification is optional now: the member is active (and the inviter told) from registration.
     expect(user.activatedAt).not.toBeNull();
     expect(user.onboardedAt).toBeNull();
+    const [prefs] = await db.select().from(notificationPrefs).where(eq(notificationPrefs.userId, user.id));
+    expect(prefs.emailDigest).toBe("off");
 
     const [row] = await db.select().from(invites).where(eq(invites.id, invite.id));
     expect(row).toMatchObject({ status: "redeemed", redeemedById: user.id });
@@ -48,6 +50,13 @@ describe("registerMember", () => {
     expect(follow.followeeId).toBe(inviter.id);
     const log = await db.select().from(auditLog).where(eq(auditLog.action, "user.register"));
     expect(log).toHaveLength(1);
+  });
+
+  it("enables daily digest when a new member opts in", async () => {
+    const { invite, email } = await reserved();
+    const user = await registerMember(db, { ...base, identityId: "dev:opt-in", email, inviteId: invite.id, digestOptIn: true });
+    const [prefs] = await db.select().from(notificationPrefs).where(eq(notificationPrefs.userId, user.id));
+    expect(prefs.emailDigest).toBe("daily");
   });
 
   it("requires the code of conduct", async () => {

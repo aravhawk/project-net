@@ -42,6 +42,8 @@ Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. Also set `CLERK_
 
 Add `joinpn.com` as the sending domain and create the SPF and DKIM records Resend lists in the Cloudflare zone, **DNS only**. Do not touch the apex MX or SPF records that belong to Cloudflare Email Routing. Set `RESEND_API_KEY` (a key restricted to sending from `joinpn.com`) and `MAIL_FROM="The Project Network <hello@joinpn.com>"`. Cloudflare Email Routing forwards `hello@` and `support@` to a real mailbox.
 
+For SES, verify `joinpn.com` and the SES DKIM and custom MAIL FROM records, obtain production sending access, and test delivery before switching. Set `MAIL_PROVIDER=ses`, `SES_REGION`, `SES_ACCESS_KEY_ID` and `SES_SECRET_ACCESS_KEY` in the production context; use credentials limited to sending from the verified SES identity. Keep Cloudflare's apex MX and SPF records intact. Clerk authentication emails use a separate configuration. Set `MAIL_PROVIDER=resend` to revert.
+
 ## Variables
 
 Required in production (the server refuses to start without them, with one message listing what is missing):

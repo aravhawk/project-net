@@ -1,14 +1,35 @@
 import "server-only";
 import { mailFrom, resendApiKey } from "@/lib/env";
+import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 
 export type MailMessage = { to: string; subject: string; text: string; html: string };
 
+export function sesMessage(message: MailMessage) {
+  return {
+    FromEmailAddress: mailFrom,
+    FeedbackForwardingEmailAddress: "hello@joinpn.com",
+    Destination: { ToAddresses: [message.to] },
+    Content: { Simple: { Subject: { Data: message.subject, Charset: "UTF-8" }, Body: {
+      Text: { Data: message.text, Charset: "UTF-8" }, Html: { Data: message.html, Charset: "UTF-8" },
+    } } },
+  };
+}
+
 /**
- * Transactional email. With RESEND_API_KEY set this posts to the Resend REST API; otherwise (local
- * development) the message is printed to the server console so flows can be exercised without a provider.
+ * Transactional email. Resend remains the default; SES is used only when explicitly selected.
+ * Without a Resend key, local development prints the message to the server console.
  * Throws when the provider rejects the message, so callers decide whether a failed send matters.
  */
 export async function sendMail(message: MailMessage): Promise<{ id: string | null }> {
+  if (process.env.MAIL_PROVIDER === "ses") {
+    const region = process.env.SES_REGION;
+    const accessKeyId = process.env.SES_ACCESS_KEY_ID;
+    const secretAccessKey = process.env.SES_SECRET_ACCESS_KEY;
+    if (!region || !accessKeyId || !secretAccessKey) throw new Error("SES mail configuration is incomplete");
+    const client = new SESv2Client({ region, credentials: { accessKeyId, secretAccessKey } });
+    const result = await client.send(new SendEmailCommand(sesMessage(message)), { abortSignal: AbortSignal.timeout(10_000) });
+    return { id: result.MessageId ?? null };
+  }
   if (!resendApiKey) {
     console.info(
       `[mail] To: ${message.to}\n[mail] Subject: ${message.subject}\n${message.text
