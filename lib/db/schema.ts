@@ -34,7 +34,7 @@ export const userStatusEnum = pgEnum("user_status", [
   "active",
   "suspended",
   "banned",
-  "deleted", // tombstone after the deletion grace period; PII purged, row kept for invite lineage
+  "deleted", // tombstone after the deletion grace period; PII purged, row kept only while it has invitees (lineage)
 ]);
 export const nameStatusEnum = pgEnum("name_status", ["unchecked", "auto_ok", "pending", "approved", "rejected"]);
 export const inviteStatusEnum = pgEnum("invite_status", ["open", "redeemed", "expired", "revoked"]);

@@ -146,7 +146,7 @@ describe("purge on status change", () => {
     };
     expect(await purgeAccount(db, owner.id, deps)).toBe("purged");
     expect(purged).toEqual([[approved]]);
-    expect((await db.select().from(users).where(eq(users.id, owner.id)))[0].status).toBe("deleted");
+    expect(await db.select().from(users).where(eq(users.id, owner.id))).toHaveLength(0);
   });
 
   it("a failing cache purge never undoes an account purge", async () => {

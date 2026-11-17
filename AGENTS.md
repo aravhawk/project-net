@@ -31,7 +31,7 @@ pnpm db:generate | pnpm db:migrate                    # schema changes; see CONT
 
 ## Product decisions (ask before reversing)
 
-- **Invitations.** Each member has 10 for life; founders and outreach members are unlimited. There is no daily limit; the lifetime cap is the only one. Outreach is not staff and is never shown publicly, and leaving outreach resets the count (`users.invite_reset_at`): earlier invitations stay acceptable but stop taking slots. Cancelled and expired invitations are deleted, never kept.
+- **Invitations.** Each member has 10 for life; founders and outreach members are unlimited. There is no daily limit; the lifetime cap is the only one. Outreach is not staff and is never shown publicly, and leaving outreach resets the count (`users.invite_reset_at`): earlier invitations stay acceptable but stop taking slots. Cancelled and expired invitations are deleted, never kept. A deleted member who invited nobody is erased entirely and the inviter's slot comes back (no invite farming through spare emails); only one who invited someone stays as a "Former member" in the lineage.
 - **Verification is optional.** Members are active when they register. GitHub, ORCID or a domain earns a checkmark; do not gate features on it without asking.
 - **Privacy of lineage.** Never show publicly who invited whom, and avoid public rank or privilege labels (no "founder" badges or role rows).
 - **Minimum age is 13.** Registration requires confirming it, plus accepting the terms, privacy policy and code of conduct (`lib/identity/register.ts`). Bump `LEGAL_UPDATED` in `lib/legal.ts` when `/terms` or `/privacy` change, and keep them true to what the code does.

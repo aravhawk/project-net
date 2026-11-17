@@ -53,7 +53,7 @@ Suspended, banned and deleted members, and members who asked to delete their acc
 - **Cancelled and expired invitations are deleted**, not kept. There is no daily issue limit: the lifetime slot cap is the only one.
 - **Lists use keyset pagination** and opaque cursors. Mutations that can repeat (signals, follows) are idempotent through unique constraints.
 - **Visibility.** Any list of entries excludes deleted entries, hides moderator-hidden entries from everyone but the author and staff, requires an active author, and respects blocks in both directions.
-- **Soft delete with tombstones** for entries and comments; account deletion purges content, uploads and the Clerk user after a 30 day grace period, or at once when a founder deletes the account (`deleteAccountNow`, same erasure, which also frees GitHub, ORCID and domain connections).
+- **Soft delete with tombstones** for entries and comments; account deletion purges content, uploads and the Clerk user after a 30 day grace period, or at once when a founder deletes the account (`deleteAccountNow`, same erasure, which also frees GitHub, ORCID and domain connections). A member who invited nobody is then removed completely, with the invitation they joined with, so the inviter's slot is returned; one who invited someone stays as a "Former member" tombstone so the lineage below holds.
 - **No third-party scripts.** The Content Security Policy is built per request in `proxy.ts` (`lib/security/csp.ts`).
 
 ## Uploads and media

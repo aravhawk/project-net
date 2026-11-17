@@ -117,8 +117,8 @@ export default function TermsPage() {
           <p>
             You can delete your account at any time in Settings. Nothing is removed for 30 days. To cancel during that
             time, sign in and choose Cancel deletion. After that your profile, entries, comments, images and other content are
-            deleted. A bare record that the account existed, without your name, email or content, stays so that
-            invitation records remain intact. If you ask us to remove an account right away, for example because you
+            deleted. If you invited someone, a bare record that the account existed, without your name, email or content, stays so that
+            their invitation records remain intact. If you did not, nothing of the account stays, and the person who invited you gets their invitation back. If you ask us to remove an account right away, for example because you
             made two by mistake, a founder can delete it at once, with the same result and without the 30 days.
           </p>
           <p>
