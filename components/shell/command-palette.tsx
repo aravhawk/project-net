@@ -53,7 +53,7 @@ export function openPalette() {
  * separate search page. Cmd/Ctrl+K or "/" opens it, and so does any page URL with `?search=1` (the installed app's
  * Search shortcut). "g" then a letter goes to a page, "n" starts an entry, "j" and "k" walk a feed.
  */
-export function CommandPalette({ handle, staff, founder = false }: { handle: string; staff: boolean; founder?: boolean }) {
+export function CommandPalette({ handle, staff, administrator = false }: { handle: string; staff: boolean; administrator?: boolean }) {
   const router = useRouter();
   const { setTheme } = useTheme();
   const [open, setOpen] = useState(false);
@@ -109,10 +109,10 @@ export function CommandPalette({ handle, staff, founder = false }: { handle: str
       { id: "basics", label: "How it works here", group: "Help", icon: LightbulbIcon, run: () => go("/welcome") },
       { id: "report-bug", label: "Report a bug", group: "Help", icon: BugIcon, run: () => go("/report-bug") },
     ];
-    if (founder) list.splice(8, 0, nav("admin", "Admin", "/admin", ShieldStarIcon));
+    if (administrator) list.splice(8, 0, nav("admin", "Admin", "/admin", ShieldStarIcon));
     if (staff) list.splice(8, 0, nav("mod", "Moderation", "/mod", ShieldCheckIcon));
     return list;
-  }, [go, handle, staff, founder, setTheme]);
+  }, [go, handle, staff, administrator, setTheme]);
 
   const q = query.trim();
   const items = useMemo<Command[]>(() => {

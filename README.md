@@ -6,7 +6,7 @@
 
 ## What it is
 
-- **Invitation only.** No public sign-up. Every member holds ten invitations for life (the founders are uncapped), so everyone who joins carries the name of the person who vouched for them.
+- **Invitation only.** No public sign-up. Every member holds ten invitations for life (the administrators are uncapped), so everyone who joins carries the name of the person who vouched for them.
 - **Real names.** Members use their official name. Connecting GitHub, ORCID or a domain earns a verified checkmark; it is optional, and nobody is turned away without one.
 - **Entries, not posts.** Five kinds: projects (with status and updates), research, asks, notes and updates. Markdown with code, math and images.
 - **Spaces and signal.** Join topic spaces, follow people, and give one reaction, a *Signal*, that says "this deserves attention". No ads, no algorithmic feed.
@@ -44,7 +44,7 @@ You need Node 24 and pnpm 11. Nothing else: with no environment variables the ap
 
 ```bash
 pnpm install
-pnpm seed:dev    # founders, ten members in an invite tree, sample entries
+pnpm seed:dev    # administrators, ten members in an invite tree, sample entries
 pnpm dev         # http://localhost:3000, sign in at /sign-in
 ```
 

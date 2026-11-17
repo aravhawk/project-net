@@ -69,7 +69,7 @@ export async function issueInvite(db: Db, issuerId: string, input: IssueInput = 
       if (email && email === issuer.email) throw new UserError("That is your own email address.", "invalid_email");
 
       // The only limit is the lifetime slot cap (10 + extra_slots, counted from the last time they left outreach).
-      // Founders and outreach members have none. There is no daily limit.
+      // Administrators and outreach members have none. There is no daily limit.
       if (!hasUnlimitedInvites(issuer.role)) {
         const slots = await getSlotSummary(tx, issuerId);
         if (slots.available <= 0) throw new UserError("You have no invitations left.", "no_slots");

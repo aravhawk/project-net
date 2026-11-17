@@ -123,7 +123,7 @@ export default function PrivacyPage() {
             invited someone, a bare record that the account existed, with no name, email or content, stays so the
             invitation records of the people you invited remain intact. If you did not, nothing of the account stays, and
             the invitation you joined with is deleted, which gives your inviter the place back.
-            A founder can also delete an account straight away, for example when someone asks us to remove a duplicate
+            An administrator can also delete an account straight away, for example when someone asks us to remove a duplicate
             account. The same things are deleted at once, and the GitHub, ORCID and domain connections it held are freed
             to be connected to another account.
             Short-lived counters and backups age out on their own, and some records of moderation decisions may be kept

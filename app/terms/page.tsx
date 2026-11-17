@@ -119,7 +119,7 @@ export default function TermsPage() {
             time, sign in and choose Cancel deletion. After that your profile, entries, comments, images and other content are
             deleted. If you invited someone, a bare record that the account existed, without your name, email or content, stays so that
             their invitation records remain intact. If you did not, nothing of the account stays, and the person who invited you gets their invitation back. If you ask us to remove an account right away, for example because you
-            made two by mistake, a founder can delete it at once, with the same result and without the 30 days.
+            made two by mistake, an administrator can delete it at once, with the same result and without the 30 days.
           </p>
           <p>
             We may suspend or end your access if you break these terms or the code of conduct, or if we have to in order

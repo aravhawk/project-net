@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { MagnifyingGlassIcon, UsersIcon } from "@phosphor-icons/react/dist/ssr";
 import { ROLES } from "@/lib/roles";
-import { requireFounder } from "@/lib/auth/viewer";
+import { requireAdministrator } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { listMembers, type AdminMemberRow } from "@/lib/admin/members";
 import { pick, type SearchParams } from "@/lib/feed/params";
@@ -24,7 +24,7 @@ function oneOf<T extends string>(v: string | undefined, list: readonly T[]): T |
 }
 
 export default async function AdminMembersPage({ searchParams }: { searchParams: SearchParams }) {
-  const viewer = await requireFounder();
+  const viewer = await requireAdministrator();
   const sp = await searchParams;
   const q = (pick(sp.q) ?? "").trim().slice(0, 80);
   const role = oneOf(pick(sp.role), ROLES);
@@ -49,7 +49,7 @@ export default async function AdminMembersPage({ searchParams }: { searchParams:
   };
 
   return (
-    <ConsoleSection title="Members" description={`${total.toLocaleString("en")} ${total === 1 ? "member" : "members"}${filtered ? " match" : ""}. Open a member to act on their account. Founders are changed from the command line, not here.`}>
+    <ConsoleSection title="Members" description={`${total.toLocaleString("en")} ${total === 1 ? "member" : "members"}${filtered ? " match" : ""}. Open a member to act on their account. Administrators are changed from the command line, not here.`}>
       <form action="/admin" method="get" role="search" className="grid gap-3 px-4 pb-6 sm:grid-cols-2 sm:px-6 lg:grid-cols-[minmax(0,1fr)_11rem_13rem_auto] lg:items-end">
         <Field label="Search" htmlFor="m-q" className="sm:col-span-2 lg:col-span-1">
           <Input id="m-q" name="q" type="search" defaultValue={q} autoComplete="off" />
@@ -150,7 +150,7 @@ function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: st
                 </td>
                 <td role="cell" data-label="Role" className={`${cell} md:w-44`}>
                   {m.role === "founder" ? (
-                    <span className="text-ink-2">Founder</span>
+                    <span className="text-ink-2">Administrator</span>
                   ) : editable ? (
                     <RoleSelect memberId={m.id} name={m.legalName} role={m.role} />
                   ) : (

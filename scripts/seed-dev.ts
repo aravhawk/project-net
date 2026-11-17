@@ -16,11 +16,11 @@ import { createComment } from "../lib/comments/service";
 import { createEntry } from "../lib/entries/service";
 import { setSignal } from "../lib/entries/social";
 import { generateInviteCode, issueInvite } from "../lib/invites/service";
-import { ensureLaunchSpaces, joinSpaces, readFounderSpecs, syncMemberNumbers, upsertFounder, type FounderSpec } from "./lib/provision";
+import { ensureLaunchSpaces, joinSpaces, readAdministratorSpecs, syncMemberNumbers, upsertAdministrator, type AdministratorSpec } from "./lib/provision";
 import { ASKS, COMMENTS, MEMBERS, NOTES, PROJECTS, RESEARCH, SIGNALS, type SpaceSlug } from "./seed-data";
 
 /**
- * Local development seed: three founders, eight international members in an invitation tree (all verified, onboarded,
+ * Local development seed: three administrators, eight international members in an invitation tree (all verified, onboarded,
  * in spaces, following each other), then three weeks of realistic work posted through the real entry services.
  *
  *   pnpm seed:dev
@@ -29,10 +29,10 @@ import { ASKS, COMMENTS, MEMBERS, NOTES, PROJECTS, RESEARCH, SIGNALS, type Space
  * `./load-env` lets `server-only` modules load outside Next.js.
  */
 
-const DEFAULT_FOUNDERS: FounderSpec[] = [
-  { email: "founder.one@joinpn.com", name: "Founder One", handle: "founderone", memberNo: 0 },
-  { email: "founder.two@joinpn.com", name: "Founder Two", handle: "foundertwo", memberNo: 1 },
-  { email: "founder.three@joinpn.com", name: "Founder Three", handle: "founderthree", memberNo: 2 },
+const DEFAULT_ADMINISTRATORS: AdministratorSpec[] = [
+  { email: "founder.one@joinpn.com", name: "Administrator One", handle: "founderone", memberNo: 0 },
+  { email: "founder.two@joinpn.com", name: "Administrator Two", handle: "foundertwo", memberNo: 1 },
+  { email: "founder.three@joinpn.com", name: "Administrator Three", handle: "founderthree", memberNo: 2 },
 ];
 
 const at = (daysAgo: number, hour = 10, minute = 0) => {
@@ -55,12 +55,12 @@ async function main() {
     return;
   }
 
-  // ---------------------------------------------------------------- founders and spaces
-  const envFounders = readFounderSpecs(process.env);
-  const founderSpecs = [...envFounders, ...DEFAULT_FOUNDERS.slice(envFounders.length)].slice(0, 3);
+  // ---------------------------------------------------------------- administrators and spaces
+  const envAdministrators = readAdministratorSpecs(process.env);
+  const administratorSpecs = [...envAdministrators, ...DEFAULT_ADMINISTRATORS.slice(envAdministrators.length)].slice(0, 3);
   const people = new Map<string, User>();
-  for (const [i, spec] of founderSpecs.entries()) {
-    const { user } = await upsertFounder(db, spec, `dev:${spec.email}`);
+  for (const [i, spec] of administratorSpecs.entries()) {
+    const { user } = await upsertAdministrator(db, spec, `dev:${spec.email}`);
     people.set(`f${i + 1}`, user);
   }
   await syncMemberNumbers(db);
@@ -230,8 +230,8 @@ async function main() {
   const bound = await issueInvite(db, f1.id, { email: "invitee.one@example.org", note: "Seeded for testing the join flow" });
   const open = await issueInvite(db, f1.id, { note: "Seeded shareable link" });
 
-  console.log(`Seeded ${people.size} members (${MEMBERS.length} plus 2 founders), ${ids.size} entries, ${COMMENTS.length} comments, ${signalCount} signals.`);
-  console.log(`Founders: ${founderSpecs.map((f) => f.email).join(", ")}`);
+  console.log(`Seeded ${people.size} members (${MEMBERS.length} plus 2 administrators), ${ids.size} entries, ${COMMENTS.length} comments, ${signalCount} signals.`);
+  console.log(`Administrators: ${administratorSpecs.map((f) => f.email).join(", ")}`);
   console.log(`Sign in at /sign-in with any member email, for example ${MEMBERS[0].email}.`);
   console.log(`Try joining with: /join/${open.code} (any email), or /join/${bound.code} (invitee.one@example.org).`);
 }

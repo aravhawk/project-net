@@ -27,14 +27,14 @@ describe("admin services", () => {
     member = await makeUser(db, { invitedById: founder.id });
   });
 
-  it("only founders manage roles, and only member, outreach and moderator", async () => {
+  it("only administrators manage roles, and only member, outreach and moderator", async () => {
     await expect(setMemberRole(db, mod.id, member.id, "moderator")).rejects.toMatchObject({ code: "forbidden" });
     await setMemberRole(db, founder.id, member.id, "moderator");
     expect((await db.select().from(users).where(eq(users.id, member.id)))[0].role).toBe("moderator");
     await expect(setMemberRole(db, founder.id, founder.id, "member")).rejects.toMatchObject({ code: "forbidden" });
     const other = await makeUser(db, { role: "founder" });
     await expect(setMemberRole(db, founder.id, other.id, "member")).rejects.toMatchObject({ code: "forbidden" });
-    // @ts-expect-error founder is not assignable
+    // @ts-expect-error administrator is not assignable
     await expect(setMemberRole(db, founder.id, member.id, "founder")).rejects.toMatchObject({ code: "invalid" });
     expect((await db.select().from(auditLog).where(eq(auditLog.action, "user.role"))).length).toBe(1);
   });
@@ -56,11 +56,11 @@ describe("admin services", () => {
         expect.stringContaining("You are no longer on outreach."),
       ]),
     );
-    // The founder who made the change is not told about it.
+    // The administrator who made the change is not told about it.
     expect(await db.select().from(notifications).where(eq(notifications.userId, founder.id))).toHaveLength(0);
   });
 
-  it("a founder can put a member on outreach and back, and a moderator can still act on them", async () => {
+  it("an administrator can put a member on outreach and back, and a moderator can still act on them", async () => {
     await setMemberRole(db, founder.id, member.id, "outreach");
     expect((await db.select().from(users).where(eq(users.id, member.id)))[0].role).toBe("outreach");
     expect((await getSlotSummary(db, member.id)).unlimited).toBe(true);
@@ -130,7 +130,7 @@ describe("admin services", () => {
     await issueInvite(db, founder.id, { email: null, note: "" });
     await issueInvite(db, founder.id, { email: "someone@example.org", note: "" });
     const rows = (await listMembers(db, {})).rows;
-    expect(rows.find((r) => r.id === founder.id)?.slots).toEqual({ cap: null, used: 2 }) // founders are uncapped;
+    expect(rows.find((r) => r.id === founder.id)?.slots).toEqual({ cap: null, used: 2 }) // administrators are uncapped;
     expect(rows.find((r) => r.id === member.id)?.slots).toEqual({ cap: 10, used: 0 });
   });
 
@@ -144,7 +144,7 @@ describe("admin services", () => {
     expect((await listMembers(db, { q: "100%_" })).rows).toHaveLength(0);
   });
 
-  it("builds the invite tree from the founders down", async () => {
+  it("builds the invite tree from the administrators down", async () => {
     const grandchild = await makeUser(db, { invitedById: member.id });
     const { roots, total } = await getInviteTree(db);
     expect(total).toBe(4);

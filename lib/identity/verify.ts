@@ -143,7 +143,7 @@ export async function recordVerification(db: Db, input: RecordVerificationInput)
 }
 
 /**
- * Note a failed GitHub or ORCID connection in the audit log (`verification.fail`) so founders can see what is going
+ * Note a failed GitHub or ORCID connection in the audit log (`verification.fail`) so administrators can see what is going
  * wrong (the member sees the same code, e.g. "Error V110"). Only failures on our side or in the provider setup are
  * recorded, not a member pressing Cancel. Best effort: rate limited per member and it never throws, so a problem here
  * cannot turn a failed connection into a worse one. `detail` is our own text or an error type, never a driver message.

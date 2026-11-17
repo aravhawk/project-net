@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireFounder } from "@/lib/auth/viewer";
+import { requireAdministrator } from "@/lib/auth/viewer";
 import { Page, PageHeader } from "@/components/shell/page";
 import { ConsoleNav, type ConsoleNavItem } from "@/components/admin/console-nav";
 
@@ -13,9 +13,9 @@ const ITEMS: ConsoleNavItem[] = [
   { href: "/admin/audit", label: "Audit log" },
 ];
 
-/** Founders only. Each page below calls requireFounder again, and every service re-loads the actor. */
+/** Administrators only. Each page below calls requireAdministrator again, and every service re-loads the actor. */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  await requireFounder();
+  await requireAdministrator();
   return (
     <Page wide>
       <PageHeader title="Admin" />

@@ -80,7 +80,7 @@ export async function flaggerWeight(
 /**
  * Flag an entry or comment. Weighting (SPEC 5): 0 when the flagger is the author's direct inviter or invitee
  * (lineage can't brigade), 1.5 for flaggers with 3 or more upheld flags, otherwise 1. Flagging your own content is not allowed.
- * When open weight reaches FLAG_HIDE_THRESHOLD the item is hidden pending review, except founders' content, which is only queued.
+ * When open weight reaches FLAG_HIDE_THRESHOLD the item is hidden pending review, except administrators' content, which is only queued.
  */
 export async function flagContent(
   db: Db,

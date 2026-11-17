@@ -33,7 +33,7 @@ function validate(input: SpaceInput) {
   return { name, description, position };
 }
 
-/** Founders only. The slug is derived from the name once and never changes afterwards. */
+/** Administrators only. The slug is derived from the name once and never changes afterwards. */
 export async function createSpace(db: Db, actorId: string, input: SpaceInput) {
   const actor = await loadActor(db, actorId, "founder");
   const { name, description, position } = validate(input);

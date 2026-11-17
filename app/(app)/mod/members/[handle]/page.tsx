@@ -135,7 +135,7 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
         ))}
       </dl>
 
-      <ConsoleSection title="Actions" description="Only a founder can lift a ban or delete an account.">
+      <ConsoleSection title="Actions" description="Only an administrator can lift a ban or delete an account.">
         <div className="px-4 sm:px-6">
           {blocked ? (
             <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">{blocked}</p>

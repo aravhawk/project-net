@@ -88,7 +88,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <Suspense fallback={null}>
         <NavigationProgress />
       </Suspense>
-      <CommandPalette handle={viewer.handle} staff={isStaff(viewer)} founder={viewer.role === "founder"} />
+      <CommandPalette handle={viewer.handle} staff={isStaff(viewer)} administrator={viewer.role === "founder"} />
     </div>
   );
 }

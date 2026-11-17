@@ -76,14 +76,14 @@ export type ReinstateOptions = {
 
 /**
  * Lift a suspension or a ban inside an open transaction. Back to active when the member had been activated before,
- * otherwise back to pending verification. Suspensions can be lifted by any staff member, bans only by a founder.
+ * otherwise back to pending verification. Suspensions can be lifted by any staff member, bans only by an administrator.
  * Closes any appeal still waiting, notifies the member and audits. Open invites deleted by a ban stay deleted and
- * a slot taken from the inviter is not given back automatically (a founder can do that from Invite slots).
+ * a slot taken from the inviter is not given back automatically (an administrator can do that from Invite slots).
  */
 export async function reinstateInTx(tx: Tx, actor: User, target: User, opts: ReinstateOptions) {
   const banned = target.status === "banned";
   if (!banned && target.status !== "suspended") throw new UserError("This member isn’t suspended or banned.", "invalid");
-  if (banned && actor.role !== "founder") throw new UserError("Only a founder can lift a ban.", "forbidden");
+  if (banned && actor.role !== "founder") throw new UserError("Only an administrator can lift a ban.", "forbidden");
 
   const next = target.activatedAt ? "active" : "pending_verification";
   const patch: Partial<typeof users.$inferInsert> = { status: next };
@@ -134,7 +134,7 @@ export async function unsuspendMember(db: Db, actorId: string, targetId: string,
   });
 }
 
-/** Founders only. Lifts a ban. The reason is mandatory, audited, and the member is told. */
+/** Administrators only. Lifts a ban. The reason is mandatory, audited, and the member is told. */
 export async function liftBan(db: Db, actorId: string, targetId: string, reasonInput: string) {
   const actor = await loadActor(db, actorId, "founder");
   const reason = cleanReason(reasonInput);
@@ -154,10 +154,10 @@ export type BanOptions = {
 /**
  * Ban a member. Revokes their open invites so no new accounts can enter through them, tells their inviter,
  * and optionally takes one slot from the inviter (slot_grants -1 and users.extra_slots - 1). Everything is
- * audited. Only a founder can lift a ban later (liftBan).
+ * audited. Only an administrator can lift a ban later (liftBan).
  *
  * Accountability cascade (SPEC 3): the inviter is told, neutrally, that someone they invited was removed. The message
- * carries no name and no reason. A slot is taken only for a spam or abuse ban (penalizeInviter), never from a founder.
+ * carries no name and no reason. A slot is taken only for a spam or abuse ban (penalizeInviter), never from an administrator.
  */
 export async function banMember(db: Db, actorId: string, targetId: string, opts: BanOptions) {
   const actor = await loadActor(db, actorId, "staff");
@@ -177,7 +177,7 @@ export async function banMember(db: Db, actorId: string, targetId: string, opts:
     if (target.invitedById) {
       const [inviter] = await tx.select().from(users).where(eq(users.id, target.invitedById)).for("update");
       if (inviter) {
-        // Founders are never changed through the console, so no slot is taken from them.
+        // Administrators are never changed through the console, so no slot is taken from them.
         if (opts.penalizeInviter && inviter.role !== "founder") {
           await tx.insert(slotGrants).values({
             userId: inviter.id,

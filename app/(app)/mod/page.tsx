@@ -76,13 +76,13 @@ function MemberReportRow({ group: g, viewer }: { group: MemberReportGroup; viewe
   const canDismiss = !self && !(viewer.role === "moderator" && isStaffRole(g.role));
   const canAct = !deleted && memberActionBlock(viewer, { id: g.memberId, role: g.role }) === null;
   const note = self
-    ? "These reports are about you. Another founder reviews them."
+    ? "These reports are about you. Another administrator reviews them."
     : !canDismiss
-      ? "Only a founder can review reports about a moderator or founder."
+      ? "Only an administrator can review reports about a moderator or administrator."
       : deleted
         ? "This account was deleted. Dismiss the reports."
         : g.role === "founder"
-          ? "Founders can’t be changed from the console. You can dismiss or resolve these reports."
+          ? "Administrators can’t be changed from the console. You can dismiss or resolve these reports."
           : null;
   return (
     <article

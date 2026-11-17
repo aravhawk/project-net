@@ -35,9 +35,9 @@ export function MemberActions({
   openInvites: number;
   inviterName: string | null;
   canPenalizeInviter: boolean;
-  /** Only founders can lift a ban. The server enforces it too. */
+  /** Only administrators can lift a ban. The server enforces it too. */
   canLiftBan: boolean;
-  /** Only founders can delete an account. The server enforces it too. */
+  /** Only administrators can delete an account. The server enforces it too. */
   canDelete: boolean;
 }) {
   const [action, setAction] = useState<Action | null>(null);
@@ -60,7 +60,7 @@ export function MemberActions({
       <>
         <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">
           {name} is banned and can’t sign in. Their open invites were revoked and stay revoked.
-          {canLiftBan ? " Only a founder can lift a ban, and the reason is kept in the audit log." : " Only a founder can lift a ban."}
+          {canLiftBan ? " Only an administrator can lift a ban, and the reason is kept in the audit log." : " Only an administrator can lift a ban."}
         </p>
         {canLiftBan || canDelete ? (
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -166,7 +166,7 @@ const COPY: Record<Action, { title: (n: string) => string; body: (n: string) => 
   },
   ban: {
     title: (n) => `Ban ${n}`,
-    body: (n) => `${n} is removed from the network and can’t sign in. Only a founder can lift a ban later.`,
+    body: (n) => `${n} is removed from the network and can’t sign in. Only an administrator can lift a ban later.`,
     confirm: "Ban member",
     pending: "Banning",
     done: "Member banned",
@@ -315,8 +315,8 @@ function ActionDialog({
 }
 
 /**
- * A founder erases an account at once. One confirming press, no reason to type: the dialog says exactly what goes, and
- * the server re-checks that the actor is a founder and the target is neither a founder nor themselves.
+ * An administrator erases an account at once. One confirming press, no reason to type: the dialog says exactly what goes, and
+ * the server re-checks that the actor is an administrator and the target is neither an administrator nor themselves.
  */
 function DeleteDialog({ memberId, name, onClose }: { memberId: string; name: string; onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
