@@ -9,8 +9,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Lint, typecheck and each test shard run as separate jobs, so they start together on their own runners and the run
+# takes as long as the slowest one. Every job installs its own dependencies from the pnpm cache.
 jobs:
-  check:
+  lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -21,14 +23,47 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Lint and typecheck do not depend on each other, so run them side by side. Both must pass.
-      - name: Lint and typecheck
-        run: |
-          pnpm lint & lint=$!
-          pnpm typecheck & types=$!
-          wait $lint; lint_status=$?
-          wait $types; types_status=$?
-          exit $(( lint_status || types_status ))
-      - run: pnpm vitest run --pool=forks --maxWorkers=2
+      - run: pnpm lint
+
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+
+  test:
+    name: test (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run --pool=forks --maxWorkers=2 --shard=${{ matrix.shard }}/4
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+
+  # One stable name to require in branch rules, whatever the number of shards.
+  check:
+    if: always()
+    needs: [lint, typecheck, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          [ "${{ needs.lint.result }}" = success ] && [ "${{ needs.typecheck.result }}" = success ] && [ "${{ needs.test.result }}" = success ]

@@ -169,7 +169,7 @@ function ActorName({ actor, text }: { actor: { legalName: string; verified: bool
   return (
     <span className="font-medium text-ink">
       {actor.legalName}
-      <VerifiedMark className="mx-0.5 inline-block align-text-bottom" />
+      <VerifiedMark className="ml-1 inline-block -translate-y-[0.1em] align-middle" />
       {text.slice(actor.legalName.length)}{" "}
     </span>
   );
