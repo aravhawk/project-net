@@ -5,6 +5,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { users, type User } from "@/lib/db/schema";
 import { getIdentity, getIdentityEmail } from "./identity";
+import { isStaffRole } from "@/lib/roles";
 import { activateLegacyPending } from "./legacy";
 
 /**
@@ -29,7 +30,7 @@ export const getViewer = cache(async (): Promise<User | null> => {
 });
 
 export function isStaff(user: Pick<User, "role">) {
-  return user.role === "moderator" || user.role === "founder";
+  return isStaffRole(user.role);
 }
 export function isFounder(user: Pick<User, "role">) {
   return user.role === "founder";

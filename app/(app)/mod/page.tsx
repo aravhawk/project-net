@@ -12,6 +12,8 @@ import { EmptyState } from "@/components/shell/page";
 import { StaffMember } from "@/components/moderation/staff-member";
 import { FlagActions } from "@/components/moderation/review-actions";
 import { MemberReportActions } from "@/components/moderation/report-actions";
+import { isStaffRole, type Role } from "@/lib/roles";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export const metadata: Metadata = { title: "Flags" };
 
@@ -40,7 +42,7 @@ export default async function FlagsPage() {
               <ol className="divide-y divide-rule border-y border-rule">
                 {groups.map((g) => (
                   <li key={g.key}>
-                    <FlagGroupRow group={g} canAct={viewer.role === "founder" || g.authorRole === "member"} />
+                    <FlagGroupRow group={g} canAct={viewer.role === "founder" || !isStaffRole(g.authorRole)} />
                   </li>
                 ))}
               </ol>
@@ -68,17 +70,17 @@ export default async function FlagsPage() {
   );
 }
 
-function MemberReportRow({ group: g, viewer }: { group: MemberReportGroup; viewer: { id: string; role: "member" | "moderator" | "founder" } }) {
+function MemberReportRow({ group: g, viewer }: { group: MemberReportGroup; viewer: { id: string; role: Role } }) {
   const deleted = g.status === "deleted";
   const self = viewer.id === g.memberId;
-  const canDismiss = !self && !(viewer.role === "moderator" && g.role !== "member");
+  const canDismiss = !self && !(viewer.role === "moderator" && isStaffRole(g.role));
   const canAct = !deleted && memberActionBlock(viewer, { id: g.memberId, role: g.role }) === null;
   const note = self
     ? "These reports are about you. Another founder reviews them."
     : !canDismiss
       ? "Only a founder can review reports about a moderator or founder."
       : deleted
-        ? "This account was deleted by the member. Dismiss the reports."
+        ? "This account was deleted. Dismiss the reports."
         : g.role === "founder"
           ? "Founders can’t be changed from the console. You can dismiss or resolve these reports."
           : null;
@@ -100,6 +102,7 @@ function MemberReportRow({ group: g, viewer }: { group: MemberReportGroup; viewe
           {g.member && !deleted ? (
             <Link href={`/mod/members/${g.member.handle}`} className="underline-offset-4 hover:underline">
               {g.member.legalName}
+              {g.member.verified ? <VerifiedMark className="ml-1.5 inline-block size-5 align-baseline" /> : null}
             </Link>
           ) : (
             "Former member"

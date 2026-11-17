@@ -10,6 +10,7 @@ import {
   MagnifyingGlassIcon,
   PlusIcon,
   ShieldCheckIcon,
+  ShieldStarIcon,
   SquaresFourIcon,
   TicketIcon,
   UserIcon,
@@ -19,6 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { openPalette } from "@/components/shell/command-palette";
 import { SearchShortcut, useModifierKey } from "@/components/shell/shortcut";
+import { isStaffRole, type Role } from "@/lib/roles";
 
 export type NavViewer = {
   handle: string;
@@ -27,7 +29,7 @@ export type NavViewer = {
   avatarUrl: string | null;
   /** Has connected GitHub, ORCID or a domain: shows the checkmark beside the name. */
   verified: boolean;
-  role: "member" | "moderator" | "founder";
+  role: Role;
   invitesAvailable: number;
 };
 
@@ -45,7 +47,9 @@ export function navItems(v: NavViewer): Item[] {
     { href: `/u/${v.handle}`, label: "Profile", icon: UserIcon },
     { href: "/settings", label: "Settings", icon: GearSixIcon },
   ];
-  if (v.role !== "member") items.push({ href: "/mod", label: "Moderation", icon: ShieldCheckIcon, match: (p) => p.startsWith("/mod") || p.startsWith("/admin") });
+  if (isStaffRole(v.role)) items.push({ href: "/mod", label: "Moderation", icon: ShieldCheckIcon, match: (p) => p.startsWith("/mod") });
+  // Founders only: the console for members, invite slots, spaces and the audit log. A tab of its own, apart from Moderation.
+  if (v.role === "founder") items.push({ href: "/admin", label: "Admin", icon: ShieldStarIcon, match: (p) => p.startsWith("/admin") });
   return items;
 }
 

@@ -8,6 +8,7 @@ import type { MemberRef } from "@/components/member/member-name";
 import { renderBio } from "@/lib/markdown";
 import { getFollowCounts } from "@/lib/social/follows";
 import { listSharedCollectionsByHandle, type CollectionSummary } from "@/lib/collections/service";
+import type { Role } from "@/lib/roles";
 
 export type ProfileBadge = {
   provider: "github" | "orcid" | "domain";
@@ -17,7 +18,7 @@ export type ProfileBadge = {
 
 export type Profile = {
   ref: MemberRef;
-  role: "member" | "moderator" | "founder";
+  role: Role;
   /** Status is active. Staff can open other profiles, but a member who is not active shares no collections. */
   active: boolean;
   bio: string | null;

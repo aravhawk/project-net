@@ -42,7 +42,7 @@ describe("listMyInvites", () => {
 
     const [row] = await listMyInvites(db, me.id);
     expect(row.status).toBe("redeemed");
-    expect(row.redeemedBy).toEqual({ handle: "grace_h", legalName: "Grace Hopper" });
+    expect(row.redeemedBy).toEqual({ handle: "grace_h", legalName: "Grace Hopper", verified: false });
 
     const invitees = await listInvitees(db, me.id);
     expect(invitees.map((i) => i.id).sort()).toEqual([joined.id, pending.id].sort());
@@ -53,6 +53,7 @@ describe("listMyInvites", () => {
     expect(invitees.find((i) => i.id === joined.id)?.verified).toBe(false);
     await db.insert(verifications).values({ userId: joined.id, provider: "orcid", externalId: "0000-0002-1825-0097" });
     expect((await listInvitees(db, me.id)).find((i) => i.id === joined.id)?.verified).toBe(true);
+    expect((await listMyInvites(db, me.id))[0].redeemedBy?.verified).toBe(true);
   });
 });
 

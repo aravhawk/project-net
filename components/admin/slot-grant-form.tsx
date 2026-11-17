@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, useTransition } from "react";
+import { VerifiedMark } from "@/components/member/verified-mark";
 import { MagnifyingGlassIcon, SpinnerGapIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { grantSlotsAction, lookupMemberAction } from "@/app/actions/admin";
@@ -8,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { STATUS_LABEL } from "@/lib/moderation/labels";
 
-type Found = { id: string; handle: string; legalName: string; status: string; unlimited: boolean; available: number; cap: number };
+type Found = { id: string; handle: string; legalName: string; verified: boolean; status: string; unlimited: boolean; available: number; cap: number };
 
 /**
  * Two steps on one form: find the member by handle (so the founder sees who they are about to change and how many
@@ -97,7 +98,10 @@ export function SlotGrantForm() {
       {found ? (
         <form onSubmit={save} noValidate className="grid gap-5 border-t border-rule pt-5">
           <div className="grid gap-0.5">
-            <p className="text-[17px] font-medium text-ink">{found.legalName}</p>
+            <p className="flex items-center gap-1.5 text-[17px] font-medium text-ink">
+              {found.legalName}
+              {found.verified ? <VerifiedMark className="size-4" /> : null}
+            </p>
             <p className="text-[14px] text-ink-3">
               @{found.handle}, {STATUS_LABEL[found.status]?.toLowerCase() ?? found.status}.{" "}
               {found.unlimited ? "Founder, unlimited invitations." : `${found.available} of ${found.cap} slots free.`}

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
 import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
+import type { Role } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "All saved" };
 
@@ -39,7 +40,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Search
   );
 }
 
-async function SavedFeed({ viewer, scope }: { viewer: { id: string; role: "member" | "moderator" | "founder" }; scope: FeedScope }) {
+async function SavedFeed({ viewer, scope }: { viewer: { id: string; role: Role }; scope: FeedScope }) {
   const page = await loadFeedPage(await getDb(), feedViewer(viewer), scope);
   if (page.cards.length === 0) {
     return scope.kind ? (

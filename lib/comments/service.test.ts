@@ -12,7 +12,7 @@ import { createEntry } from "@/lib/entries/service";
 import { FieldError } from "@/lib/entries/validation";
 
 let db: Db;
-type A = { id: string; role: "member" | "moderator" | "founder" };
+type A = { id: string; role: "member" | "outreach" | "moderator" | "founder" };
 let ada: A, grace: A, linus: A, mod: A;
 let entryId: string;
 

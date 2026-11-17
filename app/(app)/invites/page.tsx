@@ -7,7 +7,7 @@ import { StubRow } from "@/components/invite/stub-row";
 import { Page, PageHeader, RailSection } from "@/components/shell/page";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
-import { APP_URL, INVITE_DAILY_LIMIT, INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN, inviteLinkBase } from "@/lib/env";
+import { APP_URL, INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN, inviteLinkBase } from "@/lib/env";
 import { longDate, memberNo, plural } from "@/lib/format";
 import { inviteUrl } from "@/lib/invites/email";
 import { inviteLinkPrefix } from "@/lib/invites/link";
@@ -69,7 +69,7 @@ export default async function InvitesPage() {
         title="Invitations"
         description={
           slots.unlimited
-            ? "As a founder you can invite without limit."
+            ? viewer.role === "outreach" ? "You are on outreach, so you can invite without limit." : "As a founder you can invite without limit."
             : "Ten for life. An accepted invitation is spent; an unused one comes back."
         }
       />
@@ -100,7 +100,7 @@ export default async function InvitesPage() {
         </h2>
         <InviteIssueForm available={slots.unlimited ? 1 : slots.available} linkPrefix={inviteLinkPrefix(inviteLinkBase, APP_URL)} ttlDays={{ bound: INVITE_TTL_DAYS_BOUND, open: INVITE_TTL_DAYS_OPEN }} />
         <p className="mt-5 max-w-[56ch] text-[13px] leading-relaxed text-ink-3">
-          Invite people you’d vouch for.{slots.unlimited ? null : ` Up to ${INVITE_DAILY_LIMIT} a day.`}
+          Invite people you’d vouch for.
         </p>
       </section>
 

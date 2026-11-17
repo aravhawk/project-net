@@ -9,6 +9,8 @@ import { ConsoleSection } from "@/components/admin/section";
 import { EmptyState } from "@/components/shell/page";
 import { StaffMember } from "@/components/moderation/staff-member";
 import { AppealActions } from "@/components/moderation/report-actions";
+import { isStaffRole, type Role } from "@/lib/roles";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export const metadata: Metadata = { title: "Appeals" };
 
@@ -58,7 +60,10 @@ export default async function AppealsPage() {
                         Open member
                       </Link>
                     ) : null}
-                    <span className="text-[13px] text-ink-3">{a.reviewer ? `by ${a.reviewer.legalName}` : ""}</span>
+                    <span className="text-[13px] text-ink-3">
+                      {a.reviewer ? `by ${a.reviewer.legalName}` : ""}
+                      {a.reviewer?.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
+                    </span>
                   </p>
                   {a.response ? <p className="max-w-[62ch] text-[14px] leading-snug text-ink-2">{a.response}</p> : null}
                 </div>
@@ -71,11 +76,11 @@ export default async function AppealsPage() {
   );
 }
 
-function AppealRow({ appeal: a, viewerRole }: { appeal: StaffAppeal; viewerRole: "member" | "moderator" | "founder" }) {
+function AppealRow({ appeal: a, viewerRole }: { appeal: StaffAppeal; viewerRole: Role }) {
   const banned = a.memberStatus === "banned";
   const deleted = a.memberStatus === "deleted";
   const name = a.member?.legalName ?? "this member";
-  const canDecide = !deleted && (viewerRole === "founder" ? a.memberRole !== "founder" : !banned && a.memberRole === "member");
+  const canDecide = !deleted && (viewerRole === "founder" ? a.memberRole !== "founder" : !banned && !isStaffRole(a.memberRole));
   return (
     <article aria-label={`Appeal from ${name}`} className="grid gap-5 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-10">
       <div className="grid min-w-0 content-start gap-4">
@@ -90,6 +95,7 @@ function AppealRow({ appeal: a, viewerRole }: { appeal: StaffAppeal; viewerRole:
             {a.member && !deleted ? (
               <Link href={`/mod/members/${a.member.handle}`} className="underline-offset-4 hover:underline">
                 {a.member.legalName}
+                {a.member.verified ? <VerifiedMark className="ml-1.5 inline-block size-5 align-baseline" /> : null}
               </Link>
             ) : (
               "Former member"

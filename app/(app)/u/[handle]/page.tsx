@@ -11,7 +11,7 @@ import {
   SealCheckIcon,
   SpeakerSlashIcon,
 } from "@phosphor-icons/react/dist/ssr";
-import { requireActiveMember } from "@/lib/auth/viewer";
+import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { getProfileWithCollections, safeUrl, type Profile, type ProfileBadge } from "@/lib/profile/queries";
 import { pick, type SearchParams } from "@/lib/feed/params";
@@ -31,6 +31,7 @@ import { UnderlineTabs } from "@/components/feed/tabs";
 import { MoreEntries } from "@/components/feed/more-entries";
 import { ProjectRow } from "@/components/feed/project-row";
 import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
+import type { Role } from "@/lib/roles";
 
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
   const { handle } = await params;
@@ -58,7 +59,7 @@ export default async function ProfilePage({
   const db = await getDb();
   // Collections sit above the tabs, so they must be known before the first paint: streaming them in later pushed
   // the tabs and the feed down by a whole section. They are read alongside the profile, not after it.
-  const loaded = await getProfileWithCollections(db, handle, { id: viewer.id, staff: viewer.role !== "member" });
+  const loaded = await getProfileWithCollections(db, handle, { id: viewer.id, staff: isStaff(viewer) });
   if (!loaded) notFound();
   const { profile, collections } = loaded;
 
@@ -229,7 +230,7 @@ async function ProfileFeed({
   tab,
   profile,
 }: {
-  viewer: { id: string; role: "member" | "moderator" | "founder" };
+  viewer: { id: string; role: Role };
   scope: ProfileScope;
   tab: Tab;
   profile: Profile;

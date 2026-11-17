@@ -3,11 +3,12 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, gt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, DbOrTx } from "@/lib/db";
-import { auditLog, invites, users, type Invite } from "@/lib/db/schema";
-import { INVITE_DAILY_LIMIT, INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN } from "@/lib/env";
+import { invites, users, type Invite } from "@/lib/db/schema";
+import { INVITE_TTL_DAYS_BOUND, INVITE_TTL_DAYS_OPEN } from "@/lib/env";
 import { isInviteCapExceeded } from "@/lib/db/errors";
 import { UserError } from "@/lib/errors";
 import { audit } from "@/lib/audit";
+import { isStaffRole, type Role } from "@/lib/roles";
 import { getSlotSummary, hasUnlimitedInvites } from "./slots";
 
 /**
@@ -67,27 +68,9 @@ export async function issueInvite(db: Db, issuerId: string, input: IssueInput = 
       }
       if (email && email === issuer.email) throw new UserError("That is your own email address.", "invalid_email");
 
-      // Founders invite without limits: no daily limit and no slot cap.
+      // The only limit is the lifetime slot cap (10 + extra_slots, counted from the last time they left outreach).
+      // Founders and outreach members have none. There is no daily limit.
       if (!hasUnlimitedInvites(issuer.role)) {
-        // Counted from the audit log, not the invites table: cancelled and expired invitations are deleted, but
-        // issuing and cancelling in a loop must not get around the daily limit (each issue is also an email).
-        const [{ issued }] = await tx
-          .select({ issued: sql<number>`count(*)`.mapWith(Number) })
-          .from(auditLog)
-          .where(
-            and(
-              eq(auditLog.actorId, issuerId),
-              eq(auditLog.action, "invite.issue"),
-              gt(auditLog.createdAt, sql`now() - interval '24 hours'`),
-            ),
-          );
-        if (issued >= INVITE_DAILY_LIMIT) {
-          throw new UserError(
-            `You can issue ${INVITE_DAILY_LIMIT} invitations in 24 hours. Try again later.`,
-            "rate_limited",
-          );
-        }
-
         const slots = await getSlotSummary(tx, issuerId);
         if (slots.available <= 0) throw new UserError("You have no invitations left.", "no_slots");
       }
@@ -117,12 +100,12 @@ export async function issueInvite(db: Db, issuerId: string, input: IssueInput = 
 // ---------------------------------------------------------------- revoke / expire
 export async function revokeInvite(
   db: Db,
-  actor: { id: string; role: "member" | "moderator" | "founder" },
+  actor: { id: string; role: Role },
   inviteId: string,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const [invite] = await tx.select().from(invites).where(eq(invites.id, inviteId)).for("update");
-    const staff = actor.role !== "member";
+    const staff = isStaffRole(actor.role);
     if (!invite || (invite.issuerId !== actor.id && !staff)) throw new UserError("Invitation not found.", "not_found");
     if (invite.status === "redeemed") throw new UserError("This invitation has already been accepted.", "already_redeemed");
     // A cancelled invitation is deleted outright (code, email and note included): nothing about it is kept.

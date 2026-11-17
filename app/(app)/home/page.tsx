@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CompassIcon, SquaresFourIcon } from "@phosphor-icons/react/dist/ssr";
-import { requireActiveMember } from "@/lib/auth/viewer";
+import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import type { User } from "@/lib/db/schema";
 import { getViewerSlotSummary } from "@/lib/invites/slots";
@@ -22,6 +22,7 @@ import { MoreEntries } from "@/components/feed/more-entries";
 import { DiscoverNote } from "@/components/feed/discover-note";
 import { FeedSkeleton, FeedSuspense, RailSkeleton } from "@/components/feed/skeleton";
 import { VerifiedMark } from "@/components/member/verified-mark";
+import type { Role } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -57,7 +58,7 @@ export default async function HomePage({ searchParams }: { searchParams: SearchP
   );
 }
 
-async function HomeFeed({ viewer, scope }: { viewer: { id: string; role: "member" | "moderator" | "founder" }; scope: FeedScope }) {
+async function HomeFeed({ viewer, scope }: { viewer: { id: string; role: Role }; scope: FeedScope }) {
   const db = await getDb();
   const page = await loadFeedPage(db, feedViewer(viewer), scope);
 
@@ -133,7 +134,7 @@ async function HomeRail({ viewer }: { viewer: Pick<User, "id" | "role" | "extraS
   // The slot summary is the one the shell already asked for in this request, so this is two queries, not four.
   const [spaces, recent, slots] = await Promise.all([
     listJoinedSpaces(db, viewer.id),
-    recentMembers(db, { id: viewer.id, staff: viewer.role !== "member" }, 5),
+    recentMembers(db, { id: viewer.id, staff: isStaff(viewer) }, 5),
     getViewerSlotSummary(viewer),
   ]);
   return (

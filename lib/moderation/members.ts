@@ -24,7 +24,7 @@ export function cleanReason(reason: string | null | undefined, required = true):
 export async function lockTarget(tx: Tx, actor: User, targetId: string): Promise<User> {
   const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
   if (!target) throw new UserError("That member doesn’t exist.", "not_found");
-  if (target.status === "deleted") throw new UserError("This account was deleted by the member. Nothing can be changed.", "invalid");
+  if (target.status === "deleted") throw new UserError("This account was deleted. Nothing can be changed.", "invalid");
   assertCanActOnMember(actor, target);
   return target;
 }

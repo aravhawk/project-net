@@ -5,6 +5,7 @@ import { flags, users } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { audit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
+import { isStaffRole } from "@/lib/roles";
 import { assertCanActOnMember, loadActor } from "./authz";
 import { FLAG_DETAIL_MAX, FLAG_REASONS, flaggerWeight, type FlagReason } from "./flags";
 import { applySuspend, applyWarn, cleanReason } from "./members";
@@ -65,11 +66,11 @@ export async function resolveUserReports(db: Db, actorId: string, targetId: stri
     if (target.id === actor.id) throw new UserError("You can’t review reports about your own account.", "forbidden");
 
     if (resolution.kind === "warn" || resolution.kind === "suspend") {
-      if (target.status === "deleted") throw new UserError("This account was deleted by the member. Nothing can be changed.", "invalid");
+      if (target.status === "deleted") throw new UserError("This account was deleted. Nothing can be changed.", "invalid");
       assertCanActOnMember(actor, target);
       if (resolution.kind === "warn") await applyWarn(tx, actor, target, reason!);
       else await applySuspend(tx, actor, target, reason!);
-    } else if (actor.role === "moderator" && target.role !== "member") {
+    } else if (actor.role === "moderator" && isStaffRole(target.role)) {
       throw new UserError("Only a founder can review reports about a moderator or founder.", "forbidden");
     }
 

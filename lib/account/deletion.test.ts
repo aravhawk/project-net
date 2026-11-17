@@ -29,7 +29,7 @@ import {
 } from "@/lib/db/schema";
 import { screenHandle } from "@/lib/identity/screening";
 import { getProfile } from "@/lib/profile/queries";
-import { cancelAccountDeletion, GRACE_MS, listDueAccounts, purgeAccount, purgeDueAccounts, requestAccountDeletion, type PurgeDeps } from "./deletion";
+import { cancelAccountDeletion, deleteAccountNow, GRACE_MS, listDueAccounts, purgeAccount, purgeDueAccounts, requestAccountDeletion, type PurgeDeps } from "./deletion";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 
@@ -338,5 +338,75 @@ describe("deleted members", () => {
     const viewer = await makeUser(db);
     const gone = await makeUser(db, { status: "deleted", handle: "former_9", legalName: "Former member", identityId: null });
     expect(await getProfile(db, gone.handle, { id: viewer.id, staff: false })).toBeNull();
+  });
+});
+
+describe("a founder deleting an account on the spot", () => {
+  let db: Db;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+  it("erases it now, releases every connected account, and keeps only the tombstone", async () => {
+    const w = await world(db);
+    const d = deps();
+    await db.insert(verifications).values({ userId: w.a.id, provider: "orcid", externalId: "0000-0001-2345-6789", handle: "0000-0001-2345-6789" });
+    expect(w.a.status).toBe("active");
+
+    const res = await deleteAccountNow(db, w.founder.id, w.a.id, d);
+    expect(res.released.sort()).toEqual(["GitHub", "ORCID"]);
+    expect(d.identities).toEqual(["user_ada"]);
+    expect(d.deleted.length).toBeGreaterThan(0);
+
+    const [a] = await db.select().from(users).where(eq(users.id, w.a.id));
+    expect(a).toMatchObject({ status: "deleted", legalName: "Former member", identityId: null, bio: null, role: "member" });
+    expect(a.email).toMatch(/^deleted\+.*@invalid\.local$/);
+    expect(await db.select().from(entries).where(eq(entries.authorId, w.a.id))).toHaveLength(0);
+    expect(await db.select().from(domainClaims).where(eq(domainClaims.userId, w.a.id))).toHaveLength(0);
+    expect(await db.select().from(invites).where(eq(invites.id, w.open.id))).toHaveLength(0);
+    // The lineage stays: the founder's invitation of ada is still there.
+    expect((await db.select().from(invites).where(eq(invites.id, w.inviteIn.id)))[0].status).toBe("redeemed");
+    const log = await db.select().from(auditLog).where(eq(auditLog.action, "account.delete"));
+    expect(log).toHaveLength(1);
+    expect(log[0].actorId).toBe(w.founder.id);
+
+    // The released GitHub and ORCID accounts can be linked to a new account straight away.
+    const fresh = await makeUser(db, { handle: "ada_two", email: "a2@example.org", identityId: "user_ada_two" });
+    await expect(
+      db.insert(verifications).values([
+        { userId: fresh.id, provider: "github", externalId: "42", handle: "ada" },
+        { userId: fresh.id, provider: "orcid", externalId: "0000-0001-2345-6789", handle: "0000-0001-2345-6789" },
+      ]),
+    ).resolves.toBeTruthy();
+  });
+
+  it("works even when the member never asked for deletion, and on a banned or pending account", async () => {
+    const w = await world(db);
+    await db.update(users).set({ status: "banned" }).where(eq(users.id, w.b.id));
+    await expect(deleteAccountNow(db, w.founder.id, w.b.id, deps())).resolves.toBeTruthy();
+    expect((await db.select().from(users).where(eq(users.id, w.b.id)))[0].status).toBe("deleted");
+  });
+
+  it("is for founders only, never on a founder or yourself, and not twice", async () => {
+    const w = await world(db);
+    const d = deps();
+    const mod = await makeUser(db, { role: "moderator" });
+    await expect(deleteAccountNow(db, mod.id, w.a.id, d)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(deleteAccountNow(db, w.a.id, w.b.id, d)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(deleteAccountNow(db, w.founder.id, w.founder.id, d)).rejects.toMatchObject({ code: "forbidden" });
+    const other = await makeUser(db, { role: "founder" });
+    await expect(deleteAccountNow(db, w.founder.id, other.id, d)).rejects.toMatchObject({ code: "forbidden" });
+    expect(d.identities).toEqual([]);
+    expect((await db.select().from(users).where(eq(users.id, w.a.id)))[0].status).toBe("active");
+
+    await deleteAccountNow(db, w.founder.id, w.a.id, d);
+    await expect(deleteAccountNow(db, w.founder.id, w.a.id, d)).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("leaves everything in place when the identity provider fails", async () => {
+    const w = await world(db);
+    const failing: PurgeDeps = { deleteObject: async () => {}, deleteIdentity: async () => { throw new Error("clerk down"); } };
+    await expect(deleteAccountNow(db, w.founder.id, w.a.id, failing)).rejects.toThrow("clerk down");
+    expect((await db.select().from(users).where(eq(users.id, w.a.id)))[0].status).toBe("active");
+    expect(await db.select().from(verifications).where(eq(verifications.userId, w.a.id))).toHaveLength(1);
   });
 });

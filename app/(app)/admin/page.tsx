@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { MagnifyingGlassIcon, UsersIcon } from "@phosphor-icons/react/dist/ssr";
+import { ROLES } from "@/lib/roles";
 import { requireFounder } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { listMembers, type AdminMemberRow } from "@/lib/admin/members";
@@ -12,10 +13,10 @@ import { RoleSelect } from "@/components/admin/role-select";
 import { EmptyState } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export const metadata: Metadata = { title: "Members" };
 
-const ROLES = ["member", "moderator", "founder"] as const;
 const STATUSES = ["active", "pending_verification", "suspended", "banned", "deleted"] as const;
 
 function oneOf<T extends string>(v: string | undefined, list: readonly T[]): T | undefined {
@@ -129,7 +130,7 @@ function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: st
         </thead>
         <tbody role="rowgroup" className="block divide-y divide-rule md:table-row-group">
           {rows.map((m) => {
-            const editable = m.role !== "founder" && m.id !== viewerId && m.status !== "deleted" && (m.status === "active" || m.role === "moderator");
+            const editable = m.role !== "founder" && m.id !== viewerId && m.status !== "deleted" && (m.status === "active" || m.role === "moderator" || m.role === "outreach");
             const former = m.status === "deleted";
             return (
               <tr key={m.id} role="row" className="grid gap-1.5 py-4 transition-colors hover:bg-paper-2/50 md:table-row md:py-0">
@@ -138,7 +139,10 @@ function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: st
                 </td>
                 <td role="cell" className={`${cell} md:max-w-[17rem]`}>
                   <Link href={`/mod/members/${m.handle}`} className="grid min-w-0 gap-0.5 hover:[&>span:first-child]:underline">
-                    <span className="truncate font-medium text-ink">{m.legalName}</span>
+                    <span className="flex min-w-0 items-center gap-1">
+                      <span className="truncate font-medium text-ink">{m.legalName}</span>
+                      {m.verified ? <VerifiedMark /> : null}
+                    </span>
                     <span className="truncate text-[13px] text-ink-3">
                       {former ? "Deleted account" : <>@{m.handle} <span className="hidden lg:inline">· {m.email}</span></>}
                     </span>
@@ -148,7 +152,7 @@ function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: st
                   {m.role === "founder" ? (
                     <span className="text-ink-2">Founder</span>
                   ) : editable ? (
-                    <RoleSelect memberId={m.id} name={m.legalName} role={m.role as "member" | "moderator"} />
+                    <RoleSelect memberId={m.id} name={m.legalName} role={m.role} />
                   ) : (
                     <span className="text-ink-2">{ROLE_LABEL[m.role]}</span>
                   )}
@@ -160,6 +164,7 @@ function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: st
                   {m.inviter ? (
                     <Link href={`/mod/members/${m.inviter.handle}`} className="text-ink-2 hover:text-ink hover:underline">
                       {m.inviter.legalName}
+                      {m.inviter.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
                     </Link>
                   ) : (
                     <span className="text-ink-3">Founding</span>

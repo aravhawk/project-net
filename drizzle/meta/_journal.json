@@ -57,6 +57,20 @@
       "when": 1794864927605,
       "tag": "0007_push_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794876135764,
+      "tag": "0008_outreach_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794880811082,
+      "tag": "0009_invite_reset",
+      "breakpoints": true
     }
   ]
 }

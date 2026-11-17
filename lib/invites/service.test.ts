@@ -3,8 +3,9 @@ import { and, eq, sql } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { auditLog, invites, users } from "@/lib/db/schema";
+import { invites, users } from "@/lib/db/schema";
 import { getSlotSummary, slotSummaryFor } from "./slots";
+import { grantSlots, setMemberRole } from "@/lib/admin/members";
 import {
   INVITE_CODE_RE,
   expireInvites,
@@ -22,18 +23,6 @@ let db: Db;
 beforeEach(async () => {
   db = await createTestDb();
 });
-
-/** Backdate the rolling 24h window (it is counted from the audit log) so slot-cap tests can issue more than three invites. */
-async function ageInvites(issuerId: string) {
-  await db
-    .update(invites)
-    .set({ createdAt: sql`now() - interval '2 days'` })
-    .where(eq(invites.issuerId, issuerId));
-  await db
-    .update(auditLog)
-    .set({ createdAt: sql`now() - interval '2 days'` })
-    .where(and(eq(auditLog.actorId, issuerId), eq(auditLog.action, "invite.issue")));
-}
 
 describe("invite codes", () => {
   it("generates Crockford PN-XXXX-XXXX codes", () => {
@@ -81,36 +70,30 @@ describe("issueInvite", () => {
     await expect(issueInvite(db, issuer.id, { email: issuer.email })).rejects.toMatchObject({ code: "invalid_email" });
   });
 
-  it("allows at most 3 issued in a rolling 24 hours, even when cancelled ones are deleted", async () => {
+  it("has no daily limit: the only limit is the lifetime cap, and cancelling returns the slot", async () => {
     const issuer = await makeUser(db);
-    const first = await issueInvite(db, issuer.id);
-    await issueInvite(db, issuer.id);
-    await issueInvite(db, issuer.id);
-    await expect(issueInvite(db, issuer.id)).rejects.toMatchObject({ code: "rate_limited" });
-    await revokeInvite(db, issuer, first.id);
-    expect(await db.select().from(invites).where(eq(invites.id, first.id))).toHaveLength(0);
-    await expect(issueInvite(db, issuer.id)).rejects.toMatchObject({ code: "rate_limited" });
+    const issued = [];
+    for (let i = 0; i < 10; i++) issued.push(await issueInvite(db, issuer.id)); // ten in a row, same day
+    await expect(issueInvite(db, issuer.id)).rejects.toMatchObject({ code: "no_slots" });
+    await revokeInvite(db, issuer, issued[0].id);
+    expect(await db.select().from(invites).where(eq(invites.id, issued[0].id))).toHaveLength(0);
+    await expect(issueInvite(db, issuer.id)).resolves.toBeTruthy();
   });
 
   it("enforces the slot cap (10 + extra_slots)", async () => {
     const issuer = await makeUser(db);
-    for (let batch = 0; batch < 3; batch++) {
-      for (let i = 0; i < 3; i++) await issueInvite(db, issuer.id);
-      await ageInvites(issuer.id);
-    }
-    await issueInvite(db, issuer.id); // 10th
+    for (let i = 0; i < 10; i++) await issueInvite(db, issuer.id);
     const slots = await getSlotSummary(db, issuer.id);
     expect(slots).toMatchObject({ cap: 10, pending: 10, available: 0 });
-    await ageInvites(issuer.id);
     await expect(issueInvite(db, issuer.id)).rejects.toMatchObject({ code: "no_slots" });
 
     await db.update(users).set({ extraSlots: 1 }).where(eq(users.id, issuer.id));
     await expect(issueInvite(db, issuer.id)).resolves.toBeTruthy();
   });
 
-  it("founders have no slot cap and no daily limit", async () => {
+  it("founders have no slot cap", async () => {
     const founder = await makeUser(db, { role: "founder" });
-    for (let i = 0; i < 15; i++) await issueInvite(db, founder.id); // well past 3 a day and 10 total
+    for (let i = 0; i < 15; i++) await issueInvite(db, founder.id); // well past 10 total
     const slots = await getSlotSummary(db, founder.id);
     expect(slots).toMatchObject({ unlimited: true, cap: Infinity, available: Infinity, pending: 15 });
 
@@ -122,6 +105,81 @@ describe("issueInvite", () => {
     // A moderator is still capped like any member.
     const mod = await makeUser(db, { role: "moderator" });
     expect(await getSlotSummary(db, mod.id)).toMatchObject({ unlimited: false, cap: 10 });
+  });
+
+  it("outreach members have no slot cap, and no staff powers", async () => {
+    const outreach = await makeUser(db, { role: "outreach" });
+    for (let i = 0; i < 15; i++) await issueInvite(db, outreach.id);
+    expect(await getSlotSummary(db, outreach.id)).toMatchObject({ unlimited: true, cap: Infinity, available: Infinity, pending: 15 });
+    // The database backstop agrees.
+    await expect(
+      db.insert(invites).values({ code: "PN-OUTR-0001", issuerId: outreach.id, expiresAt: new Date(Date.now() + 86_400_000) }),
+    ).resolves.toBeTruthy();
+
+    // Unlimited invitations do not let them cancel anyone else's invitation.
+    const other = await makeUser(db);
+    const theirs = await issueInvite(db, other.id);
+    await expect(revokeInvite(db, outreach, theirs.id)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("an outreach member can cancel their own invitations but never anyone else's, before or after a demotion", async () => {
+    const founder = await makeUser(db, { role: "founder" });
+    const outreach = await makeUser(db, { role: "outreach" });
+    const other = await makeUser(db);
+    const theirs = await issueInvite(db, other.id);
+    const mine = [await issueInvite(db, outreach.id), await issueInvite(db, outreach.id)];
+    for (let i = 0; i < 13; i++) await issueInvite(db, outreach.id); // 15 open, far past the ordinary 10
+
+    await expect(revokeInvite(db, outreach, theirs.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(revokeInvite(db, outreach, mine[0].id)).resolves.toBeUndefined();
+    expect(await db.select().from(invites).where(eq(invites.id, mine[0].id))).toHaveLength(0);
+
+    await setMemberRole(db, founder.id, outreach.id, "member");
+    const demoted = { id: outreach.id, role: "member" as const };
+    await expect(revokeInvite(db, demoted, theirs.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(revokeInvite(db, demoted, mine[1].id)).resolves.toBeUndefined();
+    expect(await db.select().from(invites).where(eq(invites.id, theirs.id))).toHaveLength(1);
+  });
+
+  it("leaving outreach starts the count over: earlier invitations stay acceptable, then only 10 more can be sent", async () => {
+    const founder = await makeUser(db, { role: "founder" });
+    const outreach = await makeUser(db, { role: "outreach" });
+    for (let i = 0; i < 14; i++) await issueInvite(db, outreach.id);
+    const old = await issueInvite(db, outreach.id, { email: "late@example.org" });
+    // Two of the earlier invitations were already accepted while on outreach.
+    const earlier = await db.select().from(invites).where(eq(invites.issuerId, outreach.id));
+    for (const e of earlier.slice(0, 2)) await db.update(invites).set({ status: "redeemed" }).where(eq(invites.id, e.id));
+    expect(await getSlotSummary(db, outreach.id)).toMatchObject({ unlimited: true, redeemed: 2, pending: 13 });
+
+    await setMemberRole(db, founder.id, outreach.id, "member");
+    const [row] = await db.select().from(users).where(eq(users.id, outreach.id));
+    expect(row.inviteResetAt).toBeInstanceOf(Date);
+    // Nothing from before counts: a fresh 10.
+    expect(await getSlotSummary(db, outreach.id)).toMatchObject({ unlimited: false, cap: 10, redeemed: 0, pending: 0, available: 10 });
+
+    // The old pending invitations still work: someone can accept one after the demotion.
+    await reserveInvite(db, old.code, "late@example.org");
+    const newcomer = await makeUser(db, { email: "late@example.org", status: "pending_verification" });
+    await db.transaction((tx) => redeemInvite(tx, { inviteId: old.id, email: "late@example.org", redeemedById: newcomer.id }));
+    expect((await db.select().from(invites).where(eq(invites.id, old.id)))[0].status).toBe("redeemed");
+    expect((await getSlotSummary(db, outreach.id)).redeemed).toBe(0); // still does not count
+
+    for (let i = 0; i < 10; i++) await issueInvite(db, outreach.id);
+    await expect(issueInvite(db, outreach.id)).rejects.toMatchObject({ code: "no_slots" });
+    // The database backstop agrees.
+    await expect(
+      db.insert(invites).values({ code: "PN-RSET-0001", issuerId: outreach.id, expiresAt: new Date(Date.now() + 86_400_000) }),
+    ).rejects.toThrow();
+
+    // A founder can still raise the cap by hand.
+    await grantSlots(db, founder.id, outreach.id, 2, "Earned it");
+    expect((await getSlotSummary(db, outreach.id)).available).toBe(2);
+    await expect(issueInvite(db, outreach.id)).resolves.toBeTruthy();
+
+    // Going back to outreach and out again resets once more.
+    await setMemberRole(db, founder.id, outreach.id, "outreach");
+    await setMemberRole(db, founder.id, outreach.id, "member");
+    expect(await getSlotSummary(db, outreach.id)).toMatchObject({ pending: 0, available: 12 });
   });
 
   it("the database trigger blocks inserts past the cap even if the service is bypassed", async () => {
@@ -136,24 +194,16 @@ describe("issueInvite", () => {
     await expect(insert(99)).rejects.toThrow(/invite_cap_exceeded|Failed query/);
   });
 
-  it("concurrent issuance cannot exceed the cap or the daily limit", async () => {
+  it("concurrent issuance cannot exceed the cap", async () => {
     const issuer = await makeUser(db);
-    const results = await Promise.allSettled(Array.from({ length: 12 }, () => issueInvite(db, issuer.id)));
-    const ok = results.filter((r) => r.status === "fulfilled").length;
-    expect(ok).toBe(3);
-    const slots = await getSlotSummary(db, issuer.id);
-    expect(slots.pending).toBe(3);
-
-    // Backdate and race against the slot cap itself (7 left).
-    await ageInvites(issuer.id);
-    await ageInvites(issuer.id);
-    const rest = await Promise.allSettled(Array.from({ length: 12 }, () => issueInvite(db, issuer.id)));
-    expect(rest.filter((r) => r.status === "fulfilled").length).toBe(3);
+    const results = await Promise.allSettled(Array.from({ length: 14 }, () => issueInvite(db, issuer.id)));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(10);
+    expect((await getSlotSummary(db, issuer.id)).pending).toBe(10);
     const [{ n }] = await db
       .select({ n: sql<number>`count(*)`.mapWith(Number) })
       .from(invites)
       .where(eq(invites.issuerId, issuer.id));
-    expect(n).toBeLessThanOrEqual(10);
+    expect(n).toBe(10);
   });
 });
 

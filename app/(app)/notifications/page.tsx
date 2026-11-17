@@ -14,6 +14,7 @@ import { Avatar } from "@/components/member/avatar";
 import { Button } from "@/components/ui/button";
 import { MarkSeen } from "@/components/notifications/mark-seen";
 import { NotificationLink } from "@/components/notifications/notification-link";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export const metadata: Metadata = { title: "Notifications" };
 
@@ -147,7 +148,7 @@ function Row({ n, now }: { n: RowItem; now: Date }) {
         </span>
       )}
       <span className="min-w-0 flex-1 text-[15px] leading-snug text-ink-2">
-        {n.parts.actor ? <span className="font-medium text-ink">{n.parts.actor} </span> : null}
+        {n.parts.actor ? <ActorName actor={n.actor} text={n.parts.actor} /> : null}
         {n.parts.verb}
         {n.parts.object ? <span className="font-medium text-ink"> {n.parts.object}</span> : null}
       </span>
@@ -179,5 +180,20 @@ function Row({ n, now }: { n: RowItem; now: Date }) {
       {marker}
       {body}
     </div>
+  );
+}
+
+/**
+ * The actor in a notification sentence. A grouped one reads "Ada and 3 others": the checkmark belongs to the first
+ * name, so it goes right after it, not at the end of the group.
+ */
+function ActorName({ actor, text }: { actor: { legalName: string; verified: boolean } | null; text: string }) {
+  if (!actor?.verified || !text.startsWith(actor.legalName)) return <span className="font-medium text-ink">{text} </span>;
+  return (
+    <span className="font-medium text-ink">
+      {actor.legalName}
+      <VerifiedMark className="mx-0.5 inline-block align-text-bottom" />
+      {text.slice(actor.legalName.length)}{" "}
+    </span>
   );
 }

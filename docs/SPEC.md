@@ -42,11 +42,12 @@ Federation/ActivityPub, native mobile apps, DMs, video hosting, paid tiers, publ
   - Accepted invite: slot consumed permanently.
   - Expired (14 days if bound to an email, 7 days for an open link) or cancelled unused invitation: slot returned, and the invitation is **deleted** (code, email and note are not kept). Only accepted invitations remain, as lineage.
 - Invites are single-use codes, e.g. `PN-7K2M-QX9D`, optionally bound to an email address (bound invites only work for that email, verified at signup). Unbound links are allowed but expire after 7 days.
-- **Founders**: three co-founders (members No. 0000, 0001 and 0002), created via CLI seed (`pnpm founders:create`), with **equal, top-level `founder` role**. Founders have **unlimited invitations** (no slot cap and no daily limit, enforced in the service layer and the database trigger) plus full admin. Founders cannot be demoted, suspended or banned through the UI; changing a founder requires the CLI. Admin/founder may grant extra slots (`slot_grants`), audited.
+- **Outreach**: a role a founder can give an active member (Admin > Members). Outreach members have **unlimited invitations** (no slot cap, enforced in the service layer and the database trigger) because their job is to find people to join. It carries no moderation or admin power, no extra view of anyone's account, and it is never shown publicly. Moderators act on them like any member. **Leaving outreach resets the invitation count** (`users.invite_reset_at`): invitations sent before that stay valid and can still be accepted, but no longer take a slot, so the member gets the ordinary 10 from then on (`extra_slots` grants and penalties are kept, and a founder can raise the cap by hand with Invite slots).
+- **Founders**: three co-founders (members No. 0000, 0001 and 0002), created via CLI seed (`pnpm founders:create`), with **equal, top-level `founder` role**. Founders have **unlimited invitations** (no slot cap, enforced in the service layer and the database trigger) plus full admin. Founders cannot be demoted, suspended or banned through the UI; changing a founder requires the CLI. Admin/founder may grant extra slots (`slot_grants`), audited.
 - **Invite tree**: every user has `invited_by`. Who invited a member is **never shown publicly**: not on profiles, not in feeds. A member sees their own inviter and invitees; staff and founders see the whole tree in the admin console.
 - **Accountability**: strikes against a member (confirmed severe violation) cascade as a warning to their inviter; a banned member's unaccepted invites are deleted and their inviter loses one slot permanently on a spam/abuse ban (admin discretion, audited). Inviter may be notified a guest was removed.
 - **No probation period [DECIDED by owner].** New members can invite immediately after registering. Abuse is contained by invite rate limits, the lineage accountability above, moderation, and optional verification instead.
-- Invite activity is rate limited (max 3 issued per 24h, counted from the audit log so cancelling cannot get around it; founders are exempt) to prevent bulk dumps.
+- **There is no daily limit on invitations.** The only limit is the lifetime cap of 10 (founders and outreach members have none), so slot accounting alone prevents bulk dumps.
 
 ### 3.2 Invite gating with Clerk **[DECIDED]**
 - Clerk sign-up is **restricted**: the sign-in/sign-up UI is only reachable from `/join/CODE` after our server validates the code. We create a Clerk **invitation/sign-up ticket** bound to that code (and email if bound), so an account cannot be created by going to Clerk's hosted routes directly.
@@ -116,7 +117,7 @@ In-app (polled inbox), email digest, and optional web push per device (Settings 
 
 - **Code of conduct, terms of service and privacy policy** acknowledged at signup, with a confirmation that the member is at least 13 (`lib/identity/register.ts`, `MIN_AGE`). Each acceptance is stored with a timestamp (`users.coc_accepted_at`, `terms_accepted_at`, `age_confirmed_at`). The documents are the public pages `/terms` and `/privacy` (`app/terms`, `app/privacy`); change `LEGAL_UPDATED` in `lib/legal.ts` when either changes.
 - **Reports** on entries/comments/users with reason; queue for mods.
-- **Roles**: `member`, `steward` (per space), `moderator`, `admin`, `founder`. Founders moderate at launch.
+- **Roles**: `member`, `steward` (per space), `outreach`, `moderator`, `admin`, `founder`. Founders moderate at launch.
 - **Community flagging with auto-hide [DECIDED by owner]**: any active member can flag an entry/comment. When distinct flaggers reach a threshold (default **3**, weighted so flaggers with prior upheld flags count more and flaggers in the author's invite chain/same-IP-hash don't count), the item is **auto-hidden** (collapsed with "hidden pending review") and enters the mod queue. Moderators uphold (stays hidden, strike) or restore (item returns, flag-abuse tracked against flaggers). Auto-hide never applies to founders' content and never deletes. Flag volume is rate limited (20/day) to block brigading; coordinated false flagging is a sanctionable offense.
 - **Actions**: hide content, warn, mute (time-limited), suspend, ban. All logged in `mod_actions` with reason and actor. Appeals by email form.
 - **Rate limits** (per user, enforced server-side): posts 10/day, comments 100/day, follows 100/day.
@@ -218,7 +219,7 @@ Domain logic lives in `lib/<domain>` as pure service functions taking a `db` han
 users(id, member_no serial unique, handle citext unique, email citext unique, email_verified_at,
       clerk_user_id unique, display_name, bio, avatar_key, links jsonb, location, pronouns,
       legal_name, name_review_status enum(auto_ok,pending,approved,rejected),
-      role enum(member,moderator,admin,founder), status enum(active,suspended,banned,deleted) (pending_verification still exists in the enum, unused),
+      role enum(member,outreach,moderator,admin,founder), status enum(active,suspended,banned,deleted) (pending_verification still exists in the enum, unused),
       invited_by -> users, invite_id -> invites, extra_slots int default 0,
       created_at, last_seen_at, deleted_at)
 invites(id, code unique, issuer_id -> users, bound_email citext null, status enum(open,redeemed) (expired and revoked remain in the enum but are unused: those invitations are deleted),
@@ -259,11 +260,11 @@ Indexes: `entries(created_at desc,id)`, `entries(author_id,created_at)`, GIN on 
 
 **Redeem invite → account**: open `/join/CODE` → code validated (exists, open, unexpired) → the member enters their email, Clerk emails a sign-up link bound to the code → form (handle, **legal name**, code of conduct; handle screened per §5.1) → transactionally create the user (`active`), mark the invite redeemed, set `invited_by`, follow and notify the inviter, queue anything ambiguous for name review → onboarding (optional verification, spaces, a short tour). Verification (§3.1) can happen at any time and only earns the checkmark.
 
-**Issue invite**: Invites page shows slots (used of 10; founders unlimited), waiting and accepted invitations, create (optional email and note) → service checks active status, the daily limit, slot availability (all under a row lock on the issuer) → code generated (Crockford base32, 8 characters, CSPRNG) → optional email from the system with the inviter's name. Cancelling an invitation deletes it.
+**Issue invite**: Invites page shows slots (used of 10; founders unlimited), waiting and accepted invitations, create (optional email and note) → service checks active status and slot availability (all under a row lock on the issuer) → code generated (Crockford base32, 8 characters, CSPRNG) → optional email from the system with the inviter's name. Cancelling an invitation deletes it.
 
 **Publish entry**: composer → Zod validate → sanitize/render markdown → persist → extract mentions/tags/backlinks → enqueue notifications and search indexing → fan-out-on-read for feeds (no precomputed timelines at this scale).
 
-**Account deletion/export**: settings → export (JSON + media zip via job) / delete (30-day grace, then purge; invite slot of inviter not returned).
+**Account deletion/export**: settings → export (JSON + media zip via job) / delete (30-day grace, then purge; invite slot of inviter not returned). A founder can also delete any member (never a founder or themselves) from the member page in the console: the same purge runs at once, so GitHub, ORCID and domain connections are released and the sign-in is removed; only the "Former member" tombstone stays for the lineage.
 
 ---
 

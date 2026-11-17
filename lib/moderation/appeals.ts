@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { loadActor } from "./authz";
 import { lockTarget, reinstateInTx } from "./members";
 import { loadStaffRefs, type StaffRef } from "./queries";
+import type { Role } from "@/lib/roles";
 
 export const APPEAL_MIN = 10;
 export const APPEAL_MAX = 2000;
@@ -137,7 +138,7 @@ export type StaffAppeal = {
   reviewer: StaffRef | null;
   member: StaffRef | null;
   memberStatus: string;
-  memberRole: "member" | "moderator" | "founder";
+  memberRole: Role;
   /** What happened to the account, with the real reason (staff only). */
   notice: AccountNotice;
   /** Earlier appeals from the same member. */

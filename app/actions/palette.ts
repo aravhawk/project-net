@@ -4,16 +4,17 @@ import { getDb } from "@/lib/db";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { toResult } from "@/lib/errors";
 import { feedViewer } from "@/lib/feed/scope";
-import { and, desc, eq, ilike, isNull } from "drizzle-orm";
-import { entries, users } from "@/lib/db/schema";
+import { and, desc, eq, ilike, isNull, sql } from "drizzle-orm";
+import { entries, users, verifications } from "@/lib/db/schema";
 import { mutedOut, searchEntries, searchMembers, searchTags, visibleEntries } from "@/lib/feed/queries";
 import { plural } from "@/lib/format";
 import { rateLimit } from "@/lib/rate-limit";
 
+/** `verified` puts the checkmark after a member's name (the title of a member hit); `metaVerified` after the author named in an entry hit's meta. */
 export type PaletteHit =
-  | { type: "member"; href: string; title: string; meta: string }
+  | { type: "member"; href: string; title: string; meta: string; verified: boolean }
   | { type: "tag"; href: string; title: string; meta: string }
-  | { type: "entry"; href: string; title: string; meta: string };
+  | { type: "entry"; href: string; title: string; meta: string; metaVerified: boolean };
 
 /**
  * Search results for the command palette (there is no search page): a few members, tags and entries matching what was
@@ -41,7 +42,12 @@ export async function paletteSearchAction(query: string) {
       searchTags(db, fv, q, 3),
       searchEntries(db, fv, q, { limit: 5 }),
       db
-        .select({ id: entries.id, title: entries.title, author: users.legalName })
+        .select({
+          id: entries.id,
+          title: entries.title,
+          author: users.legalName,
+          authorVerified: sql<boolean>`exists (select 1 from ${verifications} v where v.user_id = ${users.id})`,
+        })
         .from(entries)
         .innerJoin(users, eq(users.id, entries.authorId))
         .where(and(isNull(entries.deletedAt), ilike(entries.title, like), visibleEntries(fv), mutedOut(fv)))
@@ -50,15 +56,15 @@ export async function paletteSearchAction(query: string) {
     ]);
     const seen = new Set<string>();
     return [
-      ...members.map((m) => ({ type: "member" as const, href: `/u/${m.handle}`, title: m.legalName, meta: `@${m.handle}` })),
+      ...members.map((m) => ({ type: "member" as const, href: `/u/${m.handle}`, title: m.legalName, meta: `@${m.handle}`, verified: m.verified })),
       ...tags.map(tagHit),
       ...[
-        ...titled.map((t) => ({ id: t.id, title: t.title ?? "", meta: t.author })),
-        ...found.cards.map((c) => ({ id: c.id, title: c.title ?? c.excerpt.slice(0, 80), meta: c.author.legalName })),
+        ...titled.map((t) => ({ id: t.id, title: t.title ?? "", meta: t.author, metaVerified: Boolean(t.authorVerified) })),
+        ...found.cards.map((c) => ({ id: c.id, title: c.title ?? c.excerpt.slice(0, 80), meta: c.author.legalName, metaVerified: c.author.verified })),
       ]
         .filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)))
         .slice(0, 6)
-        .map((e) => ({ type: "entry" as const, href: `/e/${e.id}`, title: e.title, meta: e.meta })),
+        .map((e) => ({ type: "entry" as const, href: `/e/${e.id}`, title: e.title, meta: e.meta, metaVerified: e.metaVerified })),
     ];
   });
 }

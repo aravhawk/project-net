@@ -26,6 +26,9 @@ const PROBES: ((sql: Sql) => Promise<boolean>)[] = [
   async (sql) => exists(sql, TERMS_COLUMN),
   async (sql) => exists(sql, "select to_regproc('pn_entry_links') as t"),
   async (sql) => exists(sql, "select to_regclass('public.push_subscriptions') as t"),
+  async (sql) =>
+    exists(sql, "select e.enumlabel as t from pg_enum e join pg_type y on y.oid = e.enumtypid where y.typname = 'role' and e.enumlabel = 'outreach'"),
+  async (sql) => exists(sql, "select column_name as t from information_schema.columns where table_name = 'users' and column_name = 'invite_reset_at'"),
 ];
 
 async function exists(sql: Sql, query: string): Promise<boolean> {

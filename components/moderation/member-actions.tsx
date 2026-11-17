@@ -1,9 +1,9 @@
 "use client";
 
 import { useId, useState, useTransition } from "react";
-import { ArrowCounterClockwiseIcon, BellRingingIcon, ProhibitIcon, PauseCircleIcon, PlayCircleIcon, SpinnerGapIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, BellRingingIcon, ProhibitIcon, PauseCircleIcon, PlayCircleIcon, SpinnerGapIcon, TrashIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { banMemberAction, liftBanAction, suspendMemberAction, unsuspendMemberAction, warnMemberAction } from "@/app/actions/moderation";
+import { banMemberAction, deleteAccountNowAction, liftBanAction, suspendMemberAction, unsuspendMemberAction, warnMemberAction } from "@/app/actions/moderation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/field";
@@ -26,6 +26,7 @@ export function MemberActions({
   inviterName,
   canPenalizeInviter,
   canLiftBan,
+  canDelete,
 }: {
   memberId: string;
   handle: string;
@@ -36,11 +37,22 @@ export function MemberActions({
   canPenalizeInviter: boolean;
   /** Only founders can lift a ban. The server enforces it too. */
   canLiftBan: boolean;
+  /** Only founders can delete an account. The server enforces it too. */
+  canDelete: boolean;
 }) {
   const [action, setAction] = useState<Action | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const deleteControl = canDelete ? (
+    <>
+      <Button type="button" variant="destructive" size="sm" onClick={() => setDeleting(true)}>
+        <TrashIcon aria-hidden /> Delete account
+      </Button>
+      {deleting ? <DeleteDialog memberId={memberId} name={name} onClose={() => setDeleting(false)} /> : null}
+    </>
+  ) : null;
 
   if (status === "deleted") {
-    return <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">This account was deleted by the member. Nothing can be changed.</p>;
+    return <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">This account was deleted. Nothing can be changed.</p>;
   }
 
   if (status === "banned") {
@@ -50,11 +62,14 @@ export function MemberActions({
           {name} is banned and can’t sign in. Their open invites were revoked and stay revoked.
           {canLiftBan ? " Only a founder can lift a ban, and the reason is kept in the audit log." : " Only a founder can lift a ban."}
         </p>
-        {canLiftBan ? (
-          <div className="mt-4">
-            <Button type="button" variant="outline" size="sm" onClick={() => setAction("unban")}>
-              <ArrowCounterClockwiseIcon aria-hidden /> Lift ban
-            </Button>
+        {canLiftBan || canDelete ? (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {canLiftBan ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => setAction("unban")}>
+                <ArrowCounterClockwiseIcon aria-hidden /> Lift ban
+              </Button>
+            ) : null}
+            {deleteControl}
           </div>
         ) : null}
         <ActionDialog
@@ -90,6 +105,7 @@ export function MemberActions({
         <Button type="button" variant="destructive" size="sm" onClick={() => setAction("ban")}>
           <ProhibitIcon aria-hidden /> Ban
         </Button>
+        {deleteControl}
       </div>
 
       <ActionDialog
@@ -293,6 +309,60 @@ function ActionDialog({
             </Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * A founder erases an account at once. One confirming press, no reason to type: the dialog says exactly what goes, and
+ * the server re-checks that the actor is a founder and the target is neither a founder nor themselves.
+ */
+function DeleteDialog({ memberId, name, onClose }: { memberId: string; name: string; onClose: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  function confirm() {
+    if (pending) return;
+    setError(null);
+    start(async () => {
+      const res = await deleteAccountNowAction(memberId);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      const released = res.data.released;
+      toast.success(released.length > 0 ? `Account deleted. ${released.join(", ")} can now be linked elsewhere.` : "Account deleted");
+      onClose();
+    });
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !pending && !o && onClose()}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-md sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className={dialogTitle}>Delete {name}’s account</DialogTitle>
+          <DialogDescription>This happens now and can’t be undone.</DialogDescription>
+        </DialogHeader>
+        <ul className="grid gap-1.5 border-y border-rule py-3 text-[14px] leading-snug text-ink-2">
+          <li>Their projects, entries, comments, images and saved things are erased.</li>
+          <li>Their sign-in is removed. GitHub, ORCID and domains they connected are released, so they can be linked to another account.</li>
+          <li>Open invitations are deleted. The place they held in the invite lineage stays as “Former member”, and whoever invited them keeps that slot spent.</li>
+        </ul>
+        {error ? (
+          <p role="alert" className="text-[13px] leading-snug text-danger">
+            {error}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="button" variant="destructive" onClick={confirm} disabled={pending}>
+            {pending ? <SpinnerGapIcon className="animate-spin motion-reduce:animate-none" aria-hidden /> : <TrashIcon aria-hidden />}
+            {pending ? "Deleting" : "Delete account"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -17,6 +17,7 @@ import { JoinButton } from "@/components/spaces/join-button";
 import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
 import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
+import type { Role } from "@/lib/roles";
 
 type SpaceScope = Extract<FeedScope, { feed: "space" }>;
 
@@ -100,7 +101,7 @@ async function SpaceFeed({
   spaceId,
   slug,
 }: {
-  viewer: { id: string; role: "member" | "moderator" | "founder" };
+  viewer: { id: string; role: Role };
   scope: SpaceScope;
   spaceId: string;
   slug: string;

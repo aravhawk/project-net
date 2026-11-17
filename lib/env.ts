@@ -54,7 +54,6 @@ export const devAuthEnabled =
   (process.env.NODE_ENV !== "production" || (process.env.PN_ALLOW_DEV_AUTH === "1" && !process.env.DATABASE_URL));
 
 export const INVITE_SLOTS = 10;
-export const INVITE_DAILY_LIMIT = 3;
 export const INVITE_TTL_DAYS_BOUND = 14;
 export const INVITE_TTL_DAYS_OPEN = 7;
 export const FLAG_HIDE_THRESHOLD = 3;

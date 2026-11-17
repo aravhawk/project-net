@@ -17,6 +17,7 @@ import { KindFilter } from "@/components/feed/kind-filter";
 import { MoreEntries } from "@/components/feed/more-entries";
 import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
 import { TagActions } from "@/components/social/tag-actions";
+import type { Role } from "@/lib/roles";
 
 function readTag(param: string) {
   try {
@@ -79,7 +80,7 @@ async function TagFeed({
   scope,
   clearHref,
 }: {
-  viewer: { id: string; role: "member" | "moderator" | "founder" };
+  viewer: { id: string; role: Role };
   scope: FeedScope;
   clearHref: string;
 }) {

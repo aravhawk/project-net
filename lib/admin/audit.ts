@@ -7,7 +7,7 @@ import { loadStaffRefs, type StaffRef } from "@/lib/moderation/queries";
 export const AUDIT_PAGE_SIZE = 40;
 
 /** What an audit row acted on, in words and (where a page exists) as a link. */
-export type AuditTarget = { type: string; id: string; label: string; href: string | null };
+export type AuditTarget = { type: string; id: string; label: string; href: string | null; /** Members only: has a verified connection, so the checkmark shows beside the name. */ verified?: boolean };
 
 export type AuditRow = {
   id: string;
@@ -98,7 +98,7 @@ async function resolveTargets(db: DbOrTx, rows: { targetType: string | null; tar
   const ids = (type: string) => [...new Set(rows.filter((r) => r.targetType === type && r.targetId && isUuid(r.targetId)).map((r) => r.targetId!))];
   const [userIds, entryIds, commentIds, spaceIds] = [ids("user"), ids("entry"), ids("comment"), ids("space")];
   const [u, e, c, sp] = await Promise.all([
-    userIds.length ? db.select({ id: users.id, handle: users.handle, name: users.legalName, status: users.status }).from(users).where(inArray(users.id, userIds)) : [],
+    userIds.length ? db.select({ id: users.id, handle: users.handle, name: users.legalName, status: users.status, verified: sql<boolean>`exists (select 1 from verifications v where v.user_id = "users"."id")` }).from(users).where(inArray(users.id, userIds)) : [],
     entryIds.length ? db.select({ id: entries.id, title: entries.title, kind: entries.kind }).from(entries).where(inArray(entries.id, entryIds)) : [],
     commentIds.length ? db.select({ id: comments.id, entryId: comments.entryId }).from(comments).where(inArray(comments.id, commentIds)) : [],
     spaceIds.length ? db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(inArray(spaces.id, spaceIds)) : [],
@@ -110,6 +110,7 @@ async function resolveTargets(db: DbOrTx, rows: { targetType: string | null; tar
       id: x.id,
       label: x.status === "deleted" ? "Former member" : x.name,
       href: `/mod/members/${x.handle}`,
+      verified: x.status !== "deleted" && Boolean(x.verified),
     });
   }
   for (const x of e) out.set(`entry:${x.id}`, { type: "entry", id: x.id, label: x.title || `${x.kind[0].toUpperCase()}${x.kind.slice(1)} entry`, href: `/e/${x.id}` });

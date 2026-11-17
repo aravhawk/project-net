@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/shell/page";
 import { Avatar } from "@/components/member/avatar";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export const metadata: Metadata = { title: "Members" };
 
@@ -72,7 +73,10 @@ function MemberList({ members, label }: { members: StaffRef[]; label: string }) 
           <Link href={`/mod/members/${m.handle}`} className="flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-paper-2/60 sm:px-6">
             <Avatar name={m.legalName} src={m.avatarUrl} size={40} />
             <span className="grid min-w-0 flex-1 gap-0.5">
-              <span className="truncate font-medium text-ink">{m.legalName}</span>
+              <span className="flex min-w-0 items-center gap-1">
+                <span className="truncate font-medium text-ink">{m.legalName}</span>
+                {m.verified ? <VerifiedMark /> : null}
+              </span>
               <span className="truncate text-[13px] text-ink-3">
                 {m.status === "deleted" ? "Deleted account" : `@${m.handle}`}
                 {m.status === "suspended" || m.status === "banned" ? `, ${STATUS_LABEL[m.status].toLowerCase()}` : ""}

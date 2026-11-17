@@ -13,6 +13,7 @@ import { getModerationProvider, type ModerationProvider } from "@/lib/moderation
 import { getHashMatchProvider, type HashMatchProvider, type HashMatchResult } from "@/lib/moderation/hash-match";
 import { classify } from "@/lib/moderation/thresholds";
 import { MAX_UPLOAD_BYTES, moderationImage, processImage, type UploadPurpose } from "./image";
+import { isStaffRole, type Role } from "@/lib/roles";
 
 export type UploadStatus = Upload["status"];
 export type UploadResult = { id: string; status: UploadStatus; url: string | null };
@@ -34,13 +35,13 @@ export function uploadUrl(id: string, status: UploadStatus) {
 
 /** Who may fetch the bytes: anyone active for approved; only the owner and staff for pending/held; nobody for rejected. */
 export function canViewUpload(
-  viewer: { id: string; role: "member" | "moderator" | "founder"; status: string },
+  viewer: { id: string; role: Role; status: string },
   upload: { status: UploadStatus; ownerId: string },
 ) {
   if (viewer.status !== "active") return false;
   if (upload.status === "approved") return true;
   if (upload.status === "pending" || upload.status === "held") {
-    return upload.ownerId === viewer.id || viewer.role === "moderator" || viewer.role === "founder";
+    return upload.ownerId === viewer.id || isStaffRole(viewer.role);
   }
   return false;
 }
