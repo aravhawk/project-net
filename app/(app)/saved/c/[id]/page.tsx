@@ -18,6 +18,7 @@ import { MoreEntries } from "@/components/feed/more-entries";
 import { FeedSkeleton, FeedSuspense } from "@/components/feed/skeleton";
 import { CollectionManage } from "@/components/collections/collection-manage";
 import { VerifiedMark } from "@/components/member/verified-mark";
+import type { Role } from "@/lib/roles";
 
 type Props = { params: Promise<{ id: string }>; searchParams: SearchParams };
 type CollectionScope = Extract<FeedScope, { feed: "collection" }>;
@@ -92,7 +93,7 @@ async function CollectionFeed({
   collectionId,
   owner,
 }: {
-  viewer: { id: string; role: "member" | "moderator" | "founder" };
+  viewer: { id: string; role: Role };
   scope: CollectionScope;
   collectionId: string;
   owner: boolean;

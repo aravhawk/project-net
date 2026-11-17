@@ -6,12 +6,12 @@ import { UserError } from "@/lib/errors";
 import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notify";
 import { loadActor } from "@/lib/moderation/authz";
-import { getSlotSummary, hasUnlimitedInvites } from "@/lib/invites/slots";
+import { getSlotSummary } from "@/lib/invites/slots";
+import { ASSIGNABLE_ROLES, hasUnlimitedInvites, type AssignableRole } from "@/lib/roles";
 
 export const MEMBERS_PAGE_SIZE = 50;
 export const MAX_SLOT_DELTA = 10;
-export const ASSIGNABLE_ROLES = ["member", "moderator"] as const;
-export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
+export { ASSIGNABLE_ROLES, type AssignableRole } from "@/lib/roles";
 
 export type MemberFilters = {
   q?: string;
@@ -30,12 +30,14 @@ export type AdminMemberRow = {
   role: User["role"];
   status: User["status"];
   createdAt: Date;
-  inviter: { handle: string; legalName: string } | null;
-  /** `cap` is null for founders, who have unlimited invitations. */
+  /** Has connected GitHub, ORCID or a domain: the checkmark shows beside the name. */
+  verified: boolean;
+  inviter: { handle: string; legalName: string; verified: boolean } | null;
+  /** `cap` is null for founders and outreach members, who have unlimited invitations. */
   slots: { cap: number | null; used: number };
 };
 
-const inviter = sql`(select jsonb_build_object('handle', i.handle, 'legalName', i.legal_name) from users i where i.id = ${users.invitedById})`;
+const inviter = sql`(select jsonb_build_object('handle', i.handle, 'legalName', i.legal_name, 'verified', exists (select 1 from verifications v where v.user_id = i.id)) from users i where i.id = ${users.invitedById})`;
 
 export async function listMembers(db: DbOrTx, f: MemberFilters): Promise<{ rows: AdminMemberRow[]; total: number; page: number; pages: number }> {
   const conds: SQL[] = [];
@@ -64,8 +66,9 @@ export async function listMembers(db: DbOrTx, f: MemberFilters): Promise<{ rows:
       status: users.status,
       createdAt: users.createdAt,
       extraSlots: users.extraSlots,
-      inviter: sql<{ handle: string; legalName: string } | null>`${inviter}`,
-      used: sql<number>`(select count(*) from ${invites} v where v.issuer_id = "users"."id" and (v.status = 'redeemed' or (v.status = 'open' and v.expires_at > now())))`.mapWith(Number),
+      verified: sql<boolean>`exists (select 1 from verifications v where v.user_id = "users"."id")`,
+      inviter: sql<{ handle: string; legalName: string; verified: boolean } | null>`${inviter}`,
+      used: sql<number>`(select count(*) from ${invites} v where v.issuer_id = "users"."id" and v.created_at >= coalesce("users"."invite_reset_at", '-infinity'::timestamptz) and (v.status = 'redeemed' or (v.status = 'open' and v.expires_at > now())))`.mapWith(Number),
     })
     .from(users)
     .where(where)
@@ -79,26 +82,32 @@ export async function listMembers(db: DbOrTx, f: MemberFilters): Promise<{ rows:
     pages,
     rows: rows.map(({ extraSlots, used, ...r }) => ({
       ...r,
-      ...(r.status === "deleted" ? { legalName: "Former member", email: "", inviter: r.inviter } : {}),
+      ...(r.status === "deleted" ? { legalName: "Former member", email: "", verified: false, inviter: r.inviter } : {}),
       slots: { cap: hasUnlimitedInvites(r.role) ? null : Math.max(0, 10 + extraSlots), used },
     })),
   };
 }
 
-/** Founder only. Moves a member between member and moderator. Founders are never changed here. */
+/** Founder only. Moves a member between member, outreach and moderator. Founders are never changed here. */
 export async function setMemberRole(db: Db, actorId: string, targetId: string, role: AssignableRole) {
   const actor = await loadActor(db, actorId, "founder");
-  if (!ASSIGNABLE_ROLES.includes(role)) throw new UserError("Choose member or moderator.", "invalid");
+  if (!ASSIGNABLE_ROLES.includes(role)) throw new UserError("Choose member, outreach or moderator.", "invalid");
   return db.transaction(async (tx) => {
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
     if (!target) throw new UserError("That member doesn’t exist.", "not_found");
     if (target.id === actor.id) throw new UserError("You can’t change your own role.", "forbidden");
     if (target.role === "founder") throw new UserError("Founders can’t be changed from the console.", "forbidden");
-    if (target.status === "deleted") throw new UserError("This account was deleted by the member. Nothing can be changed.", "invalid");
-    if (target.status !== "active" && role === "moderator") throw new UserError("Only active members can be moderators.", "invalid");
+    if (target.status === "deleted") throw new UserError("This account was deleted. Nothing can be changed.", "invalid");
+    if (target.status !== "active" && role !== "member") throw new UserError("Only active members can be moderators or on outreach.", "invalid");
     if (target.role === role) return { changed: false };
-    await tx.update(users).set({ role }).where(eq(users.id, target.id));
-    await audit(tx, actor.id, "user.role", { type: "user", id: target.id }, { from: target.role, to: role });
+    // Leaving outreach starts the invitation count over: what they sent as outreach stays valid but no longer takes a
+    // slot, so they get the ordinary 10 from here (a founder can still raise it with Invite slots).
+    const leavingOutreach = hasUnlimitedInvites(target.role) && !hasUnlimitedInvites(role);
+    await tx
+      .update(users)
+      .set({ role, ...(leavingOutreach ? { inviteResetAt: sql`now()` } : {}) })
+      .where(eq(users.id, target.id));
+    await audit(tx, actor.id, "user.role", { type: "user", id: target.id }, { from: target.role, to: role, ...(leavingOutreach ? { inviteReset: true } : {}) });
     return { changed: true };
   });
 }
@@ -118,7 +127,7 @@ export async function grantSlots(db: Db, actorId: string, targetId: string, delt
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
     if (!target) throw new UserError("That member doesn’t exist.", "not_found");
     if (target.status === "banned" || target.status === "deleted") throw new UserError("Banned or deleted members can’t receive slots.", "invalid");
-    if (hasUnlimitedInvites(target.role)) throw new UserError("Founders already have unlimited invitations.", "invalid");
+    if (hasUnlimitedInvites(target.role)) throw new UserError("Founders and outreach members already have unlimited invitations.", "invalid");
     await tx.insert(slotGrants).values({ userId: target.id, delta, reason, grantedById: actor.id });
     const [updated] = await tx
       .update(users)
@@ -143,8 +152,8 @@ export type SlotGrantRow = {
   delta: number;
   reason: string;
   createdAt: Date;
-  member: { handle: string; legalName: string } | null;
-  grantedBy: { handle: string; legalName: string } | null;
+  member: { handle: string; legalName: string; verified: boolean } | null;
+  grantedBy: { handle: string; legalName: string; verified: boolean } | null;
 };
 
 export async function listSlotGrants(db: DbOrTx, limit = 30): Promise<SlotGrantRow[]> {
@@ -154,8 +163,8 @@ export async function listSlotGrants(db: DbOrTx, limit = 30): Promise<SlotGrantR
       delta: slotGrants.delta,
       reason: slotGrants.reason,
       createdAt: slotGrants.createdAt,
-      member: sql<{ handle: string; legalName: string } | null>`(select jsonb_build_object('handle', u.handle, 'legalName', u.legal_name) from users u where u.id = ${slotGrants.userId})`,
-      grantedBy: sql<{ handle: string; legalName: string } | null>`(select jsonb_build_object('handle', u.handle, 'legalName', u.legal_name) from users u where u.id = ${slotGrants.grantedById})`,
+      member: sql<{ handle: string; legalName: string; verified: boolean } | null>`(select jsonb_build_object('handle', u.handle, 'legalName', u.legal_name, 'verified', exists (select 1 from verifications v where v.user_id = u.id)) from users u where u.id = ${slotGrants.userId})`,
+      grantedBy: sql<{ handle: string; legalName: string; verified: boolean } | null>`(select jsonb_build_object('handle', u.handle, 'legalName', u.legal_name, 'verified', exists (select 1 from verifications v where v.user_id = u.id)) from users u where u.id = ${slotGrants.grantedById})`,
     })
     .from(slotGrants)
     .orderBy(desc(slotGrants.createdAt))
@@ -169,5 +178,9 @@ export async function lookupForGrant(db: DbOrTx, handleInput: string) {
   if (!handle) return null;
   const [u] = await db.select().from(users).where(eq(users.handle, handle)).limit(1);
   if (!u) return null;
-  return { user: u, slots: await getSlotSummary(db, u.id) };
+  const [{ verified }] = await db
+    .select({ verified: sql<boolean>`exists (select 1 from verifications v where v.user_id = ${u.id})` })
+    .from(users)
+    .where(eq(users.id, u.id));
+  return { user: u, verified: Boolean(verified), slots: await getSlotSummary(db, u.id) };
 }

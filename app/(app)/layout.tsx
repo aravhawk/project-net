@@ -4,7 +4,7 @@ import { CommandPalette } from "@/components/shell/command-palette";
 import { NavigationProgress } from "@/components/shell/navigation-progress";
 import Link from "next/link";
 import { PlusIcon } from "@phosphor-icons/react/dist/ssr";
-import { requireActiveMember } from "@/lib/auth/viewer";
+import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
 import { getViewerSlotSummary } from "@/lib/invites/slots";
 import { cachedMemberRef } from "@/lib/members/refs";
 import { clerkEnabled } from "@/lib/env";
@@ -88,7 +88,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <Suspense fallback={null}>
         <NavigationProgress />
       </Suspense>
-      <CommandPalette handle={viewer.handle} staff={viewer.role !== "member"} />
+      <CommandPalette handle={viewer.handle} staff={isStaff(viewer)} founder={viewer.role === "founder"} />
     </div>
   );
 }

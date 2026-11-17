@@ -2,16 +2,17 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/mod-fixtures";
-import { auditLog, entries, slotGrants, spaces, users } from "@/lib/db/schema";
+import { auditLog, entries, slotGrants, spaces, users, verifications } from "@/lib/db/schema";
 import { makeEntry, makeComment } from "@/test/mod-fixtures";
 import type { Db } from "@/lib/db/core";
 import type { User } from "@/lib/db/schema";
-import { grantSlots, listMembers, setMemberRole } from "./members";
+import { grantSlots, listMembers, listSlotGrants, lookupForGrant, setMemberRole } from "./members";
 import { issueInvite } from "@/lib/invites/service";
 import { createSpace, listAdminSpaces, setSpaceArchived, slugify, updateSpace } from "./spaces";
 import { getInviteTree } from "./tree";
 import { listAuditLog } from "./audit";
 import { getSlotSummary } from "@/lib/invites/slots";
+import { memberActionBlock } from "@/lib/moderation/authz";
 
 describe("admin services", () => {
   let db: Db;
@@ -26,7 +27,7 @@ describe("admin services", () => {
     member = await makeUser(db, { invitedById: founder.id });
   });
 
-  it("only founders manage roles, and only member/moderator", async () => {
+  it("only founders manage roles, and only member, outreach and moderator", async () => {
     await expect(setMemberRole(db, mod.id, member.id, "moderator")).rejects.toMatchObject({ code: "forbidden" });
     await setMemberRole(db, founder.id, member.id, "moderator");
     expect((await db.select().from(users).where(eq(users.id, member.id)))[0].role).toBe("moderator");
@@ -36,6 +37,58 @@ describe("admin services", () => {
     // @ts-expect-error founder is not assignable
     await expect(setMemberRole(db, founder.id, member.id, "founder")).rejects.toMatchObject({ code: "invalid" });
     expect((await db.select().from(auditLog).where(eq(auditLog.action, "user.role"))).length).toBe(1);
+  });
+
+  it("a founder can put a member on outreach and back, and a moderator can still act on them", async () => {
+    await setMemberRole(db, founder.id, member.id, "outreach");
+    expect((await db.select().from(users).where(eq(users.id, member.id)))[0].role).toBe("outreach");
+    expect((await getSlotSummary(db, member.id)).unlimited).toBe(true);
+    const listed = await listMembers(db, { role: "outreach" });
+    expect(listed.rows.map((r) => r.id)).toEqual([member.id]);
+    expect(listed.rows[0].slots.cap).toBeNull();
+    // Outreach is not staff: a moderator is not blocked from acting on them.
+    expect(memberActionBlock(mod, { id: member.id, role: "outreach" })).toBeNull();
+    // Slot grants make no sense for unlimited invitations.
+    await expect(grantSlots(db, founder.id, member.id, 2, "should not apply")).rejects.toMatchObject({ code: "invalid" });
+    await setMemberRole(db, founder.id, member.id, "member");
+    expect((await getSlotSummary(db, member.id)).unlimited).toBe(false);
+    // Leaving outreach resets the count shown in the member list too.
+    await setMemberRole(db, founder.id, member.id, "outreach");
+    await issueInvite(db, member.id);
+    expect((await listMembers(db, { q: member.handle })).rows[0].slots).toEqual({ cap: null, used: 1 });
+    await setMemberRole(db, founder.id, member.id, "member");
+    expect((await listMembers(db, { q: member.handle })).rows[0].slots).toEqual({ cap: 10, used: 0 });
+    // An outreach member can always be put back to member, even after being suspended or banned.
+    await setMemberRole(db, founder.id, member.id, "outreach");
+    await db.update(users).set({ status: "banned" }).where(eq(users.id, member.id));
+    await expect(setMemberRole(db, founder.id, member.id, "member")).resolves.toEqual({ changed: true });
+    expect((await db.select().from(users).where(eq(users.id, member.id)))[0].role).toBe("member");
+    await db.update(users).set({ status: "active" }).where(eq(users.id, member.id));
+    // Only active members can be given the role.
+    const pending = await makeUser(db, { status: "pending_verification" });
+    await expect(setMemberRole(db, founder.id, pending.id, "outreach")).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("marks verified members in the member list, the inviter column, the invite tree and the slot log", async () => {
+    await db.insert(verifications).values({ userId: member.id, provider: "github", externalId: "gh-1", handle: "member" });
+    const child = await makeUser(db, { invitedById: member.id });
+    const { rows } = await listMembers(db, {});
+    const by = (id: string) => rows.find((r) => r.id === id)!;
+    expect(by(member.id).verified).toBe(true);
+    expect(by(mod.id).verified).toBe(false);
+    expect(by(child.id).inviter).toMatchObject({ verified: true });
+    expect(by(member.id).inviter).toMatchObject({ verified: false });
+
+    const { roots } = await getInviteTree(db);
+    const flat = (nodes: typeof roots): typeof roots => nodes.flatMap((n) => [n, ...flat(n.children)]);
+    expect(flat(roots).find((n) => n.id === member.id)?.verified).toBe(true);
+    expect(flat(roots).find((n) => n.id === founder.id)?.verified).toBe(false);
+
+    await grantSlots(db, founder.id, member.id, 1, "Verified builder");
+    const [grant] = await listSlotGrants(db);
+    expect(grant.member?.verified).toBe(true);
+    expect(grant.grantedBy?.verified).toBe(false);
+    expect((await lookupForGrant(db, member.handle))?.verified).toBe(true);
   });
 
   it("grants slots with a reason, keeps extra_slots in step, and audits", async () => {

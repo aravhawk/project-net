@@ -5,6 +5,7 @@ import { appeals, auditLog, comments, entries, flags, invites, nameReviews, uplo
 import { excerpt } from "@/lib/format";
 import { loadMemberRefs } from "@/lib/members/refs";
 import type { MemberRef } from "@/components/member/member-name";
+import type { Role } from "@/lib/roles";
 
 /** A member reference for staff views. Deleted accounts are tombstones and always read as "Former member". */
 export type StaffRef = MemberRef & { status: User["status"] };
@@ -35,7 +36,7 @@ export type FlagGroup = {
   kind: string | null;
   preview: string;
   author: StaffRef | null;
-  authorRole: "member" | "moderator" | "founder";
+  authorRole: Role;
   hidden: boolean;
   deleted: boolean;
   weight: number;
@@ -281,7 +282,7 @@ export type MemberDossier = {
   self: StaffRef;
   inviter: StaffRef | null;
   /** Needed to know whether an abuse ban can take a slot from the inviter (never from a founder). */
-  inviterRole: "member" | "moderator" | "founder" | null;
+  inviterRole: Role | null;
   invitees: StaffRef[];
   verifications: { provider: string; handle: string | null; providerName: string | null }[];
   openInvites: number;
@@ -342,7 +343,7 @@ export async function getMemberDossier(db: DbOrTx, handle: string): Promise<Memb
     `),
     user.invitedById
       ? db.select({ role: users.role }).from(users).where(eq(users.id, user.invitedById)).limit(1)
-      : Promise.resolve([] as { role: "member" | "moderator" | "founder" }[]),
+      : Promise.resolve([] as { role: Role }[]),
     db
       .select({ n: sql<number>`count(*)`.mapWith(Number) })
       .from(flags)

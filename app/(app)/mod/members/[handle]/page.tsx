@@ -11,6 +11,7 @@ import { longDate, memberNo, plural, relativeTime } from "@/lib/format";
 import { ConsoleSection, StatusMark, statusTone } from "@/components/admin/section";
 import { Avatar } from "@/components/member/avatar";
 import { MemberActions } from "@/components/moderation/member-actions";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
   const { handle } = await params;
@@ -44,7 +45,8 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
       label: "Invited by",
       value: d.inviter ? (
         <Link href={`/mod/members/${d.inviter.handle}`} className="text-signal underline underline-offset-2">
-          {d.inviter.legalName} <span className="text-ink-3">@{d.inviter.handle}</span>
+          {d.inviter.legalName}
+          {d.inviter.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null} <span className="text-ink-3">@{d.inviter.handle}</span>
         </Link>
       ) : (
         "Nobody. Founding member."
@@ -108,9 +110,12 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
         <Avatar name={d.self.legalName} src={d.self.avatarUrl} size={72} className="size-16 sm:size-[4.5rem]" />
         <div className="grid min-w-0 content-start gap-1">
           <p className="type-meta">Member {memberNo(user.memberNo)}</p>
-          <h2 className="type-display text-[1.75rem] leading-[1.1] text-balance text-ink md:text-[2.25rem]">{d.self.legalName}</h2>
+          <h2 className="type-display text-[1.75rem] leading-[1.1] text-balance text-ink md:text-[2.25rem]">
+            {d.self.legalName}
+            {d.self.verified ? <VerifiedMark className="ml-2 inline-block size-6 align-baseline md:size-7" /> : null}
+          </h2>
           {deleted ? (
-            <p className="text-[15px] text-ink-3">Deleted by the member. Kept only so the invite lineage stays intact.</p>
+            <p className="text-[15px] text-ink-3">Deleted account. Kept only so the invite lineage stays intact.</p>
           ) : (
             <p className="flex flex-wrap items-center gap-x-3 text-[15px] text-ink-3">
               <Link href={`/u/${user.handle}`} className="hover:text-ink hover:underline">
@@ -130,7 +135,7 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
         ))}
       </dl>
 
-      <ConsoleSection title="Actions" description="Only a founder can lift a ban.">
+      <ConsoleSection title="Actions" description="Only a founder can lift a ban or delete an account.">
         <div className="px-4 sm:px-6">
           {blocked ? (
             <p className="max-w-[56ch] text-[15px] leading-relaxed text-ink-2">{blocked}</p>
@@ -144,6 +149,7 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
               inviterName={d.inviter?.legalName ?? null}
               canPenalizeInviter={Boolean(d.inviter) && d.inviterRole !== "founder"}
               canLiftBan={viewer.role === "founder"}
+              canDelete={viewer.role === "founder"}
             />
           )}
         </div>
@@ -157,7 +163,8 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
                 <Link href={`/mod/members/${m.handle}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-paper-2/60 sm:px-6">
                   <Avatar name={m.legalName} src={m.avatarUrl} size={28} />
                   <span className="min-w-0 flex-1 truncate text-[15px] text-ink">
-                    {m.legalName} {m.status === "deleted" ? null : <span className="text-ink-3">@{m.handle}</span>}
+                    {m.legalName}
+                    {m.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null} {m.status === "deleted" ? null : <span className="text-ink-3">@{m.handle}</span>}
                     {m.status === "suspended" || m.status === "banned" ? (
                       <span className="ml-2 text-[13px] text-ink-3">{STATUS_LABEL[m.status]}</span>
                     ) : null}
@@ -181,7 +188,11 @@ export default async function ModMemberPage({ params }: { params: Promise<{ hand
                 <div className="grid gap-0.5 text-[15px]">
                   <p className="text-ink">
                     {auditActionLabel(h.action)}
-                    <span className="text-ink-3"> by {h.actor ? h.actor.legalName : "the system"}</span>
+                    <span className="text-ink-3">
+                      {" "}
+                      by {h.actor ? h.actor.legalName : "the system"}
+                      {h.actor?.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
+                    </span>
                   </p>
                   {h.reason ? <p className="max-w-[62ch] text-[14px] leading-snug text-ink-2">{h.reason}</p> : null}
                 </div>

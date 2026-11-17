@@ -25,13 +25,13 @@ import { setWatch } from "./watch";
 import { FieldError } from "./validation";
 
 let db: Db;
-let ada: { id: string; role: "member" | "founder" | "moderator" };
+let ada: { id: string; role: "member" | "outreach" | "founder" | "moderator" };
 let grace: typeof ada;
 let linus: typeof ada;
 let mod: typeof ada;
 let spaceId: string;
 
-async function mkUser(handle: string, role: "member" | "moderator" | "founder" = "member") {
+async function mkUser(handle: string, role: "member" | "outreach" | "moderator" | "founder" = "member") {
   const [u] = await db
     .insert(users)
     .values({ email: `${handle}@example.com`, handle, legalName: handle.toUpperCase(), status: "active", role })

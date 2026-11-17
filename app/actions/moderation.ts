@@ -11,6 +11,9 @@ import { resolveAppeal, submitAppeal } from "@/lib/moderation/appeals";
 import { reportMember, resolveUserReports } from "@/lib/moderation/reports";
 import { UserError } from "@/lib/errors";
 import { reviewUpload } from "@/lib/moderation/uploads";
+import { deleteAccountNow } from "@/lib/account/deletion";
+import { accountPurgeDeps } from "@/lib/account/purge-deps";
+import { requireFounder } from "@/lib/auth/viewer";
 
 const id = z.uuid();
 const target = z.enum(["entry", "comment"]);
@@ -114,6 +117,21 @@ export async function liftBanAction(memberId: string, reason: string) {
   if (res.ok) {
     refreshMod();
     revalidatePath("/admin", "layout");
+  }
+  return res;
+}
+
+/**
+ * Founders only (the service re-checks). Erases the account now, with no grace period. Returns which connected accounts
+ * were released so the toast can say so.
+ */
+export async function deleteAccountNowAction(memberId: string) {
+  const viewer = await requireFounder();
+  const res = await toResult(async () => deleteAccountNow(await getDb(), viewer.id, id.parse(memberId), accountPurgeDeps));
+  if (res.ok) {
+    refreshMod();
+    revalidatePath("/admin", "layout");
+    revalidatePath("/home");
   }
   return res;
 }

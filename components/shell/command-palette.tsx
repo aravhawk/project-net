@@ -22,6 +22,7 @@ import {
   NotePencilIcon,
   QuestionIcon,
   ShieldCheckIcon,
+  ShieldStarIcon,
   SquaresFourIcon,
   SunIcon,
   TicketIcon,
@@ -33,8 +34,9 @@ import { cn } from "@/lib/utils";
 import { haptic } from "@/lib/haptics";
 import { startNavigationProgress } from "@/components/shell/navigation-progress";
 import { Keycap } from "@/components/ui/kbd";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
-type Command = { id: string; label: string; group: string; icon: Icon; keys?: string; meta?: string; run: () => void };
+type Command = { id: string; label: string; group: string; icon: Icon; keys?: string; meta?: string; verified?: boolean; metaVerified?: boolean; run: () => void };
 
 const isTyping = (el: EventTarget | null) => {
   const t = el as HTMLElement | null;
@@ -51,7 +53,7 @@ export function openPalette() {
  * separate search page. Cmd/Ctrl+K or "/" opens it, and so does any page URL with `?search=1` (the installed app's
  * Search shortcut). "g" then a letter goes to a page, "n" starts an entry, "j" and "k" walk a feed.
  */
-export function CommandPalette({ handle, staff }: { handle: string; staff: boolean }) {
+export function CommandPalette({ handle, staff, founder = false }: { handle: string; staff: boolean; founder?: boolean }) {
   const router = useRouter();
   const { setTheme } = useTheme();
   const [open, setOpen] = useState(false);
@@ -107,9 +109,10 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
       { id: "basics", label: "How it works here", group: "Help", icon: LightbulbIcon, run: () => go("/welcome") },
       { id: "report-bug", label: "Report a bug", group: "Help", icon: BugIcon, run: () => go("/report-bug") },
     ];
+    if (founder) list.splice(8, 0, nav("admin", "Admin", "/admin", ShieldStarIcon));
     if (staff) list.splice(8, 0, nav("mod", "Moderation", "/mod", ShieldCheckIcon));
     return list;
-  }, [go, handle, staff, setTheme]);
+  }, [go, handle, staff, founder, setTheme]);
 
   const q = query.trim();
   const items = useMemo<Command[]>(() => {
@@ -120,6 +123,8 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
       id: `hit-${i}-${h.href}`,
       label: h.title,
       meta: h.meta,
+      verified: h.type === "member" ? h.verified : false,
+      metaVerified: h.type === "entry" ? h.metaVerified : false,
       group: h.type === "member" ? "Members" : h.type === "tag" ? "Tags" : "Entries",
       icon: h.type === "member" ? UserIcon : h.type === "tag" ? HashIcon : FileTextIcon,
       run: () => go(h.href),
@@ -299,8 +304,16 @@ export function CommandPalette({ handle, staff }: { handle: string; staff: boole
                     )}
                   >
                     <Icon aria-hidden className={cn("size-[18px] shrink-0", on ? "text-signal" : "text-ink-3")} />
-                    <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                    {c.meta ? <span className="max-w-[40%] shrink-0 truncate text-[13px] text-ink-3">{c.meta}</span> : null}
+                    <span className="flex min-w-0 flex-1 items-center gap-1">
+                      <span className="truncate">{c.label}</span>
+                      {c.verified ? <VerifiedMark /> : null}
+                    </span>
+                    {c.meta ? (
+                      <span className="flex max-w-[40%] shrink-0 items-center gap-1 text-[13px] text-ink-3">
+                        <span className="truncate">{c.meta}</span>
+                        {c.metaVerified ? <VerifiedMark /> : null}
+                      </span>
+                    ) : null}
                     {c.keys ? (
                       <span aria-hidden className="hidden shrink-0 items-center gap-1 sm:flex">
                         {c.keys.split(" ").map((k) => (

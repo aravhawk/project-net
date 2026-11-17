@@ -12,7 +12,7 @@ import { createComment } from "@/lib/comments/service";
 import { externalLinks, normalizeForDuplicate } from "./spam";
 
 let db: Db;
-type A = { id: string; role: "member" | "moderator" | "founder" };
+type A = { id: string; role: "member" | "outreach" | "moderator" | "founder" };
 let fresh: A;
 let veteran: A;
 let founder: A;

@@ -121,6 +121,9 @@ export default function PrivacyPage() {
             comments, images, saves, settings and push notification devices, and your sign-in account at Clerk, and we
             clear the earlier names, handles and email addresses from our record of changes to your account. A bare
             record that the account existed, with no name, email or content, stays so invitation records remain intact.
+            A founder can also delete an account straight away, for example when someone asks us to remove a duplicate
+            account. The same things are deleted at once, and the GitHub, ORCID and domain connections it held are freed
+            to be connected to another account.
             Short-lived counters and backups age out on their own, and some records of moderation decisions may be kept
             where needed for safety or the law.
           </p>

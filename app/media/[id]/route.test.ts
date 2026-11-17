@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-type Viewer = { id: string; role: "member" | "moderator" | "founder"; status: string };
+type Viewer = { id: string; role: "member" | "outreach" | "moderator" | "founder"; status: string };
 let viewer: Viewer | null = null;
 vi.mock("@/lib/auth/api", () => ({ getActiveApiViewer: async () => viewer }));
 

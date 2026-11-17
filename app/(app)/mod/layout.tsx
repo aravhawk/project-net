@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: { default: "Moderation", template: "%
 
 /** Moderators and founders. Every page below re-checks authorization; this layout also builds the section nav. */
 export default async function ModLayout({ children }: { children: React.ReactNode }) {
-  const viewer = await requireStaff();
+  await requireStaff();
   const counts = await modCounts(await getDb());
   const items: ConsoleNavItem[] = [
     { href: "/mod", label: "Flags", count: counts.flags, exact: true },
@@ -18,7 +18,6 @@ export default async function ModLayout({ children }: { children: React.ReactNod
     { href: "/mod/appeals", label: "Appeals", count: counts.appeals },
     { href: "/mod/members", label: "Members" },
   ];
-  if (viewer.role === "founder") items.push({ href: "/admin", label: "Admin" });
 
   return (
     <Page wide>

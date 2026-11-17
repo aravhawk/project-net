@@ -4,19 +4,20 @@ import { and, eq, gt, or, sql } from "drizzle-orm";
 import { getDb, type DbOrTx } from "@/lib/db";
 import { invites, users, type User } from "@/lib/db/schema";
 import { INVITE_SLOTS } from "@/lib/env";
+import { hasUnlimitedInvites } from "@/lib/roles";
 
 /**
- * `unlimited` is true for founders: they have no invitation cap (and no daily limit), and `cap` and `available` are
+ * `unlimited` is true for founders and outreach members: they have no invitation cap, and `cap` and `available` are
  * then `Infinity`. Every consumer that draws slots or prints a count must check `unlimited` first.
  */
 export type SlotSummary = { unlimited: boolean; cap: number; redeemed: number; pending: number; available: number };
 
-/** Founders invite without any limit: no slot cap and no daily limit (service layer and the database trigger agree). */
-export const hasUnlimitedInvites = (role: string | null | undefined) => role === "founder";
+export { hasUnlimitedInvites } from "@/lib/roles";
 
 /**
  * Slot accounting (SPEC §3): cap = 10 + extra_slots. Redeemed invites consume a slot forever;
- * open unexpired invites hold one; expired/revoked return it. Founders are uncapped.
+ * open unexpired invites hold one; expired/revoked return it. Founders and outreach members are uncapped. Invitations
+ * sent before a member left outreach are not counted at all (`users.inviteResetAt`).
  */
 export async function getSlotSummary(db: DbOrTx, userId: string): Promise<SlotSummary> {
   // Independent of each other, so one database round trip instead of two.
@@ -56,6 +57,9 @@ async function countInvites(db: DbOrTx, userId: string) {
     .where(
       and(
         eq(invites.issuerId, userId),
+        // Only invitations created since the member last left outreach count (see users.inviteResetAt). Earlier ones
+        // stay valid and can still be accepted; they just no longer take a slot.
+        sql`${invites.createdAt} >= coalesce((select u.invite_reset_at from users u where u.id = ${userId}), '-infinity'::timestamptz)`,
         or(eq(invites.status, "redeemed"), and(eq(invites.status, "open"), gt(invites.expiresAt, sql`now()`))),
       ),
     );

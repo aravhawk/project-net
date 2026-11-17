@@ -38,6 +38,7 @@ export async function lookupMemberAction(handle: string) {
       id: found.user.id,
       handle: found.user.handle,
       legalName: found.user.legalName,
+      verified: found.verified,
       status: found.user.status,
       unlimited: found.slots.unlimited,
       // Founders are uncapped (Infinity server side); send plain zeros so the client never formats Infinity.

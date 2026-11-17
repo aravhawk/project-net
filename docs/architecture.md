@@ -33,7 +33,7 @@ The `users` row decides access on every request, not the session alone (`lib/aut
 | `getViewer` | The current member row, or null |
 | `requireMember` | Any registered member, including one who has not finished onboarding |
 | `requireActiveMember` | Every app page and every mutation |
-| `requireStaff`, `requireFounder` | Moderator and founder only pages and actions |
+| `requireStaff`, `requireFounder` | Moderator and founder only pages and actions. Outreach is not staff: it only lifts the invitation limit (`hasUnlimitedInvites` in `lib/roles.ts`) |
 
 Suspended, banned and deleted members, and members who asked to delete their account, lose access on their next request.
 
@@ -49,11 +49,11 @@ Suspended, banned and deleted members, and members who asked to delete their acc
 
 ## Rules that matter
 
-- **Invitation slots are race free.** Issuing locks the issuer's `users` row, and a database trigger (`pn_enforce_invite_cap`) re-checks the cap as a backstop. Founders are exempt in both places.
-- **Cancelled and expired invitations are deleted**, not kept. The daily issue limit is counted from the audit log so cancelling cannot get around it.
+- **Invitation slots are race free.** Issuing locks the issuer's `users` row, and a database trigger (`pn_enforce_invite_cap`) re-checks the cap as a backstop. Founders and outreach members are exempt in both places, and only invitations created since a member last left outreach (`users.invite_reset_at`) count.
+- **Cancelled and expired invitations are deleted**, not kept. There is no daily issue limit: the lifetime slot cap is the only one.
 - **Lists use keyset pagination** and opaque cursors. Mutations that can repeat (signals, follows) are idempotent through unique constraints.
 - **Visibility.** Any list of entries excludes deleted entries, hides moderator-hidden entries from everyone but the author and staff, requires an active author, and respects blocks in both directions.
-- **Soft delete with tombstones** for entries and comments; account deletion purges content, uploads and the Clerk user after a 30 day grace period.
+- **Soft delete with tombstones** for entries and comments; account deletion purges content, uploads and the Clerk user after a 30 day grace period, or at once when a founder deletes the account (`deleteAccountNow`, same erasure, which also frees GitHub, ORCID and domain connections).
 - **No third-party scripts.** The Content Security Policy is built per request in `proxy.ts` (`lib/security/csp.ts`).
 
 ## Uploads and media

@@ -1,14 +1,16 @@
 import "server-only";
-import { asc } from "drizzle-orm";
+import { asc, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import { users } from "@/lib/db/schema";
+import type { Role } from "@/lib/roles";
 
 export type TreeNode = {
   id: string;
   handle: string;
   legalName: string;
+  verified: boolean;
   memberNo: number;
-  role: "member" | "moderator" | "founder";
+  role: Role;
   status: "pending_verification" | "active" | "suspended" | "banned" | "deleted";
   joinedAt: Date;
   /** Total members below this one. */
@@ -26,6 +28,7 @@ export async function getInviteTree(db: DbOrTx): Promise<{ roots: TreeNode[]; to
       id: users.id,
       handle: users.handle,
       legalName: users.legalName,
+      verified: sql<boolean>`exists (select 1 from verifications v where v.user_id = "users"."id")`,
       memberNo: users.memberNo,
       role: users.role,
       status: users.status,
@@ -38,7 +41,7 @@ export async function getInviteTree(db: DbOrTx): Promise<{ roots: TreeNode[]; to
   const nodes = new Map<string, TreeNode>(
     rows.map((r) => [
       r.id,
-      { id: r.id, handle: r.handle, legalName: r.status === "deleted" ? "Former member" : r.legalName, memberNo: r.memberNo, role: r.role, status: r.status, joinedAt: r.createdAt, descendants: 0, children: [] },
+      { id: r.id, handle: r.handle, legalName: r.status === "deleted" ? "Former member" : r.legalName, verified: r.status !== "deleted" && Boolean(r.verified), memberNo: r.memberNo, role: r.role, status: r.status, joinedAt: r.createdAt, descendants: 0, children: [] },
     ]),
   );
   const roots: TreeNode[] = [];

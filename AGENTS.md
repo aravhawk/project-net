@@ -31,11 +31,12 @@ pnpm db:generate | pnpm db:migrate                    # schema changes; see CONT
 
 ## Product decisions (ask before reversing)
 
-- **Invitations.** Each member has 10 for life; founders are unlimited and exempt from the daily limit. Cancelled and expired invitations are deleted, never kept.
+- **Invitations.** Each member has 10 for life; founders and outreach members are unlimited. There is no daily limit; the lifetime cap is the only one. Outreach is not staff and is never shown publicly, and leaving outreach resets the count (`users.invite_reset_at`): earlier invitations stay acceptable but stop taking slots. Cancelled and expired invitations are deleted, never kept.
 - **Verification is optional.** Members are active when they register. GitHub, ORCID or a domain earns a checkmark; do not gate features on it without asking.
 - **Privacy of lineage.** Never show publicly who invited whom, and avoid public rank or privilege labels (no "founder" badges or role rows).
 - **Minimum age is 13.** Registration requires confirming it, plus accepting the terms, privacy policy and code of conduct (`lib/identity/register.ts`). Bump `LEGAL_UPDATED` in `lib/legal.ts` when `/terms` or `/privacy` change, and keep them true to what the code does.
 - **Legal pages follow the code.** `/terms`, `/privacy` and `/conduct` describe what the product really does, and a mismatch is a liability. In the same pull request as any change that touches what we collect, store, keep or delete, who can see it, cookies or storage, third-party services (Clerk, Neon, Netlify, Cloudflare, email, analytics), uploads and moderation of them, notifications and email, invitations and accountability, account deletion or the age limit, or what members may or may not do, update the affected page (bump `LEGAL_UPDATED` when `/terms` or `/privacy` change; `/conduct` has no date), and fix `docs/SPEC.md` if it disagrees. If unsure whether a change counts, read the pages and decide, then say so in the pull request.
+- **The verified checkmark follows the name everywhere**, staff and admin views included. Use `MemberName` or `StaffMember`; where a query returns a bare name, select `verified` too and render `VerifiedMark` (`components/member/verified-mark.tsx`).
 - **Real names** are always shown. There are no passwords; passkeys are off (they need Clerk Pro).
 - **Search is the command palette** (Cmd or Ctrl K, "/", or the search button on a phone). There is no search page: `/search` only redirects old links, and a tag lives at `/tags/[tag]`. Show shortcuts as keycaps (`components/ui/kbd.tsx`) with `useModifierKey()` choosing Cmd or Ctrl, never as one monospace string.
 - **One reaction**, the Signal. No ads, no algorithmic ranking.

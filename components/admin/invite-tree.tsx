@@ -7,13 +7,17 @@ import { CaretRightIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { memberNo, shortTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import type { Role } from "@/lib/roles";
+import { ROLE_LABEL } from "@/lib/moderation/labels";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export type InviteTreeNode = {
   id: string;
   handle: string;
   legalName: string;
+  verified: boolean;
   memberNo: number;
-  role: "member" | "moderator" | "founder";
+  role: Role;
   status: "pending_verification" | "active" | "suspended" | "banned" | "deleted";
   joinedAt: Date | string;
   descendants: number;
@@ -162,11 +166,14 @@ export function InviteTree({ roots }: { roots: InviteTreeNode[] }) {
                 {hasKids ? <CaretRightIcon weight="bold" className={cn("size-3.5 transition-transform", open && "rotate-90")} /> : null}
               </span>
               <span className="flex min-w-0 flex-1 basis-48 flex-wrap items-baseline gap-x-2">
-                <span className="truncate text-[15px] font-medium text-ink">{node.legalName}</span>
+                <span className="flex min-w-0 items-center gap-1">
+                  <span className="truncate text-[15px] font-medium text-ink">{node.legalName}</span>
+                  {node.verified ? <VerifiedMark /> : null}
+                </span>
                 {node.status === "deleted" ? null : <span className="truncate text-[13px] text-ink-3">@{node.handle}</span>}
               </span>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-8 text-[13px] text-ink-2 sm:pl-0">
-                {node.role !== "member" ? <span>{node.role === "founder" ? "Founder" : "Moderator"}</span> : null}
+                {node.role !== "member" ? <span>{ROLE_LABEL[node.role]}</span> : null}
                 {node.status !== "active" ? (
                   <span className={cn(node.status === "banned" && "text-danger")}>
                     {node.status === "pending_verification" ? "Pending" : node.status === "banned" ? "Banned" : node.status === "deleted" ? "Deleted" : "Suspended"}

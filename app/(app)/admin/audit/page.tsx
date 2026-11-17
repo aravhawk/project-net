@@ -10,6 +10,7 @@ import { ConsoleSection } from "@/components/admin/section";
 import { EmptyState } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { Field, Select } from "@/components/ui/field";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export const metadata: Metadata = { title: "Audit log" };
 
@@ -128,6 +129,7 @@ function AuditEntry({ row: r }: { row: AuditRow }) {
           {r.actor && r.actor.status !== "deleted" ? (
             <Link href={`/mod/members/${r.actor.handle}`} className="hover:text-ink hover:underline">
               {r.actor.legalName}
+              {r.actor.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
             </Link>
           ) : (
             (r.actor?.legalName ?? "The system")
@@ -143,6 +145,7 @@ function AuditEntry({ row: r }: { row: AuditRow }) {
             ) : (
               r.target.label
             )}
+            {r.target.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
           </span>
         ) : null}
       </p>

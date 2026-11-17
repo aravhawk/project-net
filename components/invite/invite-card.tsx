@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { MyInvite } from "@/lib/invites/queries";
 import { cn } from "@/lib/utils";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 /** "Nov 30", or "Jan 4, 2027" when the year is not this year. Short, so it fits beside the code in a narrow card. */
 function shortDate(date: Date) {
@@ -41,6 +42,7 @@ export function InviteCard({ invite, actions }: { invite: MyInvite; actions?: Re
             <Link href={`/u/${invite.redeemedBy.handle}`} className="text-ink underline underline-offset-4">
               {invite.redeemedBy.legalName}
             </Link>
+            {invite.redeemedBy.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
           </p>
         ) : null}
         {invite.boundEmail ? (

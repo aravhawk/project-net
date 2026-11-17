@@ -111,6 +111,8 @@ async function onUserDeleted(db: Db, clerkUserId: string | undefined): Promise<W
       await audit(db, row.id, "account.deletion_blocked", { type: "user", id: row.id }, { source: "clerk", reason: "founder" });
       return { handled: true, action: "founder_blocked" };
     }
+    // A founder deleting the account removes the Clerk user, and this event can arrive before that commit is visible.
+    if (err instanceof UserError && err.code === "not_found") return { handled: false, action: "ignored_unlinked" };
     throw err;
   }
   return { handled: true, action: "deletion_requested" };

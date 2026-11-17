@@ -11,7 +11,6 @@ const ITEMS: ConsoleNavItem[] = [
   { href: "/admin/tree", label: "Invite tree" },
   { href: "/admin/spaces", label: "Spaces" },
   { href: "/admin/audit", label: "Audit log" },
-  { href: "/mod", label: "Moderation", exact: true },
 ];
 
 /** Founders only. Each page below calls requireFounder again, and every service re-loads the actor. */

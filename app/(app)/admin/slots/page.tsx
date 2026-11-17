@@ -5,6 +5,7 @@ import { listSlotGrants } from "@/lib/admin/members";
 import { relativeTime } from "@/lib/format";
 import { ConsoleSection } from "@/components/admin/section";
 import { SlotGrantForm } from "@/components/admin/slot-grant-form";
+import { VerifiedMark } from "@/components/member/verified-mark";
 
 export const metadata: Metadata = { title: "Invite slots" };
 
@@ -32,13 +33,17 @@ export default async function SlotsPage() {
                 <div className="min-w-0 text-[15px]">
                   <p className="text-ink">
                     {g.member ? g.member.legalName : "A removed member"}
+                    {g.member?.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
                     {g.member ? <span className="text-ink-3"> @{g.member.handle}</span> : null}
                   </p>
                   <p className="max-w-[62ch] text-[14px] leading-snug text-ink-2">{g.reason}</p>
                 </div>
                 <p className="type-meta sm:text-right">
                   {relativeTime(g.createdAt)}
-                  <span className="block">{g.grantedBy ? `by ${g.grantedBy.legalName}` : "by the system"}</span>
+                  <span className="block">
+                    {g.grantedBy ? `by ${g.grantedBy.legalName}` : "by the system"}
+                    {g.grantedBy?.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
+                  </span>
                 </p>
               </li>
             ))}

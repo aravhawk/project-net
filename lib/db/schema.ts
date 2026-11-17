@@ -14,6 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { ROLES } from "../roles";
 
 /**
  * Single source of truth for the database. Feature code must not define tables elsewhere.
@@ -27,7 +28,7 @@ const createdAt = () => ts("created_at").notNull().defaultNow();
 export type Link = { label: string; url: string };
 
 // ---------------------------------------------------------------- enums
-export const roleEnum = pgEnum("role", ["member", "moderator", "founder"]);
+export const roleEnum = pgEnum("role", ROLES);
 export const userStatusEnum = pgEnum("user_status", [
   "pending_verification",
   "active",
@@ -85,6 +86,11 @@ export const users = pgTable(
     inviteId: uuid("invite_id"),
     /** Adjustment to the 10-slot cap (founder grants or abuse penalties). Mirrors sum(slot_grants.delta). */
     extraSlots: integer("extra_slots").notNull().default(0),
+    /**
+     * Set when a member leaves outreach. Only invitations created from this moment count against the 10-slot cap, so
+     * what they sent while on outreach is no longer held against them; those invitations stay valid and can still be accepted.
+     */
+    inviteResetAt: ts("invite_reset_at"),
     cocAcceptedAt: ts("coc_accepted_at"),
     /** Set at registration: the member accepted the Terms and Privacy Policy and confirmed they are at least 13. */
     termsAcceptedAt: ts("terms_accepted_at"),

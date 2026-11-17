@@ -4,9 +4,12 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { setRoleAction } from "@/app/actions/admin";
 import { Select } from "@/components/ui/field";
+import type { AssignableRole } from "@/lib/roles";
 
-/** Member and moderator are the only roles a founder can assign here. The server enforces the same rule. */
-export function RoleSelect({ memberId, name, role, disabled }: { memberId: string; name: string; role: "member" | "moderator"; disabled?: boolean }) {
+const ROLE_ARTICLE: Record<AssignableRole, string> = { member: "a member", outreach: "on outreach", moderator: "a moderator" };
+
+/** Member, outreach and moderator are the only roles a founder can assign here. The server enforces the same rule. */
+export function RoleSelect({ memberId, name, role, disabled }: { memberId: string; name: string; role: AssignableRole; disabled?: boolean }) {
   const [value, setValue] = useState(role);
   const [pending, start] = useTransition();
   // Follow the server after a refresh.
@@ -21,7 +24,7 @@ export function RoleSelect({ memberId, name, role, disabled }: { memberId: strin
       value={value}
       disabled={disabled || pending}
       onChange={(e) => {
-        const next = e.target.value as "member" | "moderator";
+        const next = e.target.value as AssignableRole;
         const prev = value;
         setValue(next);
         start(async () => {
@@ -29,12 +32,13 @@ export function RoleSelect({ memberId, name, role, disabled }: { memberId: strin
           if (!res.ok) {
             setValue(prev);
             toast.error(res.error);
-          } else toast.success(next === "moderator" ? `${name} is now a moderator` : `${name} is now a member`);
+          } else toast.success(`${name} is now ${ROLE_ARTICLE[next]}`);
         });
       }}
       className="h-9 w-full min-w-32 text-[14px]"
     >
       <option value="member">Member</option>
+      <option value="outreach">Outreach</option>
       <option value="moderator">Moderator</option>
     </Select>
   );

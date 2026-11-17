@@ -15,7 +15,7 @@ export type MyInvite = {
   createdAt: Date;
   expiresAt: Date;
   redeemedAt: Date | null;
-  redeemedBy: { handle: string; legalName: string } | null;
+  redeemedBy: { handle: string; legalName: string; verified: boolean } | null;
 };
 
 /**
@@ -35,6 +35,7 @@ export async function listMyInvites(db: DbOrTx, userId: string, now = new Date()
       redeemedAt: invites.redeemedAt,
       redeemerHandle: users.handle,
       redeemerName: users.legalName,
+      redeemerVerified: sql<boolean>`exists (select 1 from verifications v where v.user_id = "users"."id")`,
     })
     .from(invites)
     .leftJoin(users, eq(users.id, invites.redeemedById))
@@ -54,7 +55,7 @@ export async function listMyInvites(db: DbOrTx, userId: string, now = new Date()
     createdAt: r.createdAt,
     expiresAt: r.expiresAt,
     redeemedAt: r.redeemedAt,
-    redeemedBy: r.redeemerHandle && r.redeemerName ? { handle: r.redeemerHandle, legalName: r.redeemerName } : null,
+    redeemedBy: r.redeemerHandle && r.redeemerName ? { handle: r.redeemerHandle, legalName: r.redeemerName, verified: Boolean(r.redeemerVerified) } : null,
   }));
 }
 
