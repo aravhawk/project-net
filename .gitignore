@@ -42,3 +42,6 @@ yarn-error.log*
 next-env.d.ts
 .data
 .env*.local
+
+# pr-review dependencies
+.github/pr-review/node_modules

@@ -1,0 +1,38 @@
+name: PR review
+
+# Reviews every push to a pull request with the Cursor SDK and leaves inline comments. See .github/pr-review.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    # Secrets are not available to pull requests from forks, and drafts wait until they are ready.
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .github/pr-review/package-lock.json
+      - run: npm ci --prefix .github/pr-review --ignore-scripts
+      - run: npm run typecheck --prefix .github/pr-review
+      - run: node .github/pr-review/review.ts
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          CURSOR_REVIEW_MODEL: ${{ vars.CURSOR_REVIEW_MODEL }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
