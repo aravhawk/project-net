@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
 import {
   appeals,
@@ -24,6 +24,7 @@ import {
   pushSubscriptions,
   rateLimits,
   signals,
+  slotGrants,
   spaceMembers,
   tagFollows,
   uploads,
@@ -40,9 +41,12 @@ import { assertCanActOnMember, loadActor } from "@/lib/moderation/authz";
  * Account deletion (SPEC §7.3, §9, §11): a member asks, nothing is removed for 30 days, they can cancel by signing in,
  * then a maintenance job purges the account.
  *
- * The users row is NEVER deleted. It becomes a tombstone ("Former member", status deleted) so the invite lineage
- * stays intact and the inviter's slot stays consumed (their invite row remains `redeemed`). Everything else the member
- * made or held is removed.
+ * A member who never invited anyone leaves nothing behind: the users row and the invitation they joined with are
+ * deleted, so their inviter's slot is returned and no "Former member" appears in the lineage (otherwise a member could
+ * farm slots by inviting their own spare emails). A member who did invite someone becomes a tombstone ("Former member",
+ * status deleted) so the people below them keep their place in the lineage, and their inviter's slot stays consumed.
+ * A tombstone whose last invitee is later deleted is removed the same way. Everything else the member made or held is
+ * removed either way.
  */
 
 export const GRACE_MS = ACCOUNT_DELETION_GRACE_DAYS * 86_400_000;
@@ -254,6 +258,13 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   // ---- uploads (objects were removed above)
   await tx.delete(uploads).where(eq(uploads.ownerId, userId));
 
+  // ---- nobody invited by this member: the row and the invitation it came from go, which returns the inviter's slot
+  const [{ invitees }] = await tx.select({ invitees: count() }).from(users).where(eq(users.invitedById, userId));
+  if (invitees === 0) {
+    await removeLeaf(tx, user);
+    return approvedUploadIds;
+  }
+
   // ---- tombstone
   await tx
     .update(users)
@@ -277,6 +288,31 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
     })
     .where(eq(users.id, userId));
   return approvedUploadIds;
+}
+
+/**
+ * Remove a member nobody was invited by, along with the invitation they joined with. Walks up the lineage: a
+ * "Former member" left standing only for this member has nobody below it anymore, so it goes too.
+ */
+async function removeLeaf(tx: Tx, member: Pick<User, "id" | "invitedById">): Promise<void> {
+  let current: Pick<User, "id" | "invitedById"> | undefined = member;
+  while (current) {
+    await tx.delete(invites).where(or(eq(invites.redeemedById, current.id), eq(invites.issuerId, current.id)));
+    await tx.delete(slotGrants).where(eq(slotGrants.userId, current.id));
+    await tx.delete(users).where(eq(users.id, current.id));
+    if (!current.invitedById) return;
+    const [parent] = await tx
+      .select({ id: users.id, invitedById: users.invitedById })
+      .from(users)
+      .where(
+        and(
+          eq(users.id, current.invitedById),
+          eq(users.status, "deleted"),
+          sql`not exists (select 1 from users c where c.invited_by_id = ${users.id})`,
+        ),
+      );
+    current = parent;
+  }
 }
 
 /**
@@ -318,7 +354,7 @@ const PROVIDER_NAME: Record<string, string> = { github: "GitHub", orcid: "ORCID"
  * A founder deletes a member's account on the spot, with no grace period (someone made two accounts and asked for one to
  * be erased, for example). It is the same erasure as the grace period purge: the content, uploads, relationships and the
  * sign-in identity go, and every connected GitHub, ORCID and domain is released so the person can link it to another
- * account. The row stays only as the "Former member" tombstone that keeps the invite lineage intact.
+ * account. The row is removed entirely unless the member invited someone, in which case it stays as the "Former member" tombstone that keeps the invite lineage intact.
  *
  * Founders only (re-checked here), never on yourself or on another founder, and not on an account that is already
  * deleted. One transaction: a failure in storage or the identity provider rolls everything back and nothing is half

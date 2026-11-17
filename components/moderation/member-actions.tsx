@@ -347,7 +347,7 @@ function DeleteDialog({ memberId, name, onClose }: { memberId: string; name: str
         <ul className="grid gap-1.5 border-y border-rule py-3 text-[14px] leading-snug text-ink-2">
           <li>Their projects, entries, comments, images and saved things are erased.</li>
           <li>Their sign-in is removed. GitHub, ORCID and domains they connected are released, so they can be linked to another account.</li>
-          <li>Open invitations are deleted. The place they held in the invite lineage stays as “Former member”, and whoever invited them keeps that slot spent.</li>
+          <li>Open invitations are deleted. If they invited anyone, their place in the invite lineage stays as “Former member” and whoever invited them keeps that slot spent. If not, nothing of them stays and their inviter gets the slot back.</li>
         </ul>
         {error ? (
           <p role="alert" className="text-[13px] leading-snug text-danger">
