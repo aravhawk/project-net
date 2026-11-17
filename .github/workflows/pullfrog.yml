@@ -30,7 +30,12 @@ jobs:
         uses: pullfrog/pullfrog@v0
         with:
           prompt: ${{ inputs.prompt }}
+          # Kimi K3.1 Pro through Morph's models.dev entry. Unlike the console's Custom (OAI) tile, a catalogued model
+          # publishes its reasoning levels (low, high, max), so effort can be pinned; max is the model's own default.
+          model: morph/morph-kimik31
+          effort: high
         env:
+          MORPH_API_KEY: ${{ secrets.MORPH_API_KEY }}
           # add at least one provider API key
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
