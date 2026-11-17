@@ -53,8 +53,8 @@ export type ReportResolution =
 
 /**
  * Close every open report about one member. Dismiss closes them as unfounded. Warn and suspend act on the member and
- * close the reports as upheld, in one transaction. Moderators act on plain members only, founders also on moderators;
- * founders can be reported but never actioned, so another founder can only dismiss or resolve those reports.
+ * close the reports as upheld, in one transaction. Moderators act on plain members only, administrators also on moderators;
+ * administrators can be reported but never actioned, so another administrator can only dismiss or resolve those reports.
  */
 export async function resolveUserReports(db: Db, actorId: string, targetId: string, resolution: ReportResolution) {
   const actor = await loadActor(db, actorId, "staff");
@@ -71,7 +71,7 @@ export async function resolveUserReports(db: Db, actorId: string, targetId: stri
       if (resolution.kind === "warn") await applyWarn(tx, actor, target, reason!);
       else await applySuspend(tx, actor, target, reason!);
     } else if (actor.role === "moderator" && isStaffRole(target.role)) {
-      throw new UserError("Only a founder can review reports about a moderator or founder.", "forbidden");
+      throw new UserError("Only an administrator can review reports about a moderator or administrator.", "forbidden");
     }
 
     const outcome = resolution.kind === "dismiss" ? "dismissed" : "upheld";

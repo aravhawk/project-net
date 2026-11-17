@@ -48,7 +48,7 @@ export function navItems(v: NavViewer): Item[] {
     { href: "/settings", label: "Settings", icon: GearSixIcon },
   ];
   if (isStaffRole(v.role)) items.push({ href: "/mod", label: "Moderation", icon: ShieldCheckIcon, match: (p) => p.startsWith("/mod") });
-  // Founders only: the console for members, invite slots, spaces and the audit log. A tab of its own, apart from Moderation.
+  // Administrators only: the console for members, invite slots, spaces and the audit log. A tab of its own, apart from Moderation.
   if (v.role === "founder") items.push({ href: "/admin", label: "Admin", icon: ShieldStarIcon, match: (p) => p.startsWith("/admin") });
   return items;
 }

@@ -134,7 +134,7 @@ function Invitation() {
 /** Invitation lineage drawn with real text and CSS rules, one indent per step. Visible to the member only. */
 function Lineage() {
   const rows = [
-    { label: "A founder", you: false },
+    { label: "An administrator", you: false },
     { label: "The member who invited you", you: false },
     { label: "You", you: true },
     { label: "Up to ten people you invite", you: false },

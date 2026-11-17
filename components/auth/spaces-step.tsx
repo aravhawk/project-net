@@ -75,7 +75,7 @@ export function SpacesStep({ spaces }: { spaces: SpaceChoice[] }) {
         </fieldset>
       ) : (
         <p className="border-y border-rule py-5 text-[15px] leading-relaxed text-ink-2">
-          No spaces have been created yet. The founders add them, and you will find them under Spaces once they do.
+          No spaces have been created yet. The administrators add them, and you will find them under Spaces once they do.
         </p>
       )}
 

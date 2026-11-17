@@ -18,7 +18,7 @@ export default async function SpacesPage() {
         title="Spaces"
       />
       {spaces.length === 0 ? (
-        <EmptyState title="No spaces yet" body="Founders create spaces. Once there are some, they will be listed here." />
+        <EmptyState title="No spaces yet" body="Administrators create spaces. Once there are some, they will be listed here." />
       ) : (
         <ol className="divide-y divide-rule border-y border-rule">
           {spaces.map((s) => (

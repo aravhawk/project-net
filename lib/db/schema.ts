@@ -67,7 +67,7 @@ export const users = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     memberNo: serial("member_no").notNull().unique(),
-    /** Clerk user id, or "dev:<email>" in development auth. Null for pre-provisioned founders until first sign-in. */
+    /** Clerk user id, or "dev:<email>" in development auth. Null for pre-provisioned administrators until first sign-in. */
     identityId: text("identity_id").unique(),
     email: text("email").notNull().unique(), // stored lowercase
     handle: text("handle").notNull().unique(), // [a-z0-9_]{3,24}, lowercase
@@ -84,7 +84,7 @@ export const users = pgTable(
     status: userStatusEnum("status").notNull().default("pending_verification"),
     invitedById: uuid("invited_by_id"),
     inviteId: uuid("invite_id"),
-    /** Adjustment to the 10-slot cap (founder grants or abuse penalties). Mirrors sum(slot_grants.delta). */
+    /** Adjustment to the 10-slot cap (administrator grants or abuse penalties). Mirrors sum(slot_grants.delta). */
     extraSlots: integer("extra_slots").notNull().default(0),
     /**
      * Set when a member leaves outreach. Only invitations created from this moment count against the 10-slot cap, so

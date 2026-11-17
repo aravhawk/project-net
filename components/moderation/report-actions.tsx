@@ -25,7 +25,7 @@ export function MemberReportActions({
   memberId: string;
   name: string;
   status: "pending_verification" | "active" | "suspended" | "banned" | "deleted";
-  /** Warn and suspend. False for founders (nobody acts on them here) and, for moderators, other moderators. */
+  /** Warn and suspend. False for administrators (nobody acts on them here) and, for moderators, other moderators. */
   canAct: boolean;
   /** Dismiss or resolve. False for your own reports, and for moderators looking at reports about staff. */
   canDismiss: boolean;
@@ -121,13 +121,13 @@ export function MemberReportActions({
 
 /**
  * Decide an appeal. Approve reinstates the member (response optional), reject needs a response the member will read.
- * Appeals from banned members are decided by founders only.
+ * Appeals from banned members are decided by administrators only.
  */
 export function AppealActions({ appealId, name, banned, canDecide }: { appealId: string; name: string; banned: boolean; canDecide: boolean }) {
   const [dialog, setDialog] = useState<"approved" | "rejected" | null>(null);
 
   if (!canDecide) {
-    return <p className="max-w-[40ch] text-[13px] leading-snug text-ink-3">Only a founder decides appeals from banned members or about moderators.</p>;
+    return <p className="max-w-[40ch] text-[13px] leading-snug text-ink-3">Only an administrator decides appeals from banned members or about moderators.</p>;
   }
 
   return (

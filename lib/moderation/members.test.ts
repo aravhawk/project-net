@@ -37,12 +37,12 @@ describe("member actions", () => {
     expect(await actions()).toContain("user.warn");
   });
 
-  it("founders can't be actioned, moderators can't action moderators, nobody actions themselves", async () => {
+  it("administrators can't be actioned, moderators can't action moderators, nobody actions themselves", async () => {
     await expect(suspendMember(db, mod.id, founder.id, "reason")).rejects.toMatchObject({ code: "forbidden" });
     await expect(suspendMember(db, founder.id, founder.id, "reason")).rejects.toMatchObject({ code: "forbidden" });
     const mod2 = await makeUser(db, { role: "moderator" });
     await expect(banMember(db, mod.id, mod2.id, { reason: "reason" })).rejects.toMatchObject({ code: "forbidden" });
-    await suspendMember(db, founder.id, mod2.id, "reason"); // founders may act on moderators
+    await suspendMember(db, founder.id, mod2.id, "reason"); // administrators may act on moderators
     expect((await row(mod2.id)).status).toBe("suspended");
     expect((await row(founder.id)).status).toBe("active");
   });
@@ -108,7 +108,7 @@ describe("member actions", () => {
     expect(await db.select().from(notifications).where(eq(notifications.userId, inviter.id))).toHaveLength(0);
   });
 
-  it("never takes slots from a founder inviter", async () => {
+  it("never takes slots from an administrator inviter", async () => {
     const invitee = await makeUser(db, { invitedById: founder.id });
     const res = await banMember(db, mod.id, invitee.id, { reason: "Abuse", penalizeInviter: true });
     expect(res.inviterPenalized).toBe(false);
@@ -125,7 +125,7 @@ describe("member actions", () => {
       await banMember(db, mod.id, member.id, { reason: "Spam ring" });
     });
 
-    it("is founder only, needs a reason, restores access, notifies and audits", async () => {
+    it("is administrator only, needs a reason, restores access, notifies and audits", async () => {
       await expect(liftBan(db, mod.id, member.id, "second chance")).rejects.toMatchObject({ code: "forbidden" });
       await expect(liftBan(db, founder.id, member.id, " ")).rejects.toMatchObject({ code: "invalid" });
       await liftBan(db, founder.id, member.id, "Account was compromised");
@@ -144,7 +144,7 @@ describe("member actions", () => {
       expect((await row(member.id)).status).toBe("banned");
     });
 
-    it("keeps revoked invites revoked and leaves a returned founder protection intact", async () => {
+    it("keeps revoked invites revoked and leaves a returned administrator protection intact", async () => {
       await expect(liftBan(db, founder.id, founder.id, "self")).rejects.toMatchObject({ code: "forbidden" });
     });
   });

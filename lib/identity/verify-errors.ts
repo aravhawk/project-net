@@ -87,7 +87,7 @@ export const VERIFY_ERRORS: Record<VerifyErrorSlug, VerifyErrorInfo> = {
 
 export const isVerifyErrorSlug = (v: unknown): v is VerifyErrorSlug => typeof v === "string" && Object.hasOwn(VERIFY_ERRORS, v);
 
-/** Codes that are a failure on the site's side (or its provider setup), which the audit log records for founders. */
+/** Codes that are a failure on the site's side (or its provider setup), which the audit log records for administrators. */
 export const AUDITED_VERIFY_ERRORS: readonly VerifyErrorSlug[] = ["reused", "rejected", "unreachable", "profile", "blocked", "unavailable", "failed"];
 
 export const slugForCode = (code: string | null | undefined): VerifyErrorSlug | null =>

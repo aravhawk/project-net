@@ -110,7 +110,7 @@ describe("member reports", () => {
       expect((await open()).filter((f) => f.resolvedAt === null)).toHaveLength(0);
     });
 
-    it("moderators can't act on moderators or founders; founders can't be actioned but can be reviewed by another founder", async () => {
+    it("moderators can't act on moderators or administrators; administrators can't be actioned but can be reviewed by another administrator", async () => {
       const mod2 = await makeUser(db, { role: "moderator" });
       await reportMember(db, a.id, { targetId: mod2.id, reason: "abuse" });
       await expect(resolveUserReports(db, mod.id, mod2.id, { kind: "dismiss" })).rejects.toMatchObject({ code: "forbidden" });

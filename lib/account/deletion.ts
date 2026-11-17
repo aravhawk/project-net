@@ -56,7 +56,7 @@ export const deletionDate = (requestedAt: Date) => new Date(requestedAt.getTime(
 export type DeletionSource = "member" | "clerk";
 
 // ---------------------------------------------------------------- request / cancel
-/** Start (or report) the grace period. Idempotent. Founders cannot be deleted from the app (SPEC §3). */
+/** Start (or report) the grace period. Idempotent. Administrators cannot be deleted from the app (SPEC §3). */
 export async function requestAccountDeletion(
   db: Db,
   userId: string,
@@ -67,7 +67,7 @@ export async function requestAccountDeletion(
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
     if (!user || user.status === "deleted") throw new UserError("Account not found.", "not_found");
     if (user.role === "founder") {
-      throw new UserError("Founder accounts are changed from the command line, not from settings.", "founder");
+      throw new UserError("Administrator accounts are changed from the command line, not from settings.", "founder");
     }
     if (user.deletionRequestedAt) {
       return { requestedAt: user.deletionRequestedAt, deletesOn: deletionDate(user.deletionRequestedAt), alreadyRequested: true };
@@ -116,7 +116,7 @@ const tombstoneHandle = (memberNo: number) => `former_${memberNo}`;
 /**
  * Everything a purge removes, inside the caller's transaction (which holds the row lock on `user`): storage objects,
  * the identity provider account, content, relationships, connected accounts, and finally the row itself becomes the
- * tombstone. Shared by the grace period purge and by a founder deleting an account on the spot. Returns the approved
+ * tombstone. Shared by the grace period purge and by an administrator deleting an account on the spot. Returns the approved
  * upload ids, which the caller drops from the Cloudflare cache once the transaction has committed.
  */
 async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string[]> {
@@ -318,7 +318,7 @@ async function removeLeaf(tx: Tx, member: Pick<User, "id" | "invitedById">): Pro
 /**
  * Purge one account whose grace period is over. One transaction: any failure (storage, identity provider, SQL) rolls
  * back and the next maintenance run retries, so a half-purged account cannot exist. Returns "skipped" when the account
- * is already deleted, is a founder, was cancelled in the meantime, or is not yet due.
+ * is already deleted, is an administrator, was cancelled in the meantime, or is not yet due.
  */
 export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now = new Date()): Promise<"purged" | "skipped"> {
   // Approved uploads may be cached at Cloudflare. They are purged from the cache after the transaction commits.
@@ -343,7 +343,7 @@ export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now 
   return result;
 }
 
-export type FounderDeletion = {
+export type AdministratorDeletion = {
   /** Connected accounts that were let go and can now be linked to another account: "GitHub", "ORCID", "Domain". */
   released: string[];
 };
@@ -351,16 +351,16 @@ export type FounderDeletion = {
 const PROVIDER_NAME: Record<string, string> = { github: "GitHub", orcid: "ORCID", domain: "Domain" };
 
 /**
- * A founder deletes a member's account on the spot, with no grace period (someone made two accounts and asked for one to
+ * An administrator deletes a member's account on the spot, with no grace period (someone made two accounts and asked for one to
  * be erased, for example). It is the same erasure as the grace period purge: the content, uploads, relationships and the
  * sign-in identity go, and every connected GitHub, ORCID and domain is released so the person can link it to another
  * account. The row is removed entirely unless the member invited someone, in which case it stays as the "Former member" tombstone that keeps the invite lineage intact.
  *
- * Founders only (re-checked here), never on yourself or on another founder, and not on an account that is already
+ * Administrators only (re-checked here), never on yourself or on another administrator, and not on an account that is already
  * deleted. One transaction: a failure in storage or the identity provider rolls everything back and nothing is half
  * deleted; retrying is safe.
  */
-export async function deleteAccountNow(db: Db, actorId: string, targetId: string, deps: PurgeDeps): Promise<FounderDeletion> {
+export async function deleteAccountNow(db: Db, actorId: string, targetId: string, deps: PurgeDeps): Promise<AdministratorDeletion> {
   const actor = await loadActor(db, actorId, "founder");
   let approvedUploadIds: string[] = [];
   const result = await db.transaction(async (tx) => {

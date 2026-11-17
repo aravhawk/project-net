@@ -127,7 +127,7 @@ export async function changeHandle(db: Db, userId: string, rawHandle: string): P
 
 /**
  * Official name change: once every 90 days, always re-checked. If a linked account already reports this name it is
- * approved at once; otherwise a founder or moderator reviews it (never auto-rejected).
+ * approved at once; otherwise an administrator or moderator reviews it (never auto-rejected).
  */
 export async function changeName(db: Db, userId: string, rawName: string): Promise<{ nameStatus: "auto_ok" | "pending" }> {
   const legalName = cleanLegalName(rawName);

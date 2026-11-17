@@ -42,7 +42,7 @@ export const STATUS_LABEL: Record<string, string> = {
   deleted: "Former member",
 };
 
-export const ROLE_LABEL: Record<string, string> = { member: "Member", outreach: "Outreach", moderator: "Moderator", founder: "Founder" };
+export const ROLE_LABEL: Record<string, string> = { member: "Member", outreach: "Outreach", moderator: "Moderator", founder: "Administrator" };
 
 export const UPLOAD_PURPOSE_LABEL: Record<string, string> = { avatar: "Avatar", cover: "Cover image", inline: "Image in a post" };
 
@@ -100,10 +100,10 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "account.deletion_cancelled": "Account deletion cancelled",
   "account.deletion_blocked": "Account deletion blocked",
   "account.purged": "Account removed",
-  "account.delete": "Account deleted by a founder",
+  "account.delete": "Account deleted by an administrator",
   "clerk.user_rejected": "Sign-up rejected",
-  "founder.create": "Founder created",
-  "founder.update": "Founder updated",
+  "founder.create": "Administrator created",
+  "founder.update": "Administrator updated",
   "bug.report": "Bug reported",
 };
 

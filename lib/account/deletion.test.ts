@@ -157,7 +157,7 @@ describe("account deletion", () => {
     expect(actions).toContain("account.deletion_cancelled");
   });
 
-  it("never lets a founder delete the account from the app", async () => {
+  it("never lets an administrator delete the account from the app", async () => {
     const w = await world(db);
     await expect(requestAccountDeletion(db, w.founder.id)).rejects.toMatchObject({ code: "founder" });
   });
@@ -177,7 +177,7 @@ describe("account deletion", () => {
     expect((await db.select().from(users).where(eq(users.id, w.a.id)))[0].status).toBe("active");
   });
 
-  it("never purges a founder, even with a stale request", async () => {
+  it("never purges an administrator, even with a stale request", async () => {
     const w = await world(db);
     await db.update(users).set({ deletionRequestedAt: daysAgo(90) }).where(eq(users.id, w.founder.id));
     expect(await listDueAccounts(db)).toEqual([]);
@@ -427,7 +427,7 @@ describe("deleted members", () => {
   });
 });
 
-describe("a founder deleting an account on the spot", () => {
+describe("an administrator deleting an account on the spot", () => {
   let db: Db;
   beforeEach(async () => {
     db = await createTestDb();
@@ -449,7 +449,7 @@ describe("a founder deleting an account on the spot", () => {
     expect(await db.select().from(entries).where(eq(entries.authorId, w.a.id))).toHaveLength(0);
     expect(await db.select().from(domainClaims).where(eq(domainClaims.userId, w.a.id))).toHaveLength(0);
     expect(await db.select().from(invites).where(eq(invites.id, w.open.id))).toHaveLength(0);
-    // The lineage stays: the founder's invitation of ada is still there.
+    // The lineage stays: the administrator's invitation of ada is still there.
     expect((await db.select().from(invites).where(eq(invites.id, w.inviteIn.id)))[0].status).toBe("redeemed");
     const log = await db.select().from(auditLog).where(eq(auditLog.action, "account.delete"));
     expect(log).toHaveLength(1);
@@ -472,7 +472,7 @@ describe("a founder deleting an account on the spot", () => {
     expect(await db.select().from(users).where(eq(users.id, w.b.id))).toHaveLength(0);
   });
 
-  it("is for founders only, never on a founder or yourself, and not twice", async () => {
+  it("is for administrators only, never on an administrator or yourself, and not twice", async () => {
     const w = await world(db);
     const d = deps();
     const mod = await makeUser(db, { role: "moderator" });

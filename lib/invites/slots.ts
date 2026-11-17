@@ -7,7 +7,7 @@ import { INVITE_SLOTS } from "@/lib/env";
 import { hasUnlimitedInvites } from "@/lib/roles";
 
 /**
- * `unlimited` is true for founders and outreach members: they have no invitation cap, and `cap` and `available` are
+ * `unlimited` is true for administrators and outreach members: they have no invitation cap, and `cap` and `available` are
  * then `Infinity`. Every consumer that draws slots or prints a count must check `unlimited` first.
  */
 export type SlotSummary = { unlimited: boolean; cap: number; redeemed: number; pending: number; available: number };
@@ -16,7 +16,7 @@ export { hasUnlimitedInvites } from "@/lib/roles";
 
 /**
  * Slot accounting (SPEC §3): cap = 10 + extra_slots. Redeemed invites consume a slot forever;
- * open unexpired invites hold one; expired/revoked return it. Founders and outreach members are uncapped. Invitations
+ * open unexpired invites hold one; expired/revoked return it. Administrators and outreach members are uncapped. Invitations
  * sent before a member left outreach are not counted at all (`users.inviteResetAt`).
  */
 export async function getSlotSummary(db: DbOrTx, userId: string): Promise<SlotSummary> {

@@ -7,7 +7,7 @@ import { ConsoleNav, type ConsoleNavItem } from "@/components/admin/console-nav"
 
 export const metadata: Metadata = { title: { default: "Moderation", template: "%s · Moderation" }, robots: { index: false } };
 
-/** Moderators and founders. Every page below re-checks authorization; this layout also builds the section nav. */
+/** Moderators and administrators. Every page below re-checks authorization; this layout also builds the section nav. */
 export default async function ModLayout({ children }: { children: React.ReactNode }) {
   await requireStaff();
   const counts = await modCounts(await getDb());

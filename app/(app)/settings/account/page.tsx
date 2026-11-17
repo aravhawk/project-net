@@ -74,7 +74,7 @@ export default async function AccountSettingsPage() {
         description={`Permanent after ${ACCOUNT_DELETION_GRACE_DAYS} days.`}
       >
         {viewer.role === "founder" ? (
-          <p className="max-w-[46ch] text-[15px] leading-relaxed text-ink-2">Founder accounts are changed from the command line, not from settings.</p>
+          <p className="max-w-[46ch] text-[15px] leading-relaxed text-ink-2">Administrator accounts are changed from the command line, not from settings.</p>
         ) : (
           <div className="grid gap-5">
             <div className="grid max-w-[46ch] gap-3 text-[15px] leading-relaxed text-ink-2">

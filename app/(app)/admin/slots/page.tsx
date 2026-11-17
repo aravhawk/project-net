@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireFounder } from "@/lib/auth/viewer";
+import { requireAdministrator } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { listSlotGrants } from "@/lib/admin/members";
 import { relativeTime } from "@/lib/format";
@@ -10,7 +10,7 @@ import { VerifiedMark } from "@/components/member/verified-mark";
 export const metadata: Metadata = { title: "Invite slots" };
 
 export default async function SlotsPage() {
-  await requireFounder();
+  await requireAdministrator();
   const grants = await listSlotGrants(await getDb(), 30);
 
   return (

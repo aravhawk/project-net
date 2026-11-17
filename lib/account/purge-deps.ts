@@ -7,7 +7,7 @@ import { storage } from "@/lib/storage";
 
 /**
  * Real side effects for removing an account: object storage, the Cloudflare cache and (with Clerk configured) the Clerk
- * user. Used by the maintenance job and by a founder deleting an account.
+ * user. Used by the maintenance job and by an administrator deleting an account.
  */
 export const accountPurgeDeps: PurgeDeps = {
   deleteObject: (key) => storage.del(key),

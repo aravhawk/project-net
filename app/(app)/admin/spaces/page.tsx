@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { SquaresFourIcon } from "@phosphor-icons/react/dist/ssr";
-import { requireFounder } from "@/lib/auth/viewer";
+import { requireAdministrator } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { listAdminSpaces } from "@/lib/admin/spaces";
 import { ConsoleSection } from "@/components/admin/section";
@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/shell/page";
 export const metadata: Metadata = { title: "Spaces" };
 
 export default async function AdminSpacesPage() {
-  await requireFounder();
+  await requireAdministrator();
   const spaces = await listAdminSpaces(await getDb());
 
   return (

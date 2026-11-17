@@ -11,7 +11,7 @@ The domains: `theprojectnet.com` is the site. `joinpn.com` is hosted entirely on
 3. [Resend](#resend)
 4. [Netlify](#netlify), with all variables
 5. [Cloudflare and the media host](#media-host-and-csam-scanning), before launch
-6. [Founders](#founders), then go public
+6. [Administrators](#administrators), then go public
 
 ## Neon
 
@@ -107,7 +107,7 @@ Only the landing page, `/terms`, `/privacy` and `/conduct` are indexable, and on
 
 `joinpn.com` redirects to the app and `media.joinpn.com` serves a disallow-all `robots.txt`, so neither needs a property.
 
-## Founders
+## Administrators
 
 Set `FOUNDER_1_*`, `FOUNDER_2_*` and `FOUNDER_3_*` (name and email, handle optional; members No. 0000, 0001 and 0002 in that order), then:
 
@@ -115,7 +115,7 @@ Set `FOUNDER_1_*`, `FOUNDER_2_*` and `FOUNDER_3_*` (name and email, handle optio
 DATABASE_URL=... CLERK_SECRET_KEY=... pnpm founders:create
 ```
 
-It creates each member and Clerk user, the four launch spaces, and makes the founders join them. It refuses to run against a database without Clerk configured, and is safe to re-run.
+It creates each member and Clerk user, the four launch spaces, and makes the administrators join them. It refuses to run against a database without Clerk configured, and is safe to re-run.
 
 ## Verification error codes
 
