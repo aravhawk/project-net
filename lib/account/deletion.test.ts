@@ -33,7 +33,7 @@ import { loadCommentTree } from "@/lib/entries/detail";
 import { getSlotSummary } from "@/lib/invites/slots";
 import { listInvitees } from "@/lib/invites/queries";
 import { getProfile } from "@/lib/profile/queries";
-import { cancelAccountDeletion, deleteAccountNow, GRACE_MS, listDueAccounts, purgeAccount, purgeDueAccounts, requestAccountDeletion, type PurgeDeps } from "./deletion";
+import { cancelAccountDeletion, deleteAccountNow, GRACE_MS, listDueAccounts, pruneLeafTombstones, purgeAccount, purgeDueAccounts, requestAccountDeletion, type PurgeDeps } from "./deletion";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 
@@ -409,6 +409,30 @@ describe("a member nobody was invited by", () => {
     expect(await db.select().from(users).where(eq(users.id, mid.member.id))).toHaveLength(0);
     expect(await db.select().from(invites).where(eq(invites.id, mid.invite.id))).toHaveLength(0);
     expect((await getSlotSummary(db, root.id)).redeemed).toBe(0);
+  });
+
+  it("is cleaned up after the fact when an earlier deletion left a Former member behind", async () => {
+    const root = await makeUser(db, { handle: "root_2", email: "root2@example.org" });
+    const keeper = await invited(root.id, 7);
+    const mid = await invited(root.id, 8);
+    const low = await invited(mid.member.id, 9);
+    const tombstone = { status: "deleted" as const, legalName: "Former member", email: "gone@invalid.local" };
+    await db.update(users).set({ ...tombstone, handle: "former_a" }).where(eq(users.id, low.member.id));
+    await db.update(users).set({ ...tombstone, email: "gone2@invalid.local", handle: "former_b" }).where(eq(users.id, mid.member.id));
+    const other = await invited(keeper.member.id, 10);
+    await db.update(users).set({ ...tombstone, email: "gone3@invalid.local", handle: "former_c" }).where(eq(users.id, keeper.member.id));
+    expect((await getSlotSummary(db, root.id)).redeemed).toBe(2);
+
+    expect(await pruneLeafTombstones(db)).toBe(2);
+
+    expect(await db.select().from(users).where(eq(users.id, low.member.id))).toHaveLength(0);
+    expect(await db.select().from(users).where(eq(users.id, mid.member.id))).toHaveLength(0);
+    expect(await db.select().from(invites).where(eq(invites.id, mid.invite.id))).toHaveLength(0);
+    expect((await getSlotSummary(db, root.id)).redeemed).toBe(1);
+    const [kept] = await db.select().from(users).where(eq(users.id, keeper.member.id));
+    expect(kept.status).toBe("deleted");
+    expect(await db.select().from(users).where(eq(users.id, other.member.id))).toHaveLength(1);
+    expect(await pruneLeafTombstones(db)).toBe(0);
   });
 });
 

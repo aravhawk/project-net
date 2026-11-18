@@ -12,6 +12,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "founders:create": "tsx scripts/founders.ts",
+    "tombstones:prune": "tsx scripts/prune-tombstones.ts",
     "seed:dev": "tsx scripts/seed-dev.ts"
   },
   "dependencies": {
