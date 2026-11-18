@@ -17,7 +17,7 @@ app/            routes. (app)/ is the signed-in shell; api/ holds uploads, cron,
 components/     UI by area, with ui/ for primitives
 lib/            domain services by area: invites, identity, entries, feed, moderation, notifications, account, ...
 drizzle/        SQL migrations
-scripts/        migrate, seed-dev, founders:create
+scripts/        migrate, seed-dev, founders:create, tombstones:prune
 netlify/        scheduled functions that call the cron routes
 test/           shared test fixtures
 ```

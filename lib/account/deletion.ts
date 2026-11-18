@@ -316,6 +316,24 @@ async function removeLeaf(tx: Tx, member: Pick<User, "id" | "invitedById">): Pro
 }
 
 /**
+ * One-off cleanup (scripts/prune-tombstones.ts) for "Former member" rows left by deletions made before leaf rows were
+ * erased: every deleted member nobody was invited by goes, along with the invitation it joined with, and so does any
+ * tombstone above it that is left with nobody below. Returns how many rows were removed.
+ */
+export async function pruneLeafTombstones(db: Db): Promise<number> {
+  return db.transaction(async (tx) => {
+    const leaves = await tx
+      .select({ id: users.id, invitedById: users.invitedById })
+      .from(users)
+      .where(and(eq(users.status, "deleted"), sql`not exists (select 1 from users c where c.invited_by_id = ${users.id})`));
+    const [{ before }] = await tx.select({ before: count() }).from(users);
+    for (const leaf of leaves) await removeLeaf(tx, leaf);
+    const [{ after }] = await tx.select({ after: count() }).from(users);
+    return before - after;
+  });
+}
+
+/**
  * Purge one account whose grace period is over. One transaction: any failure (storage, identity provider, SQL) rolls
  * back and the next maintenance run retries, so a half-purged account cannot exist. Returns "skipped" when the account
  * is already deleted, is an administrator, was cancelled in the meantime, or is not yet due.

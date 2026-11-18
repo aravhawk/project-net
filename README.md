@@ -66,7 +66,7 @@ app/          Next.js routes: public pages, the signed-in shell (app/(app)), API
 components/   UI by area (shell, entry, member, invite, legal, moderation, admin, ...)
 lib/          Domain logic by area (invites, identity, entries, feed, moderation, ...)
 drizzle/      SQL migrations
-scripts/      migrate, seed, founders:create
+scripts/      migrate, seed, founders:create, tombstones:prune
 netlify/      Scheduled functions that call the cron routes
 docs/         Spec, architecture, design language, deployment, screenshots
 ```
