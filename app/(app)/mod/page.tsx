@@ -102,7 +102,7 @@ function MemberReportRow({ group: g, viewer }: { group: MemberReportGroup; viewe
           {g.member && !deleted ? (
             <Link href={`/mod/members/${g.member.handle}`} className="underline-offset-4 hover:underline">
               {g.member.legalName}
-              {g.member.verified ? <VerifiedMark className="ml-1.5 inline-block size-5 align-baseline" /> : null}
+              {g.member.verified ? <VerifiedMark display className="ml-1.5" /> : null}
             </Link>
           ) : (
             "Former member"

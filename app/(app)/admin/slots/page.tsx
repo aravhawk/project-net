@@ -33,7 +33,7 @@ export default async function SlotsPage() {
                 <div className="min-w-0 text-[15px]">
                   <p className="text-ink">
                     {g.member ? g.member.legalName : "A removed member"}
-                    {g.member?.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
+                    {g.member?.verified ? <VerifiedMark className="ml-1" /> : null}
                     {g.member ? <span className="text-ink-3"> @{g.member.handle}</span> : null}
                   </p>
                   <p className="max-w-[62ch] text-[14px] leading-snug text-ink-2">{g.reason}</p>
@@ -42,7 +42,7 @@ export default async function SlotsPage() {
                   {relativeTime(g.createdAt)}
                   <span className="block">
                     {g.grantedBy ? `by ${g.grantedBy.legalName}` : "by the system"}
-                    {g.grantedBy?.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
+                    {g.grantedBy?.verified ? <VerifiedMark className="ml-1" /> : null}
                   </span>
                 </p>
               </li>

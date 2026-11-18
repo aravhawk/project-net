@@ -100,7 +100,7 @@ export function SlotGrantForm() {
           <div className="grid gap-0.5">
             <p className="flex items-center gap-1.5 text-[17px] font-medium text-ink">
               {found.legalName}
-              {found.verified ? <VerifiedMark className="size-4" /> : null}
+              {found.verified ? <VerifiedMark /> : null}
             </p>
             <p className="text-[14px] text-ink-3">
               @{found.handle}, {STATUS_LABEL[found.status]?.toLowerCase() ?? found.status}.{" "}

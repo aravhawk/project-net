@@ -62,7 +62,7 @@ export default async function AppealsPage() {
                     ) : null}
                     <span className="text-[13px] text-ink-3">
                       {a.reviewer ? `by ${a.reviewer.legalName}` : ""}
-                      {a.reviewer?.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
+                      {a.reviewer?.verified ? <VerifiedMark className="ml-1" /> : null}
                     </span>
                   </p>
                   {a.response ? <p className="max-w-[62ch] text-[14px] leading-snug text-ink-2">{a.response}</p> : null}
@@ -95,7 +95,7 @@ function AppealRow({ appeal: a, viewerRole }: { appeal: StaffAppeal; viewerRole:
             {a.member && !deleted ? (
               <Link href={`/mod/members/${a.member.handle}`} className="underline-offset-4 hover:underline">
                 {a.member.legalName}
-                {a.member.verified ? <VerifiedMark className="ml-1.5 inline-block size-5 align-baseline" /> : null}
+                {a.member.verified ? <VerifiedMark display className="ml-1.5" /> : null}
               </Link>
             ) : (
               "Former member"

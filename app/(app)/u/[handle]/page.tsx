@@ -154,7 +154,7 @@ function ProfileHeader({ profile }: { profile: Profile }) {
           <p className="type-meta">Member {memberNo(ref.memberNo)}</p>
           <h1 className="type-display text-[2rem] leading-[1.08] text-balance text-ink md:text-[2.5rem]">
             {ref.legalName}
-            {ref.verified ? <VerifiedMark className="ml-2 inline-block size-5 -translate-y-[0.1em] align-middle md:size-6" /> : null}
+            {ref.verified ? <VerifiedMark display className="ml-2" /> : null}
           </h1>
           <p className="truncate text-[15px] text-ink-3">@{ref.handle}</p>
         </div>
