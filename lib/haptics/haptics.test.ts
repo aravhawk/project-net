@@ -137,6 +137,7 @@ function setup(overrides: Partial<HapticsEnv> = {}) {
   return {
     env: env as typeof env & { vibrate: Mock; tick: Mock },
     play: haptics.play,
+    playedWithin: haptics.playedWithin,
     advance(ms: number) {
       t += ms;
       for (const timer of timers.filter((x) => x.at <= t).sort((a, b) => a.at - b.at)) {
@@ -243,6 +244,27 @@ describe("engine: rate limiting", () => {
     }
     expect(played).toBeLessThanOrEqual(10);
     expect(played).toBeGreaterThan(0);
+  });
+});
+
+describe("engine: playedWithin", () => {
+  it("is false before anything has played", () => {
+    expect(setup().playedWithin("selection", 1000)).toBe(false);
+  });
+
+  it("is true for a haptic at least as strong, inside the window, and false after it", () => {
+    const s = setup();
+    s.play("success");
+    expect(s.playedWithin("success", 1000)).toBe(true);
+    expect(s.playedWithin("selection", 1000)).toBe(true);
+    s.advance(1001);
+    expect(s.playedWithin("success", 1000)).toBe(false);
+  });
+
+  it("is false when the last haptic was lighter than the one asked about", () => {
+    const s = setup();
+    s.play("selection");
+    expect(s.playedWithin("success", 1000)).toBe(false);
   });
 });
 

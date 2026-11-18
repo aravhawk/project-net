@@ -98,6 +98,7 @@ export function HeldImage({ id, alt, purpose }: { id: string; alt: string; purpo
     <div className="grid gap-2">
       <button
         type="button"
+        data-haptic="selection"
         onClick={() => setRevealed((r) => !r)}
         aria-pressed={revealed}
         aria-label="Show image"
@@ -155,7 +156,7 @@ export function UploadActions({ uploadId }: { uploadId: string }) {
       <Button type="button" size="sm" disabled={pending} onClick={() => run("approved")}>
         {pending && which === "approved" ? <Spinner /> : <CheckIcon aria-hidden />} Approve
       </Button>
-      <Button type="button" size="sm" variant="destructive" disabled={pending} onClick={() => run("rejected")}>
+      <Button type="button" size="sm" variant="destructive" data-haptic="heavy" disabled={pending} onClick={() => run("rejected")}>
         {pending && which === "rejected" ? <Spinner /> : <XIcon aria-hidden />} Reject
       </Button>
     </div>
@@ -203,7 +204,7 @@ export function NameActions({ reviewId, name }: { reviewId: string; name: string
             <Button type="button" variant="ghost" onClick={() => setConfirm(false)} disabled={pending}>
               Cancel
             </Button>
-            <Button type="button" variant="destructive" onClick={() => run("rejected")} disabled={pending}>
+            <Button type="button" variant="destructive" data-haptic="heavy" onClick={() => run("rejected")} disabled={pending}>
               {pending ? <Spinner /> : null} Reject and suspend
             </Button>
           </DialogFooter>

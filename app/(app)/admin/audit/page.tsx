@@ -61,7 +61,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
             </optgroup>
           </Select>
         </Field>
-        <Button type="submit" variant="outline">
+        <Button type="submit" variant="outline" data-haptic="selection">
           <FunnelIcon aria-hidden /> Filter
         </Button>
         {action ? (

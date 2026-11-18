@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { haptic } from "@/lib/haptics";
 import { setRoleAction } from "@/app/actions/admin";
 import { Select } from "@/components/ui/field";
 import type { AssignableRole } from "@/lib/roles";
@@ -26,6 +27,7 @@ export function RoleSelect({ memberId, name, role, disabled }: { memberId: strin
       onChange={(e) => {
         const next = e.target.value as AssignableRole;
         const prev = value;
+        haptic("selection");
         setValue(next);
         start(async () => {
           const res = await setRoleAction(memberId, next);

@@ -27,7 +27,7 @@ export default function RootError({ error, retry }: { error: unknown; retry: () 
           reference={digest}
           actions={
             <>
-              <Button variant="signal" size="lg" onClick={() => retry()}>
+              <Button variant="signal" size="lg" data-haptic="tap" onClick={() => retry()}>
                 <ArrowClockwiseIcon aria-hidden />
                 Try again
               </Button>

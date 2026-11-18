@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
+import { haptic } from "@/lib/haptics";
 import { LIMITS, normalizeTag } from "@/lib/entries/limits";
 
 /** Chips with keyboard support: Enter or comma adds, Backspace on an empty field removes the last, each chip has its own Remove button in the tab order. Changes are announced to screen readers. */
@@ -51,6 +52,7 @@ export function TagsInput({
     setNote(null);
     setText("");
     onChange(next);
+    haptic("selection");
     const added = next.filter((t) => !value.includes(t));
     if (added.length) setLive(`Added tag ${added.join(", ")}. ${next.length} of ${LIMITS.tags}.`);
     return true;
@@ -64,6 +66,7 @@ export function TagsInput({
     } else if (e.key === "Backspace" && text === "" && value.length) {
       setLive(`Removed tag ${value[value.length - 1]}.`);
       onChange(value.slice(0, -1));
+      haptic("selection");
     }
   }
 
@@ -85,6 +88,7 @@ export function TagsInput({
             <button
               type="button"
               aria-label={`Remove tag ${tag}`}
+              data-haptic="selection"
               onClick={(e) => {
                 e.stopPropagation();
                 onChange(value.filter((t) => t !== tag));

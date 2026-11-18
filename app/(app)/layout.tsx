@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { preconnect } from "react-dom";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { NavigationProgress } from "@/components/shell/navigation-progress";
+import { PullToRefresh } from "@/components/shell/pull-to-refresh";
 import Link from "next/link";
 import { PlusIcon } from "@phosphor-icons/react/dist/ssr";
 import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
@@ -88,6 +89,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <Suspense fallback={null}>
         <NavigationProgress />
       </Suspense>
+      <PullToRefresh />
       <CommandPalette handle={viewer.handle} staff={isStaff(viewer)} administrator={viewer.role === "founder"} />
     </div>
   );

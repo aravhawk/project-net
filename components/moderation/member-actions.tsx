@@ -277,7 +277,7 @@ function ActionDialog({
               </ul>
               {canPenalizeInviter && inviterName ? (
                 <label className="flex cursor-pointer items-start gap-3 text-[15px] leading-snug text-ink">
-                  <input type="checkbox" checked={penalize} onChange={(e) => setPenalize(e.target.checked)} className="mt-1 size-4 shrink-0 accent-signal" />
+                  <input type="checkbox" data-haptic="selection" checked={penalize} onChange={(e) => setPenalize(e.target.checked)} className="mt-1 size-4 shrink-0 accent-signal" />
                   <span>
                     This was spam or abuse. Take one invite slot from {inviterName}.
                     <span className="mt-0.5 block text-[13px] text-ink-3">The slot is gone for good and the change is recorded.</span>
@@ -303,7 +303,7 @@ function ActionDialog({
             <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
-            <Button type="submit" variant={action === "ban" || action === "suspend" ? "destructive" : "default"} disabled={pending || !confirmed}>
+            <Button type="submit" variant={action === "ban" || action === "suspend" ? "destructive" : "default"} data-haptic={action === "ban" || action === "suspend" ? "heavy" : undefined} disabled={pending || !confirmed}>
               {pending ? <SpinnerGapIcon className="animate-spin motion-reduce:animate-none" aria-hidden /> : null}
               {pending ? copy.pending : copy.confirm}
             </Button>
@@ -358,7 +358,7 @@ function DeleteDialog({ memberId, name, onClose }: { memberId: string; name: str
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="button" variant="destructive" onClick={confirm} disabled={pending}>
+          <Button type="button" variant="destructive" data-haptic="heavy" onClick={confirm} disabled={pending}>
             {pending ? <SpinnerGapIcon className="animate-spin motion-reduce:animate-none" aria-hidden /> : <TrashIcon aria-hidden />}
             {pending ? "Deleting" : "Delete account"}
           </Button>

@@ -19,6 +19,15 @@ export function haptic(kind: HapticKind): void {
   engine().play(kind);
 }
 
+/**
+ * Whether a haptic at least as strong as `kind` was just produced. Lets an outcome signal (a success toast) stay quiet
+ * when the action that caused it already gave its own feedback.
+ */
+export function hapticedWithin(kind: HapticKind, ms: number): boolean {
+  if (typeof window === "undefined") return false;
+  return engine().playedWithin(kind, ms);
+}
+
 let channel: HapticChannel | null | undefined;
 function getChannel(): HapticChannel | null {
   if (channel === undefined) {
