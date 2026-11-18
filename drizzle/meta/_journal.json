@@ -71,6 +71,13 @@
       "when": 1794880811082,
       "tag": "0009_invite_reset",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795034499524,
+      "tag": "0010_prune_leaf_tombstones",
+      "breakpoints": true
     }
   ]
 }
