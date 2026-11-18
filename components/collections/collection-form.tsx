@@ -118,6 +118,7 @@ export function CollectionForm({
               value={v.value}
               checked={values.visibility === v.value}
               onChange={() => setValues({ ...values, visibility: v.value })}
+              data-haptic="selection"
               className="mt-1 size-4 shrink-0 accent-signal"
             />
             <span className="grid gap-0.5">

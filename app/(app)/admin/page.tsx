@@ -75,7 +75,7 @@ export default async function AdminMembersPage({ searchParams }: { searchParams:
           </Select>
         </Field>
         <div className="flex gap-2">
-          <Button type="submit" variant="outline">
+          <Button type="submit" variant="outline" data-haptic="selection">
             <MagnifyingGlassIcon aria-hidden /> Apply
           </Button>
           {filtered ? (

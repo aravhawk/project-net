@@ -13,6 +13,7 @@ export function RemoveFromCollection({ collectionId, entryId }: { collectionId: 
       type="button"
       disabled={pending}
       data-removed={removed}
+      data-haptic="selection"
       onClick={() =>
         start(async () => {
           const res = await setCollectionEntryAction(collectionId, entryId, removed, false);

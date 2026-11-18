@@ -22,6 +22,8 @@ export type HapticsEnv = {
 export type Haptics = {
   /** Returns true when a haptic was produced. Never throws. */
   play: (kind: HapticKind) => boolean;
+  /** Whether a haptic at least as strong as `kind` was produced within the last `ms` milliseconds. */
+  playedWithin: (kind: HapticKind, ms: number) => boolean;
 };
 
 export function createHaptics(env: HapticsEnv): Haptics {
@@ -66,5 +68,9 @@ export function createHaptics(env: HapticsEnv): Haptics {
     }
   }
 
-  return { play };
+  function playedWithin(kind: HapticKind, ms: number): boolean {
+    return lastKind !== null && HAPTIC_RANK[lastKind] >= HAPTIC_RANK[kind] && env.now() - lastAt <= ms;
+  }
+
+  return { play, playedWithin };
 }

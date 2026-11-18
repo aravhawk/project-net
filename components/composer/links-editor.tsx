@@ -50,6 +50,7 @@ export function LinksEditor({
                     variant="ghost"
                     size="icon-lg"
                     aria-label={`Remove link ${i + 1}`}
+                    data-haptic="selection"
                     onClick={() => onChange(value.filter((_, j) => j !== i))}
                     className="col-start-2 row-start-1 size-10 sm:col-start-3"
                   >
@@ -80,11 +81,11 @@ export function LinksEditor({
         </ul>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={full} onClick={() => add()}>
+        <Button type="button" variant="outline" size="sm" disabled={full} data-haptic="selection" onClick={() => add()}>
           <PlusIcon /> Add link
         </Button>
         {quickAdd.map((label) => (
-          <Button key={label} type="button" variant="ghost" size="sm" disabled={full} onClick={() => add(label)}>
+          <Button key={label} type="button" variant="ghost" size="sm" disabled={full} data-haptic="selection" onClick={() => add(label)}>
             <PlusIcon /> {label}
           </Button>
         ))}

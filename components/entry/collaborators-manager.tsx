@@ -26,6 +26,7 @@ export function CollaboratorsManager({ projectId, collaborators }: { projectId: 
               <button
                 type="button"
                 aria-label={`Remove ${m.legalName} as a collaborator`}
+                data-haptic="selection"
                 disabled={pending}
                 onClick={() =>
                   start(async () => {

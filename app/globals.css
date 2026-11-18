@@ -117,6 +117,11 @@
   color-scheme: light;
 }
 
+/* Pull to refresh (components/shell/pull-to-refresh.tsx) replaces the browser's own, which would otherwise refresh the page a second time. */
+html:has([data-pull-refresh]) {
+  overscroll-behavior-y: contain;
+}
+
 /* The composer keeps a sticky publish bar at the bottom: focused fields must scroll clear of it. */
 html:has([data-composer]) {
   scroll-padding-bottom: 7rem;

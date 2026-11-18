@@ -54,6 +54,7 @@ export function ReasonFields<T extends string>({
                 value={o.value}
                 checked={checked}
                 onChange={() => onReason(o.value)}
+                data-haptic="selection"
                 className="mt-1 size-4 shrink-0 accent-signal"
               />
               <span className="grid gap-0.5">

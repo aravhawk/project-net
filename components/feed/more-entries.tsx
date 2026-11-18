@@ -30,6 +30,14 @@ export function MoreEntries({
   const [error, setError] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
   const [pending, start] = useTransition();
+  // A refresh (pull to refresh, or a mutation elsewhere) hands in a new first page and cursor: drop the pages loaded after the old one.
+  const [seenCursor, setSeenCursor] = useState(cursor);
+  if (seenCursor !== cursor) {
+    setSeenCursor(cursor);
+    setCards([]);
+    setNext(cursor);
+    setError(null);
+  }
 
   const load = () => {
     if (!next) return;
@@ -58,7 +66,7 @@ export function MoreEntries({
       ) : null}
       <div className="flex flex-wrap items-center gap-3 px-4 py-6 sm:px-6">
         {next ? (
-          <Button type="button" variant="outline" onClick={load} disabled={pending} aria-busy={pending} className="min-w-28">
+          <Button type="button" variant="outline" data-haptic="selection" onClick={load} disabled={pending} aria-busy={pending} className="min-w-28">
             {pending ? "Loading" : "Load more"}
           </Button>
         ) : null}

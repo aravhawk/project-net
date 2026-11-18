@@ -29,7 +29,7 @@ export default async function ModMembersPage({ searchParams }: { searchParams: S
           <Field label="Name, handle or email" htmlFor="member-q" className="w-full max-w-sm">
             <Input id="member-q" name="q" type="search" defaultValue={q} autoComplete="off" />
           </Field>
-          <Button type="submit" variant="outline">
+          <Button type="submit" variant="outline" data-haptic="selection">
             <MagnifyingGlassIcon aria-hidden /> Search
           </Button>
         </form>

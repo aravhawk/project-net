@@ -98,7 +98,7 @@ export function SpaceRow({ space }: { space: AdminSpaceRow }) {
             <Button type="button" variant="ghost" onClick={() => setConfirm(false)} disabled={pending}>
               Cancel
             </Button>
-            <Button type="button" variant="destructive" onClick={() => setArchived(true)} disabled={pending}>
+            <Button type="button" variant="destructive" data-haptic="heavy" onClick={() => setArchived(true)} disabled={pending}>
               {pending ? <SpinnerGapIcon className="animate-spin motion-reduce:animate-none" aria-hidden /> : null} Archive
             </Button>
           </DialogFooter>

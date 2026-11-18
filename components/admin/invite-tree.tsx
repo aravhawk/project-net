@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
+import { haptic } from "@/lib/haptics";
 import { memberNo, shortTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import type { Role } from "@/lib/roles";
@@ -121,10 +122,10 @@ export function InviteTree({ roots }: { roots: InviteTreeNode[] }) {
           Arrow keys move through the tree. Right and left open and close a branch. Enter opens the member.
         </p>
         <div className="flex gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setExpanded(new Set(branches))} disabled={branches.length === 0}>
+          <Button type="button" variant="outline" size="sm" data-haptic="selection" onClick={() => setExpanded(new Set(branches))} disabled={branches.length === 0}>
             Expand all
           </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => setExpanded(new Set())} disabled={expanded.size === 0}>
+          <Button type="button" variant="outline" size="sm" data-haptic="selection" onClick={() => setExpanded(new Set())} disabled={expanded.size === 0}>
             Collapse all
           </Button>
         </div>
@@ -152,7 +153,9 @@ export function InviteTree({ roots }: { roots: InviteTreeNode[] }) {
               onKeyDown={(e) => onKeyDown(e, i)}
               onClick={() => {
                 setFocusId(node.id);
-                if (hasKids) setOpen(node.id, !open);
+                if (!hasKids) return;
+                haptic("selection");
+                setOpen(node.id, !open);
               }}
               onDoubleClick={() => router.push(`/mod/members/${node.handle}`)}
               style={{ paddingInlineStart: `calc(var(--tree-pad, 1rem) + ${depth} * var(--tree-step, 1.25rem))` }}

@@ -54,7 +54,8 @@ pnpm db:generate | pnpm db:migrate                    # schema changes; see CONT
 - **Tests share one PGlite per file.** `createTestDb()` (`test/db.ts`) truncates every table instead of booting a new database, because booting PGlite costs seconds and used to make CI take 6 to 8 minutes. Do not create a PGlite per test; tests that need DDL or a second database should build their own instance.
 - **Local PGlite needs pg_trgm.** Migration 0006 creates trigram indexes, so any script that opens a PGlite database must pass `{ extensions: { pg_trgm } }` (`lib/db/core.ts` and `test/db.ts` do), or writes to `entries` fail.
 - **Index order must match the query.** Drizzle's `.desc()` in an index is `DESC NULLS LAST`, but `desc()` in a query is `NULLS FIRST`; write `.desc().nullsFirst()` in the index or Postgres scans and sorts (`lib/db/indexes.test.ts` checks the feeds).
-- **Haptics** are added with `data-haptic="kind"` or `haptic(kind)`, never alongside a `toast.error` (it already fires `error`).
+- **Haptics** are added with `data-haptic="kind"` or `haptic(kind)`. Toasts and inline `role="alert"` errors already play their outcome haptic (`HapticsProvider`), so never add one beside `toast.error`, `toast.success` or a `Field` error.
+- **Pull to refresh** is `components/shell/pull-to-refresh.tsx` in the signed-in layout (`router.refresh()`, touch only). Mark a swipeable or scrollable area that must keep its own vertical drag with `data-no-pull-refresh`.
 
 ## Working agreements
 
