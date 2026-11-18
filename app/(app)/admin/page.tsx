@@ -164,7 +164,7 @@ function MembersTable({ rows, viewerId }: { rows: AdminMemberRow[]; viewerId: st
                   {m.inviter ? (
                     <Link href={`/mod/members/${m.inviter.handle}`} className="text-ink-2 hover:text-ink hover:underline">
                       {m.inviter.legalName}
-                      {m.inviter.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
+                      {m.inviter.verified ? <VerifiedMark className="ml-1" /> : null}
                     </Link>
                   ) : (
                     <span className="text-ink-3">Founding</span>

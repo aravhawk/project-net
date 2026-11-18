@@ -129,7 +129,7 @@ function AuditEntry({ row: r }: { row: AuditRow }) {
           {r.actor && r.actor.status !== "deleted" ? (
             <Link href={`/mod/members/${r.actor.handle}`} className="hover:text-ink hover:underline">
               {r.actor.legalName}
-              {r.actor.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
+              {r.actor.verified ? <VerifiedMark className="ml-1" /> : null}
             </Link>
           ) : (
             (r.actor?.legalName ?? "The system")
@@ -145,7 +145,7 @@ function AuditEntry({ row: r }: { row: AuditRow }) {
             ) : (
               r.target.label
             )}
-            {r.target.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
+            {r.target.verified ? <VerifiedMark className="ml-1" /> : null}
           </span>
         ) : null}
       </p>

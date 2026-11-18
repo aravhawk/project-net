@@ -42,7 +42,7 @@ export function InviteCard({ invite, actions }: { invite: MyInvite; actions?: Re
             <Link href={`/u/${invite.redeemedBy.handle}`} className="text-ink underline underline-offset-4">
               {invite.redeemedBy.legalName}
             </Link>
-            {invite.redeemedBy.verified ? <VerifiedMark className="ml-1 inline-block align-text-bottom" /> : null}
+            {invite.redeemedBy.verified ? <VerifiedMark className="ml-1" /> : null}
           </p>
         ) : null}
         {invite.boundEmail ? (
