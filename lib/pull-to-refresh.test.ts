@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PULL_MAX, PULL_THRESHOLD, isInsideScrolledArea, pullDistance, type ScrollerLike } from "./pull-to-refresh";
+import { PULL_MAX, PULL_THRESHOLD, bumpRefreshEpoch, getRefreshEpoch, isInsideScrolledArea, pullDistance, subscribeRefreshEpoch, type ScrollerLike } from "./pull-to-refresh";
 
 describe("pullDistance", () => {
   it("is zero until the finger moves down", () => {
@@ -49,5 +49,20 @@ describe("isInsideScrolledArea", () => {
   it("ignores a scrolled box that does not clip its overflow", () => {
     const box = el({ scrollHeight: 600, scrollTop: 80 });
     expect(isInsideScrolledArea(el({}, box), style(new Map([[box, "visible"]])))).toBe(false);
+  });
+});
+
+describe("refresh epoch", () => {
+  it("counts completed refreshes and tells subscribers, so loaded pages can be dropped when the cursor did not change", () => {
+    const before = getRefreshEpoch();
+    let calls = 0;
+    const off = subscribeRefreshEpoch(() => calls++);
+    bumpRefreshEpoch();
+    expect(getRefreshEpoch()).toBe(before + 1);
+    expect(calls).toBe(1);
+    off();
+    bumpRefreshEpoch();
+    expect(calls).toBe(1);
+    expect(getRefreshEpoch()).toBe(before + 2);
   });
 });

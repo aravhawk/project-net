@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDownIcon, SpinnerGapIcon } from "@phosphor-icons/react";
 import { haptic } from "@/lib/haptics";
-import { PULL_SLOP, PULL_THRESHOLD, isInsideScrolledArea, pullDistance, type ScrollerLike } from "@/lib/pull-to-refresh";
+import { PULL_SLOP, PULL_THRESHOLD, bumpRefreshEpoch, isInsideScrolledArea, pullDistance, type ScrollerLike } from "@/lib/pull-to-refresh";
 import { cn } from "@/lib/utils";
 
 /** Where the indicator rests while the page refreshes. */
@@ -128,6 +128,7 @@ export function PullToRefresh() {
   useEffect(() => {
     const run = refreshRef.current;
     if (pending || !run.active) return;
+    bumpRefreshEpoch();
     const wait = Math.max(0, MIN_SPIN_MS - (performance.now() - run.startedAt));
     settle.current = window.setTimeout(() => {
       run.active = false;

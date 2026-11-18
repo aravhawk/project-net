@@ -28,3 +28,25 @@ export function isInsideScrolledArea(start: ScrollerLike | null, overflowY: (el:
   }
   return false;
 }
+
+let epoch = 0;
+const listeners = new Set<() => void>();
+
+/**
+ * Counts completed pull-to-refresh runs. A server refresh hands a client component the same props when nothing at its
+ * boundary changed (a feed's first-page cursor stays put when an older entry is edited), so a component that keeps
+ * pages loaded on the client reads this to know its pages are stale and starts over.
+ */
+export function getRefreshEpoch(): number {
+  return epoch;
+}
+
+export function bumpRefreshEpoch(): void {
+  epoch += 1;
+  listeners.forEach((l) => l());
+}
+
+export function subscribeRefreshEpoch(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
