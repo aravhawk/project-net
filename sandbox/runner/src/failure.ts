@@ -1,8 +1,12 @@
+/** Why a run could not go on, for callers that handle one kind differently: a spent allowance, a cap, a loop, or a model error. */
+export type FailureReason = "usage" | "cap" | "stuck" | "model";
+
 /** A run that cannot go on. `message` is shown to the member as it is, so it is a plain sentence. */
 export class RunFailure extends Error {
   constructor(
     message: string,
     readonly retryable: boolean,
+    readonly reason?: FailureReason,
   ) {
     super(message);
     this.name = "RunFailure";
@@ -18,7 +22,10 @@ export const untouched = (mode: "build" | "edit") => (mode === "edit" ? "the liv
  */
 export function modelFailure(errorMessage: string, mode: "build" | "edit"): RunFailure {
   if (/^\s*402\b/.test(errorMessage)) {
-    return new RunFailure(`Your usage is spent for now, so the build stopped and ${untouched(mode)}. Check Usage in Settings to see when it comes back.`, false);
+    return new RunFailure(`Your usage is spent for now, so the build stopped and ${untouched(mode)}. Check Usage in Settings to see when it comes back.`, false, "usage");
   }
-  return new RunFailure(`The model service had a problem and the build stopped, and ${untouched(mode)}. Try again in a few minutes.`, true);
+  return new RunFailure(`The model service had a problem and the build stopped, and ${untouched(mode)}. Try again in a few minutes.`, true, "model");
 }
+
+/** An optional output that cannot be made. The message says why in a few words, which the summary of the run repeats. */
+export class Skip extends Error {}

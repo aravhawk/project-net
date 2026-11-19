@@ -64,7 +64,7 @@ async function streamTurn(res: ServerResponse, model: string, turn: FakeTurn) {
 
 /**
  * A stand-in for the LLM proxy's `POST /v1/chat/completions`: streams scripted turns for each role (the request's
- * `model`) and answers 500 for a role with nothing left, so a runaway loop ends the test instead of hanging it.
+ * `model`), or answers a request without `stream: true` with one JSON body, and answers 500 for a role with nothing left, so a runaway loop ends the test instead of hanging it.
  */
 export async function startFakeLlm(handlers: { extra?: (req: IncomingMessage, body: Buffer, res: ServerResponse) => boolean | Promise<boolean> } = {}): Promise<FakeLlm> {
   const fake: FakeLlm = { url: "", requests: [], script: {}, close: async () => undefined };
@@ -82,6 +82,12 @@ export async function startFakeLlm(handlers: { extra?: (req: IncomingMessage, bo
       const turn = typeof next === "function" ? next(request) : next;
       if (turn.status) {
         res.writeHead(turn.status, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: turn.message ?? "Refused.", type: "invalid_request_error" } }));
+        return;
+      }
+      if (parsed.stream !== true) {
+        res.writeHead(200, { "content-type": "application/json" }).end(
+          JSON.stringify({ id: "chatcmpl-fake", object: "chat.completion", created: 1, model: parsed.model, choices: [{ index: 0, message: { role: "assistant", content: turn.content ?? "" }, finish_reason: "stop" }], usage: { prompt_tokens: 120, completion_tokens: 40, total_tokens: 160 } }),
+        );
         return;
       }
       await streamTurn(res, parsed.model, turn);
