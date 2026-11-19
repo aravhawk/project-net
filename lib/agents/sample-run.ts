@@ -81,6 +81,9 @@ export default function App() {
 `,
 ];
 
+/** The finished App.tsx, for demos that stream code on their own. */
+export const SAMPLE_APP_SOURCE = APP_TSX_PARTS.join("");
+
 const STYLES_CSS = `:root {
   --ink: #1b1f2a;
   --paper: #f6f5f0;
