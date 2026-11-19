@@ -9,7 +9,7 @@ import { formatClock } from "@/lib/agents/format";
 import { applyEvent, EMPTY_RUN_VIEW, type RunView } from "@/lib/agents/run-view";
 import { SAMPLE_RUN, SAMPLE_RUN_DURATION_MS } from "@/lib/agents/sample-run";
 import { cn } from "@/lib/utils";
-import { previewDoc } from "./preview-doc";
+import { previewDoc } from "@/components/agents/sample-preview-doc";
 
 const BASE = Date.UTC(2026, 10, 18, 18, 0, 0);
 const SPEEDS = [0.5, 1, 2, 4] as const;

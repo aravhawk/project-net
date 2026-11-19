@@ -20,7 +20,7 @@ import { TOOL_KINDS, type ToolKind } from "@/lib/agents/events";
 import { formatPercentRange } from "@/lib/agents/format";
 import { SAMPLE_APP_SOURCE } from "@/lib/agents/sample-run";
 import type { PlanView, ReadGroupItem, ToolItem } from "@/lib/agents/run-view";
-import { previewDoc } from "./preview-doc";
+import { previewDoc } from "@/components/agents/sample-preview-doc";
 import { ReplayPanel } from "./replay";
 
 function Section({ id, title, note, children }: { id: string; title: string; note?: string; children: React.ReactNode }) {

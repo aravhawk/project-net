@@ -11,7 +11,11 @@ export * from "./types";
  */
 export const fakeSandboxAllowed = !isProductionRuntime && !onNetlifyDeployment;
 
-let provider: SandboxProvider | undefined;
+/**
+ * Kept on globalThis, not in a module variable: in `next dev` each route and server action gets its own copy of this
+ * module, and the fake provider's sandboxes (what the dev preview route serves) must be the ones the scheduler created.
+ */
+const globalForProvider = globalThis as typeof globalThis & { __pnSandboxProvider?: SandboxProvider };
 
 /** The provider settings the environment holds, or null when E2B is not configured. */
 export function e2bConfigFromEnv(env: Record<string, string | undefined> = process.env): E2BProviderConfig | null {
@@ -30,18 +34,18 @@ export function e2bConfigFromEnv(env: Record<string, string | undefined> = proce
  * read once, when the fake is first created. The result is cached for the life of the process.
  */
 export async function getSandboxProvider(options: { fake?: FakeSandboxOptions } = {}): Promise<SandboxProvider> {
-  if (provider) return provider;
+  if (globalForProvider.__pnSandboxProvider) return globalForProvider.__pnSandboxProvider;
   const config = e2bConfigFromEnv();
   if (config) {
     const { E2BSandboxProvider } = await import("./e2b");
-    return (provider = new E2BSandboxProvider(config));
+    return (globalForProvider.__pnSandboxProvider = new E2BSandboxProvider(config));
   }
   if (!fakeSandboxAllowed) throw new Error("E2B_API_KEY must be set in production: the fake sandbox is not available there.");
   const { FakeSandboxProvider } = await import("./fake");
-  return (provider = new FakeSandboxProvider(options.fake));
+  return (globalForProvider.__pnSandboxProvider = new FakeSandboxProvider(options.fake));
 }
 
 /** Forgets the cached provider. For tests and for a dev server that changes its environment. */
 export function resetSandboxProvider(): void {
-  provider = undefined;
+  globalForProvider.__pnSandboxProvider = undefined;
 }

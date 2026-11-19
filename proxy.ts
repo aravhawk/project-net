@@ -1,6 +1,7 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { buildCsp, generateNonce } from "@/lib/security/csp";
+import { agentPreviewOrigins } from "@/lib/agents/env";
 import { getMediaBase, isMediaHost } from "@/lib/media-config";
 import { SHORT_CODE_PATH } from "@/lib/invites/link";
 
@@ -27,7 +28,7 @@ function withCsp(req: NextRequest): NextResponse {
   if (NON_DOCUMENT.some((p) => pathname.startsWith(p))) return NextResponse.next();
 
   const nonce = generateNonce();
-  const csp = buildCsp({ nonce, dev, clerkPublishableKey: publishableKey || null, mediaOrigin: getMediaBase()?.origin });
+  const csp = buildCsp({ nonce, dev, clerkPublishableKey: publishableKey || null, mediaOrigin: getMediaBase()?.origin, previewOrigins: agentPreviewOrigins() });
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);

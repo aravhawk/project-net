@@ -129,7 +129,10 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
     const token = await (d.mintRunToken ?? defaultToken)(run.id);
     const config = JSON.stringify({ runId: run.id, agent: run.agent, prompt: run.prompt, parentRunId: run.parentRunId, proxyUrl: d.proxyUrl ?? process.env.LLM_PROXY_URL ?? null });
     if (d.provider.name === "fake") {
-      await d.provider.exec(sandbox.providerId, run.parentRunId ? "pn-runner --edit" : "pn-runner", { background: true, env: { PN_RUN_ID: run.id } });
+      await d.provider.exec(sandbox.providerId, run.parentRunId ? "pn-runner --edit" : "pn-runner", {
+        background: true,
+        env: { PN_RUN_ID: run.id, ...(run.parentRunId ? { PN_PARENT_RUN_ID: run.parentRunId } : {}) },
+      });
       return;
     }
     const tenant = describeTenant(run.id, sandbox.slot);

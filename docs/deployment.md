@@ -118,7 +118,7 @@ Optional. Without the variables below the build pages say agents are not availab
 | `E2B_API_KEY`, `E2B_TEMPLATE` | Netlify | Sandbox vendor key and template name (default `pn-builder`) |
 | `LLM_PROXY_URL` | Netlify | URL of the LLM proxy Worker |
 | `APPS_WORKER_URL` | Netlify | URL of the member-apps Worker (the deploy address) |
-| `APPS_DOMAIN`, `APPS_MODE` | Netlify, member-apps Worker | Where apps are served; `subdomain` (default) or `path` |
+| `APPS_DOMAIN`, `APPS_MODE` | Netlify, member-apps Worker | Where apps are served; `subdomain` (default) or `path`. The app's content security policy lets the run page frame this address and `https://*.e2b.app` (the sandbox's preview host), so nothing else needs configuring |
 | `OPENCODE_GO_API_KEY` | LLM proxy Worker only | The Go key. Never on Netlify, never in a sandbox |
 | `PN_APP_URL`, `GO_BASE_URL` | LLM proxy Worker (vars) | The app's URL (for the signed calls back) and Go's base URL |
 | `DAYTONA_API_KEY` | optional | Second sandbox vendor, not used yet |

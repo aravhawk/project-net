@@ -42,7 +42,9 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/agents/dev-
   const file = path.join(dir, ...(segments.length ? segments : ["index.html"]));
   if (!file.startsWith(dir + path.sep)) return notFound();
   try {
-    const body = await readFile(file);
+    const raw = await readFile(file);
+    // Next.js drops the trailing slash of the preview address, which would break the app's relative links; a base tag restores them.
+    const body = path.extname(file) === ".html" ? Buffer.from(raw.toString("utf8").replace(/<head[^>]*>/i, (head) => `${head}<base href="/api/agents/dev-preview/${runId.data}/">`)) : raw;
     return new Response(new Uint8Array(body), {
       headers: {
         "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream",

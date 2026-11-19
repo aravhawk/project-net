@@ -26,6 +26,17 @@ export function getAgentProxySecret(): string {
   return secret || DEV_PROXY_SECRET;
 }
 
+/**
+ * Origins the run page may load in its preview frame and for screenshots: the sandbox's own preview host while the dev
+ * server runs, and the apps host once the app is deployed. Empty unless the agents are live.
+ */
+export function agentPreviewOrigins(): string[] {
+  if (agentsMode() !== "live") return [];
+  const apps = appsBase();
+  const deployed = apps ? [apps.mode === "path" ? `https://${apps.domain}` : `https://*.${apps.domain}`] : [];
+  return ["https://*.e2b.app", ...deployed];
+}
+
 /** The base URL members' apps are served from: a subdomain domain, or the workers.dev path mode. */
 export function appsBase(): { mode: "subdomain" | "path"; domain: string } | null {
   const domain = process.env.APPS_DOMAIN?.trim();

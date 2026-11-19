@@ -7,7 +7,7 @@ import { getDb } from "@/lib/db";
 import { toResult, UserError } from "@/lib/errors";
 import { agentsMode } from "@/lib/agents/env";
 import { defaultSchedulerDeps } from "@/lib/agents/provider";
-import { cancelRun, createRun } from "@/lib/agents/runs";
+import { cancelRun, createRun, getRun } from "@/lib/agents/runs";
 import { dispatchQueuedRuns, settleRun } from "@/lib/agents/scheduler";
 import { setLifetimeTokensHidden } from "@/lib/agents/usage-summary";
 
@@ -46,5 +46,39 @@ export async function cancelRunAction(runId: string) {
       await dispatchQueuedRuns(db, defaultSchedulerDeps());
     });
     revalidatePath("/build/" + run.id);
+  });
+}
+
+/** Asks Ship It to change a finished build ("make the timer red"). It starts from the stored source and redeploys the same address. */
+export async function startEditAction(input: { runId: string; prompt: string }) {
+  const viewer = await requireActiveMember();
+  return toResult(async () => {
+    if (agentsMode() === "off") throw new UserError("Builder agents are not available yet.", "unavailable");
+    const db = await getDb();
+    const parent = await getRun(db, viewer.id, String(input.runId));
+    if (!parent || parent.agent !== "ship_it" || parent.status !== "done") throw new UserError("Only a finished build can be changed.", "invalid");
+    const run = await createRun(db, viewer.id, { agent: "ship_it", prompt: String(input.prompt ?? ""), parentRunId: parent.id, entryId: parent.entryId });
+    after(async () => {
+      await dispatchQueuedRuns(db, defaultSchedulerDeps());
+    });
+    revalidatePath("/build");
+    return { runId: run.id };
+  });
+}
+
+/** Starts the same request again after a build failed or was stopped, as a new run. */
+export async function retryRunAction(runId: string) {
+  const viewer = await requireActiveMember();
+  return toResult(async () => {
+    if (agentsMode() === "off") throw new UserError("Builder agents are not available yet.", "unavailable");
+    const db = await getDb();
+    const previous = await getRun(db, viewer.id, String(runId));
+    if (!previous || (previous.status !== "failed" && previous.status !== "cancelled")) throw new UserError("Only a failed or stopped build can be tried again.", "invalid");
+    const run = await createRun(db, viewer.id, { agent: previous.agent, prompt: previous.prompt, parentRunId: previous.parentRunId, entryId: previous.entryId });
+    after(async () => {
+      await dispatchQueuedRuns(db, defaultSchedulerDeps());
+    });
+    revalidatePath("/build");
+    return { runId: run.id };
   });
 }

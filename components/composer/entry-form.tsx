@@ -48,6 +48,8 @@ export type ComposerProps = {
   inheritedSpaceName?: string | null;
   /** The space was chosen by the link that opened the composer; it wins over a restored draft. */
   spaceFromUrl?: boolean;
+  /** The link filled the form in (a finished build): a saved draft must not replace it. */
+  prefilled?: boolean;
 };
 
 const EMPTY: Draft = {
@@ -145,7 +147,7 @@ function withCount(hint: React.ReactNode, n: number, max: number) {
   );
 }
 
-export function EntryForm({ mode, kind, spaces, projects, initial, entryId, viewerId, inheritedSpaceName, spaceFromUrl }: ComposerProps) {
+export function EntryForm({ mode, kind, spaces, projects, initial, entryId, viewerId, inheritedSpaceName, spaceFromUrl, prefilled }: ComposerProps) {
   const router = useRouter();
   const base = useMemo<Draft>(() => ({ ...EMPTY, ...initial }), [initial]);
   const [draft, setDraft] = useState<Draft>(base);
@@ -170,7 +172,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
 
   // Restore a saved draft once, on the client, when composing something new.
   useEffect(() => {
-    if (mode === "create") {
+    if (mode === "create" && !prefilled) {
       try {
         const raw = window.localStorage.getItem(key);
         if (raw) {

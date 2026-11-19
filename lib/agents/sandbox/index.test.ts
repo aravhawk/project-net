@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 afterEach(() => {
+  (globalThis as { __pnSandboxProvider?: unknown }).__pnSandboxProvider = undefined;
   vi.unstubAllEnvs();
   vi.resetModules();
   vi.doUnmock("@/lib/env");

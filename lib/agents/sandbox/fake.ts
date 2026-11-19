@@ -156,6 +156,9 @@ export class FakeSandboxProvider implements SandboxProvider {
     const recording = edit
       ? (this.options.recordings?.edit ?? EDIT_RED_RECORDING)
       : (this.options.recordings?.shipIt ?? SHIP_IT_RECORDING);
+    const parentDir = edit ? this.previewDir(options.env?.PN_PARENT_RUN_ID ?? sandbox.envs.PN_PARENT_RUN_ID ?? "") : null;
+    // A change starts from the app the earlier run built, as the real runner does from the stored source.
+    if (parentDir) await cp(parentDir, path.join(sandbox.dir, recording.appDir), { recursive: true });
     const replay = this.replay(sandbox, recording, runId, options);
     if (!options.background) return replay;
     return {

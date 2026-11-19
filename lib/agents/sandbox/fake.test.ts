@@ -170,6 +170,17 @@ describe("FakeSandboxProvider replay", () => {
     expect(flat().filter((e) => e.kind === "done")).toHaveLength(2);
   });
 
+  it("starts an edit in a new sandbox from the app of the run it continues", async () => {
+    const { provider } = fake();
+    const first = await create(provider);
+    await (await provider.exec(first.id, "pn-runner", { background: true, env: { PN_RUN_ID: "run-parent" } })).wait();
+    const second = await create(provider);
+    await (await provider.exec(second.id, "pn-runner --edit", { background: true, env: { PN_RUN_ID: "run-edit", PN_PARENT_RUN_ID: "run-parent" } })).wait();
+    expect(await provider.readFile(second.id, "/home/user/app/index.html")).toBe(await provider.readFile(first.id, "/home/user/app/index.html"));
+    expect(await provider.readFile(second.id, "/home/user/app/style.css")).toBe(EDIT_RED_RECORDING.files["style.css"]);
+    expect(await provider.readFile(first.id, "/home/user/app/style.css")).toContain("--accent: #2f5bd8;");
+  });
+
   it("uses the run id from the sandbox metadata, then the sandbox id", async () => {
     const { provider, events } = fake();
     const withMeta = await create(provider, { runId: "run-meta" });

@@ -10,7 +10,7 @@ import { formatPercent, formatTokens } from "@/lib/agents/format";
 import { AGENT_LABEL } from "@/lib/agents/labels";
 import { toMemberPct } from "@/lib/agents/ledger";
 import { getUsageSummary } from "@/lib/agents/usage-summary";
-import { relativeTime } from "@/lib/format";
+import { shortTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Usage" };
 
@@ -55,7 +55,7 @@ export default async function UsagePage() {
         ) : (
           <div className="-mx-4 divide-y divide-rule border-y border-rule sm:-mx-6">
             {recent.map((run) => (
-              <RunRow key={run.id} title={run.title ?? run.prompt} status={run.status} usagePct={run.usagePct > 0 ? ofMonth(run.usagePct) : null} timeLabel={relativeTime(run.createdAt)} />
+              <RunRow key={run.id} title={run.title ?? run.prompt} status={run.status} usagePct={run.usagePct > 0 ? ofMonth(run.usagePct) : null} timeLabel={shortTime(run.createdAt)} />
             ))}
           </div>
         )}

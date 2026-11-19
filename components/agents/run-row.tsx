@@ -33,7 +33,7 @@ export function RunRow({
         <img src={thumbnailUrl} alt="" width={44} height={32} loading="lazy" className="h-8 w-11 shrink-0 rounded-sm border border-rule bg-paper-3 object-cover max-sm:hidden" />
       ) : null}
       <span className="w-12 shrink-0 text-right font-mono text-xs text-ink-2 tabular-nums">{usagePct === null || usagePct === undefined ? "" : formatPercent(usagePct)}</span>
-      <span className="w-9 shrink-0 text-right font-mono text-xs text-ink-3">{timeLabel}</span>
+      <span className="min-w-9 shrink-0 whitespace-nowrap text-right font-mono text-xs text-ink-3">{timeLabel}</span>
     </>
   );
   const base = "flex min-h-14 items-center gap-3 px-4 py-3 transition-colors sm:px-6";

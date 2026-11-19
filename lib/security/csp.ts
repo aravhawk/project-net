@@ -43,10 +43,12 @@ export type CspOptions = {
   clerkPublishableKey?: string | null;
   /** Origin of the Cloudflare-proxied media host (MEDIA_BASE_URL), allowed for images when configured. */
   mediaOrigin?: string | null;
+  /** Origins of members' running and deployed apps (lib/agents/env.ts), framed on the run page and used for screenshots. */
+  previewOrigins?: readonly string[];
 };
 
 /** The full header value. Everything is spelled out, there is no `default-src` fallthrough surprise. */
-export function buildCsp({ nonce, dev = false, clerkPublishableKey, mediaOrigin }: CspOptions): string {
+export function buildCsp({ nonce, dev = false, clerkPublishableKey, mediaOrigin, previewOrigins = [] }: CspOptions): string {
   const fapi = clerkFrontendApi(clerkPublishableKey);
   const clerk = fapi ? [`https://${fapi}`] : [];
   const clerkOn = Boolean(clerkPublishableKey);
@@ -70,7 +72,7 @@ export function buildCsp({ nonce, dev = false, clerkPublishableKey, mediaOrigin 
     "style-src": ["'self'", "'unsafe-inline'"],
     // Entry images are our own /media route (which redirects approved ones to the media host when one is configured);
     // Clerk serves profile images from img.clerk.com.
-    "img-src": ["'self'", "data:", "blob:", ...(mediaOrigin ? [mediaOrigin] : []), ...(clerkOn ? ["https://img.clerk.com"] : [])],
+    "img-src": ["'self'", "data:", "blob:", ...(mediaOrigin ? [mediaOrigin] : []), ...previewOrigins, ...(clerkOn ? ["https://img.clerk.com"] : [])],
     // next/font and KaTeX fonts are bundled and served from /_next/static.
     "font-src": ["'self'"],
     "connect-src": [
@@ -80,7 +82,7 @@ export function buildCsp({ nonce, dev = false, clerkPublishableKey, mediaOrigin 
       ...protect,
       ...(dev ? ["ws:", "wss:"] : []),
     ],
-    "frame-src": ["'self'", ...turnstile, ...protect],
+    "frame-src": ["'self'", ...turnstile, ...protect, ...previewOrigins],
     "worker-src": ["'self'", "blob:"],
     "manifest-src": ["'self'"],
     "media-src": ["'self'"],
