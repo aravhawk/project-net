@@ -98,11 +98,21 @@ export function JumpToLatest({ visible, onClick, className }: { visible: boolean
   );
 }
 
-/** A scrolling area that follows its content. Give it a height (`max-h-*` or a flex parent) through `className`. */
-export function AutoScrollArea({ children, className, label }: { children: React.ReactNode; className?: string; label?: string }) {
+/** A scrolling area that follows its content. Give the scroller a height through `className` (`h-56`, or `h-full` inside a sized `wrapperClassName`). */
+export function AutoScrollArea({
+  children,
+  className,
+  wrapperClassName,
+  label,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  wrapperClassName?: string;
+  label?: string;
+}) {
   const { scrollerRef, contentRef, onScroll, showJump, jump } = useAutoScroll();
   return (
-    <div className="relative min-h-0">
+    <div className={cn("relative min-h-0", wrapperClassName)}>
       <div
         ref={scrollerRef}
         onScroll={onScroll}

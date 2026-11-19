@@ -116,7 +116,7 @@ export function ToolCallRow({ tool, defaultOpen = false, className }: { tool: To
   const expandable = Boolean(tool.error || tool.output || tool.file);
   const panelId = `tool-${tool.id}`;
   return (
-    <div className={className} data-state={tool.state} data-tool={tool.tool}>
+    <div className={cn("min-w-0", className)} data-state={tool.state} data-tool={tool.tool}>
       <Row
         icon={TOOL_ICONS[tool.tool]}
         label={tool.label}
@@ -131,7 +131,7 @@ export function ToolCallRow({ tool, defaultOpen = false, className }: { tool: To
         panelId={panelId}
       />
       {open && expandable ? (
-        <div id={panelId} className="pn-enter mt-1 mb-2 ml-[1.625rem] grid gap-2 max-sm:ml-2">
+        <div id={panelId} className="pn-enter mt-1 mb-2 ml-[1.625rem] grid grid-cols-1 gap-2 max-sm:ml-2">
           {tool.error ? <pre className="overflow-x-auto rounded-md bg-danger-wash px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap text-danger">{tool.error}</pre> : null}
           {tool.file ? <DiffView bare path={tool.file.path} additions={tool.file.additions} deletions={tool.file.deletions} patch={tool.file.patch} content={tool.file.content} streaming={tool.state === "running"} /> : null}
           {tool.output ? <pre className="max-h-48 overflow-auto rounded-md bg-paper-2 px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap text-ink-2">{tool.output}</pre> : null}
@@ -149,7 +149,7 @@ export function ReadGroupRow({ group, defaultOpen = false, className }: { group:
   const names = group.calls.map((c) => c.detail?.split("/").pop() ?? c.label).join(", ");
   const panelId = `reads-${group.id}`;
   return (
-    <div className={className} data-state={state} data-tool="reads">
+    <div className={cn("min-w-0", className)} data-state={state} data-tool="reads">
       <Row
         icon={TOOL_ICONS.read}
         label={readGroupLabel(group)}

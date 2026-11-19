@@ -24,7 +24,7 @@ export function RunTimeline({ view, now, className }: { view: RunView; now?: num
   const thinking = last?.type === "reasoning" && !last.done;
 
   return (
-    <div className={cn("grid gap-0.5", className)}>
+    <div className={cn("grid grid-cols-1 gap-0.5", className)}>
       {view.timeline.map((entry) => {
         const key = entryKey(entry);
         return (

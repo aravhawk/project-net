@@ -117,7 +117,7 @@ export function DiffView({
         </figcaption>
       )}
       {open ? (
-        <div ref={scrollerRef} onScroll={onScroll} data-no-pull-refresh tabIndex={0} role="region" aria-label={`Changes to ${path}`} className="max-h-72 overflow-auto overscroll-contain">
+        <div ref={scrollerRef} onScroll={onScroll} data-no-pull-refresh tabIndex={0} role="region" aria-label={`Changes to ${path}`} className="max-h-72 overflow-auto overscroll-contain [scrollbar-width:thin]">
           <div ref={contentRef} className="w-max min-w-full py-1 font-mono text-xs leading-5">
             {visible.map((line, i) => {
               if (line.kind === "hunk") {
@@ -130,7 +130,7 @@ export function DiffView({
               const add = line.kind === "add";
               const del = line.kind === "del";
               return (
-                <div key={i} className={cn("flex whitespace-pre", add && "bg-signal-wash/50", del && "bg-danger-wash/60")}>
+                <div key={i} className={cn("flex whitespace-pre", add && "bg-signal-wash/40", del && "bg-danger-wash/50")}>
                   <span aria-hidden className={cn("w-10 shrink-0 pr-2 text-right text-ink-3 select-none", add && "bg-signal-wash", del && "bg-danger-wash")}>
                     {line.newNo ?? line.oldNo}
                   </span>

@@ -1,8 +1,9 @@
 /** Number and time formatting for the agent interface. Pure, locale-fixed so server and client render the same text. */
 
-/** A step or tool time: "0.4s", "12s", "1m 04s", "1h 02m". */
+/** A step or tool time: "90ms", "1.8s", "12s", "1m 04s", "1h 02m". */
 export function formatDuration(ms: number): string {
   const safe = Math.max(0, ms);
+  if (safe < 1000) return `${Math.round(safe)}ms`;
   if (safe < 10_000) return `${(Math.floor(safe / 100) / 10).toFixed(1)}s`;
   const s = Math.round(safe / 1000);
   if (s < 60) return `${s}s`;

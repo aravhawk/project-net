@@ -25,7 +25,7 @@ import { ReplayPanel } from "./replay";
 
 function Section({ id, title, note, children }: { id: string; title: string; note?: string; children: React.ReactNode }) {
   return (
-    <section aria-labelledby={`lab-${id}`} className="grid gap-4 border-t border-rule px-4 pt-6 sm:px-6">
+    <section aria-labelledby={`lab-${id}`} className="grid grid-cols-1 gap-4 border-t border-rule px-4 pt-6 sm:px-6">
       <div className="grid gap-1">
         <h2 id={`lab-${id}`} className="text-base font-medium text-ink">
           {title}
@@ -39,7 +39,7 @@ function Section({ id, title, note, children }: { id: string; title: string; not
 
 function Specimen({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
-    <figure className={className ?? "grid content-start gap-2"}>
+    <figure className={className ?? "grid min-w-0 grid-cols-1 content-start gap-2"}>
       <figcaption className="type-meta">{label}</figcaption>
       {children}
     </figure>
@@ -296,7 +296,7 @@ function PreviewSpecimens() {
 function CompletionSpecimen() {
   const [replay, setReplay] = useState(0);
   return (
-    <div className="grid max-w-[40rem] gap-3">
+    <div className="grid max-w-[40rem] grid-cols-1 gap-3">
       <CompletionMoment done replayKey={replay}>
         <PreviewFrame url="https://roast-timer.pnapps.example" srcDoc={previewDoc(2)} state="live" deployed stageClassName="h-56" />
       </CompletionMoment>
@@ -350,7 +350,7 @@ function JumpSpecimen() {
   }, [auto]);
 
   return (
-    <div className="grid max-w-[40rem] gap-3">
+    <div className="grid max-w-[40rem] grid-cols-1 gap-3">
       <AutoScrollArea className="h-56 rounded-md border border-rule px-3 py-2" label="Streaming lines">
         <div className="grid gap-2">
           {lines.map((line, i) => (
@@ -387,7 +387,7 @@ function StreamedSpecimen() {
   }, [run]);
 
   return (
-    <div className="grid max-w-[40rem] gap-3">
+    <div className="grid max-w-[40rem] grid-cols-1 gap-3">
       <div className="min-h-24 rounded-md border border-rule px-3 py-2">
         <StreamedText key={run} text={text} streaming={text.length < full.length} />
       </div>
@@ -404,7 +404,7 @@ const RUN_STATUSES = Object.keys(RUN_STATUS_LABEL) as RunStatusKind[];
 
 export function Lab() {
   return (
-    <div className="grid gap-12 pb-8">
+    <div className="grid grid-cols-1 gap-12 pb-8">
       <Section id="shimmer" title="Thinking shimmer" note="The status verb. A band of ink sweeps across ink-3 text over 1.6 seconds, with three dots in signal. Under reduced motion the label is static.">
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           <Specimen label="Active">
@@ -466,7 +466,7 @@ export function Lab() {
             <ReadGroupRow defaultOpen group={READS(["done", "done", "running"])} />
           </Specimen>
         </div>
-        <Specimen label="Every tool kind" className="grid max-w-[44rem] content-start gap-1">
+        <Specimen label="Every tool kind" className="grid min-w-0 max-w-[44rem] grid-cols-1 content-start gap-1">
           {TOOL_KINDS.map((kind) => (
             <ToolCallRow key={kind} tool={KIND_SAMPLES[kind]} />
           ))}

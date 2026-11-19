@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowClockwiseIcon, ArrowSquareOutIcon, CopyIcon, DesktopIcon, DeviceMobileIcon, DeviceTabletIcon, type Icon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -97,7 +97,12 @@ export function PreviewFrame({
 
   const target = src ?? url ?? undefined;
   const width = DEVICES.find((d) => d.id === device)?.width ?? "100%";
-  const showFrame = (state === "live" || state === "reloading") && (target || srcDoc !== undefined);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  const showFrame = mounted && (state === "live" || state === "reloading") && (target || srcDoc !== undefined);
   const statusText = deployed && state === "live" ? "Live" : STATUS_TEXT[state];
 
   return (

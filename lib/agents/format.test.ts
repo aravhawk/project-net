@@ -11,9 +11,10 @@ import {
 } from "./format";
 
 describe("formatDuration", () => {
-  it("shows tenths under ten seconds", () => {
-    expect(formatDuration(0)).toBe("0.0s");
-    expect(formatDuration(420)).toBe("0.4s");
+  it("shows milliseconds under a second and tenths under ten", () => {
+    expect(formatDuration(0)).toBe("0ms");
+    expect(formatDuration(420)).toBe("420ms");
+    expect(formatDuration(1_840)).toBe("1.8s");
     expect(formatDuration(9_990)).toBe("9.9s");
   });
   it("shows whole seconds, then minutes and hours", () => {
@@ -22,7 +23,7 @@ describe("formatDuration", () => {
     expect(formatDuration(3_720_000)).toBe("1h 02m");
   });
   it("never goes negative", () => {
-    expect(formatDuration(-5)).toBe("0.0s");
+    expect(formatDuration(-5)).toBe("0ms");
   });
 });
 

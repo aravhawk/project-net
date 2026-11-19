@@ -13,7 +13,6 @@ import { PlanChecklist, RunProgressBar } from "./plan-checklist";
 import { PreviewFrame } from "./preview-frame";
 import { RunStatusGlyph, type RunStatusKind } from "./run-status-glyph";
 import { RunTimeline } from "./run-timeline";
-import { ThinkingShimmer } from "./thinking-shimmer";
 
 const TABS = [
   { id: "chat", label: "Activity" },
@@ -27,6 +26,13 @@ function glyphStatus(view: RunView): RunStatusKind {
   if (view.status === "error") return "failed";
   if (view.status === "needs_input") return "needs_input";
   return view.status === "idle" ? "queued" : "running";
+}
+
+/** What the run is up to, in a line: the plan step in progress, else the status. */
+function headline(view: RunView): string {
+  const step = view.status === "running" ? view.plan?.steps.findIndex((s) => s.state === "active") : -1;
+  if (view.plan && step !== undefined && step >= 0) return `Step ${step + 1} of ${view.plan.steps.length}: ${view.plan.steps[step].title}`;
+  return statusText(view);
 }
 
 function BuildLog({ lines }: { lines: RunView["logs"] }) {
@@ -84,9 +90,9 @@ export function RunSurface({
 }) {
   const [tab, setTab] = useState<Tab>("chat");
   const [selected, setSelected] = useState<string | undefined>();
-  const [planOpen, setPlanOpen] = useState(true);
+  const [planToggled, setPlanToggled] = useState<boolean | null>(null);
+  const planOpen = planToggled ?? view.status !== "done";
   const file = view.files.find((f) => f.path === selected);
-  const running = view.status === "running";
   const hide = (id: Tab) => (tab === id ? undefined : "max-lg:hidden");
 
   return (
@@ -95,17 +101,9 @@ export function RunSurface({
         <RunProgressBar value={view.plan?.progress ?? 0} />
         <div className="flex items-center gap-3 px-3 pb-2">
           <RunStatusGlyph status={glyphStatus(view)} />
-          <div className="min-w-0 flex-1 text-sm">
-            {running ? (
-              <ThinkingShimmer live dots={false}>
-                {statusText(view)}
-              </ThinkingShimmer>
-            ) : (
-              <span role="status" className={cn("truncate", view.status === "error" ? "text-danger" : "text-ink")}>
-                {statusText(view)}
-              </span>
-            )}
-          </div>
+          <p role="status" className={cn("min-w-0 flex-1 truncate text-sm", view.status === "error" ? "text-danger" : "text-ink")}>
+            {headline(view)}
+          </p>
           <span className="type-meta">{formatClock(elapsedMs(view, now))}</span>
         </div>
       </div>
@@ -135,7 +133,7 @@ export function RunSurface({
               <button
                 type="button"
                 aria-expanded={planOpen}
-                onClick={() => setPlanOpen((o) => !o)}
+                onClick={() => setPlanToggled(!planOpen)}
                 data-haptic="selection"
                 className="flex min-h-8 w-full items-center gap-2 rounded-md px-1 text-left text-[13px] text-ink-2 transition-colors hover:bg-paper-2 max-sm:min-h-10"
               >
@@ -148,7 +146,7 @@ export function RunSurface({
               {planOpen ? <PlanChecklist plan={view.plan} compact className="pn-enter px-1 pb-1" /> : null}
             </div>
           ) : null}
-          <AutoScrollArea className="max-h-full min-h-0 flex-1 px-1 py-2" label="Run activity">
+          <AutoScrollArea wrapperClassName="flex-1" className="h-full px-1 py-2" label="Run activity">
             <RunTimeline view={view} now={now} />
           </AutoScrollArea>
           {composer ? <div className="border-t border-rule p-3">{composer}</div> : null}
@@ -167,7 +165,7 @@ export function RunSurface({
               />
             </div>
           </CompletionMoment>
-          <div id="run-panel-files" role="tabpanel" aria-labelledby="run-tab-files" className={cn("grid gap-3", hide("files"))}>
+          <div id="run-panel-files" role="tabpanel" aria-labelledby="run-tab-files" className={cn("grid grid-cols-1 gap-3", hide("files"))}>
             <FileTreePanel files={view.files} selectedPath={selected} onSelect={(p) => setSelected((s) => (s === p ? undefined : p))} />
             {file ? <DiffView path={file.path} status={file.status} additions={file.additions} deletions={file.deletions} patch={file.patch} content={file.content} /> : null}
             <BuildLog lines={view.logs} />

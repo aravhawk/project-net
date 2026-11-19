@@ -41,6 +41,7 @@ export function ReasoningBlock({
   const elapsed = !done && clock > 0 ? Math.max(0, clock - (startedAt ?? mountedAt)) : 0;
 
   const scroller = useRef<HTMLDivElement>(null);
+  const wasDone = useRef(done);
   const inner = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
 
@@ -51,6 +52,8 @@ export function ReasoningBlock({
     const measure = () => {
       setOverflowing(box.scrollHeight > box.clientHeight + 1);
       if (!done) box.scrollTop = box.scrollHeight;
+      else if (!wasDone.current) box.scrollTop = 0;
+      wasDone.current = done;
     };
     const observer = new ResizeObserver(measure);
     observer.observe(content);
@@ -58,7 +61,7 @@ export function ReasoningBlock({
   }, [open, done]);
 
   return (
-    <div className={className} data-state={done ? "done" : "thinking"}>
+    <div className={cn("min-w-0", className)} data-state={done ? "done" : "thinking"}>
       <button
         type="button"
         aria-expanded={open}
