@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "../../../lib/agents/events";
 import { scrubEvent, scrubText, secretForms } from "./scrub";
 
-const TOKEN = "ghs_1234567890abcdefTOKEN1";
+const TOKEN = "ghs-1234567890abcdefTOKEN1";
 
 describe("scrubText", () => {
   it("removes the token in every form git or a URL could carry it", () => {

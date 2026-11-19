@@ -27,7 +27,7 @@ const hasFfmpeg = (() => {
 })();
 
 const RUN_TOKEN = "run-token-launch-kit";
-const GH_TOKEN = "ghs_TOKENvalue1234567890abcdef";
+const GH_TOKEN = "ghs-TOKENvalue1234567890abcdef";
 const SLUG = "lk-abc123";
 const BINARY_PORTS = { start: 45200, end: 45210 };
 const REPO_URL = "https://github.com/ada/study-timer";
@@ -262,20 +262,20 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
         const eventAt = world.timeline.findIndex((t) => t.kind === "events" && t.events.some((e) => e.kind === "artifact" && e.name === a.name));
         expect(putAt, a.name).toBeGreaterThanOrEqual(0);
         expect(putAt, a.name).toBeLessThan(eventAt);
-        expect(a.bytes).toBe(world.bucket.objects.get(`private/${SLUG}/artifacts/${a.name}`)!.bytes.byteLength);
+        expect(a.bytes).toBe(world.bucket.objects.get(`artifacts/${SLUG}/${a.name}`)!.bytes.byteLength);
       }
-      expect(world.bucket.keys("private/")).toEqual(["demo.gif", "chart.png", "cover-1.png", "cover-2.png"].sort().map((n) => `private/${SLUG}/artifacts/${n}`));
+      expect(world.bucket.keys("artifacts/")).toEqual(["demo.gif", "chart.png", "cover-1.png", "cover-2.png"].sort().map((n) => `artifacts/${SLUG}/${n}`));
 
       // the GIF
-      const gif = world.bucket.objects.get(`private/${SLUG}/artifacts/demo.gif`)!.bytes;
+      const gif = world.bucket.objects.get(`artifacts/${SLUG}/demo.gif`)!.bytes;
       expect(Buffer.from(gif.subarray(0, 6)).toString()).toBe("GIF89a");
       expect(gif.byteLength).toBeLessThan(6 * 1024 * 1024);
       expect(made[0]).toMatchObject({ label: "Demo", width: 800, height: 500 });
 
       // the covers: the two largest different frames, never the blank one
       const frame = (name: string) => readFileSync(path.join(framesSrc, name));
-      expect(Buffer.from(world.bucket.objects.get(`private/${SLUG}/artifacts/cover-1.png`)!.bytes)).toEqual(frame("02.png"));
-      expect(Buffer.from(world.bucket.objects.get(`private/${SLUG}/artifacts/cover-2.png`)!.bytes)).toEqual(frame("03.png"));
+      expect(Buffer.from(world.bucket.objects.get(`artifacts/${SLUG}/cover-1.png`)!.bytes)).toEqual(frame("02.png"));
+      expect(Buffer.from(world.bucket.objects.get(`artifacts/${SLUG}/cover-2.png`)!.bytes)).toEqual(frame("03.png"));
       expect(made[1]).toMatchObject({ width: 1280, height: 800, label: "Screenshot 1" });
 
       // the chart

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assertCloneUrl, assertHasFiles, CloneError, cloneRepository, gitAuthEnv } from "./clone";
 import { runCommand, type CommandRunner } from "./exec";
 
-const TOKEN = "ghs_1234567890abcdefTOKEN1";
+const TOKEN = "ghs-1234567890abcdefTOKEN1";
 const URL_OK = "https://github.com/ada/study-timer.git";
 
 let dir: string;
