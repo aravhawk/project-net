@@ -1,0 +1,29 @@
+/**
+ * What the app hands the runner inside a sandbox (written to the tenant's run.json by lib/agents/scheduler.ts). Import-free
+ * so the runner package can share it. The run token itself is not here: it is the PN_RUN_TOKEN environment variable.
+ */
+export type RunnerConfig = {
+  runId: string;
+  agent: "ship_it" | "remix" | "launch_kit";
+  /** "build" starts a new app; "edit" changes the app a finished run made, from its stored source. */
+  mode: "build" | "edit";
+  prompt: string;
+  /** The model gateway: the LLM proxy Worker's origin. Model calls go to `<proxyUrl>/v1/chat/completions`, events to `<proxyUrl>/events`. */
+  proxyUrl: string;
+  /** The member-apps Worker's origin, the deploy address. */
+  appsUrl: string;
+  /** Where the finished app is served for people (https://<slug>.<domain>/ or <workers.dev>/<slug>/), with a trailing slash. */
+  appUrl: string;
+  slug: string;
+  /** The version id to upload this run's files under, unique per run (lowercase letters, digits and hyphens). */
+  version: string;
+  /** Bearer token for uploads to `slug` on the member-apps Worker (`deploy` scope, subject = slug). */
+  deployToken: string;
+  /** Bearer token (also `deploy` scope) to download the source of the app being edited or remixed, and the slug it is for. */
+  source: { token: string; slug: string } | null;
+  /** A URL the member's browser can load for the dev server port while the build runs, or null when there is none. */
+  previewUrl: string | null;
+  caps: { steps: number; minutes: number };
+  /** The tenant's own port range, for the dev server and the screenshot server. */
+  ports: { start: number; end: number };
+};
