@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { createTestDb } from "@/test/db";
+import { makeUser } from "@/test/membership";
+import type { Db } from "@/lib/db/core";
+import { agentRuns } from "@/lib/db/schema";
+import { getAgentProxySecret } from "./env";
+import { appAddress, buildRunnerConfig, makeAppSlug } from "./runner-launch";
+import { createRun } from "./runs";
+import type { SandboxProvider } from "./sandbox/types";
+import { verifyToken } from "./signing";
+
+let db: Db;
+beforeEach(async () => {
+  db = await createTestDb();
+  vi.stubEnv("APPS_WORKER_URL", "https://apps-worker.example.workers.dev");
+  vi.stubEnv("APPS_DOMAIN", "pnapps.example");
+  vi.stubEnv("APPS_MODE", "");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+const NOW = new Date("2026-11-18T15:00:00Z");
+const provider = { previewUrl: async (id: string, port: number) => `https://${port}-${id}.e2b.app` } as unknown as SandboxProvider;
+const launchInput = { provider, sandboxId: "sbx1", proxyUrl: "https://llm.example.workers.dev" };
+
+describe("makeAppSlug", () => {
+  it("builds a valid slug from the first words and the run id", () => {
+    const slug = makeAppSlug("A study timer that roasts me when I check my phone", "7c0b25a8-1111-4222-8333-444455556666");
+    expect(slug).toBe("a-study-timer-that-roast-7c0b25");
+    expect(slug).toMatch(/^[a-z0-9][a-z0-9-]{2,38}$/);
+  });
+
+  it("falls back to app when the request has no usable letters", () => {
+    expect(makeAppSlug("!!!", "7c0b25a8-1111-4222-8333-444455556666")).toBe("app-7c0b25");
+    expect(makeAppSlug("Café ☕ planner", "7c0b25a8-1111-4222-8333-444455556666")).toBe("cafe-planner-7c0b25");
+  });
+});
+
+describe("appAddress", () => {
+  it("is a subdomain by default and a path in path mode", () => {
+    expect(appAddress("timer-abc123")).toBe("https://timer-abc123.pnapps.example/");
+    vi.stubEnv("APPS_MODE", "path");
+    vi.stubEnv("APPS_DOMAIN", "apps.example.workers.dev");
+    expect(appAddress("timer-abc123")).toBe("https://apps.example.workers.dev/timer-abc123/");
+  });
+});
+
+describe("buildRunnerConfig", () => {
+  it("gives a new build its own address, a deploy token for it and the tenant's ports", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer that roasts you" }, NOW);
+    const config = await buildRunnerConfig(db, { ...launchInput, run, slot: 1 });
+    expect(config).toMatchObject({
+      runId: run.id,
+      mode: "build",
+      agent: "ship_it",
+      version: run.id,
+      source: null,
+      caps: { steps: 120, minutes: 20 },
+      ports: { start: 3100, end: 3199 },
+      previewUrl: "https://3100-sbx1.e2b.app",
+      appsUrl: "https://apps-worker.example.workers.dev",
+      proxyUrl: "https://llm.example.workers.dev",
+    });
+    expect(config.appUrl).toBe(`https://${config.slug}.pnapps.example/`);
+    expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy")).toBe(config.slug);
+    const [row] = await db.select({ appSlug: agentRuns.appSlug }).from(agentRuns).where(eq(agentRuns.id, run.id));
+    expect(row.appSlug).toBe(config.slug);
+  });
+
+  it("starts a change from the address and saved source of the run it continues", async () => {
+    const user = await makeUser(db);
+    const parent = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer" }, NOW);
+    await db.update(agentRuns).set({ appSlug: "study-timer-abc123", status: "done" }).where(eq(agentRuns.id, parent.id));
+    const edit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: parent.id }, NOW);
+    const config = await buildRunnerConfig(db, { ...launchInput, run: edit, slot: 0 });
+    expect(config).toMatchObject({ mode: "edit", slug: "study-timer-abc123", version: edit.id, caps: { steps: 40, minutes: 8 } });
+    expect(config.source).toEqual({ token: config.deployToken, slug: "study-timer-abc123" });
+  });
+
+  it("refuses to start without the addresses it deploys through", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer" }, NOW);
+    vi.stubEnv("APPS_WORKER_URL", "");
+    await expect(buildRunnerConfig(db, { ...launchInput, run, slot: 0 })).rejects.toThrow("APPS_WORKER_URL");
+    vi.stubEnv("APPS_WORKER_URL", "https://apps-worker.example.workers.dev");
+    await expect(buildRunnerConfig(db, { ...launchInput, proxyUrl: null, run, slot: 0 })).rejects.toThrow("LLM_PROXY_URL");
+  });
+});

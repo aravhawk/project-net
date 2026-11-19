@@ -60,7 +60,8 @@ export default function PrivacyPage() {
             can be shown and limited. A running total of tokens appears on your profile unless you hide it in Settings
             &gt; Usage. Your prompts and code are sent to the model gateway and the model makers behind it (see below).
             An app a builder agent makes is served from a separate apps address that anyone with the link can open, not
-            only members.
+            only members. We also keep a private copy of the source files of your app so you can ask for changes later; it is not
+            public and is deleted when the app is deleted.
           </p>
           <p>
             <strong className="font-medium text-ink">What we record.</strong> When you registered and accepted these

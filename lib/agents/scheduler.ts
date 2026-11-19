@@ -6,6 +6,7 @@ import { poolIsBusy } from "./metering";
 import { MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, MIN_JOIN_REMAINING_MS, RUN_TOKEN_TTL_SECONDS, SANDBOX_LIFETIME_MS, STEP_CAPS } from "./limits";
 import { ingestEvents } from "./runs";
 import { getAgentProxySecret } from "./env";
+import { buildRunnerConfig } from "./runner-launch";
 import { signToken } from "./signing";
 import { addTenantScript, describeTenant, freeSlot, planPlacement, removeTenantScript, runAsTenantCommand } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
@@ -127,7 +128,6 @@ const LOCK_KEY = 7_426_113;
 async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: Date) {
   try {
     const token = await (d.mintRunToken ?? defaultToken)(run.id);
-    const config = JSON.stringify({ runId: run.id, agent: run.agent, prompt: run.prompt, parentRunId: run.parentRunId, proxyUrl: d.proxyUrl ?? process.env.LLM_PROXY_URL ?? null });
     if (d.provider.name === "fake") {
       await d.provider.exec(sandbox.providerId, run.parentRunId ? "pn-runner --edit" : "pn-runner", {
         background: true,
@@ -136,6 +136,9 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
       return;
     }
     const tenant = describeTenant(run.id, sandbox.slot);
+    const config = JSON.stringify(
+      await buildRunnerConfig(db, { run, slot: sandbox.slot, provider: d.provider, sandboxId: sandbox.providerId, proxyUrl: d.proxyUrl ?? process.env.LLM_PROXY_URL ?? null }),
+    );
     await d.provider.exec(sandbox.providerId, addTenantScript(run.id, sandbox.slot), { user: "root", timeoutMs: 60_000 });
     await d.provider.writeFiles(sandbox.providerId, [{ path: `${tenant.home}/run.json`, data: config }], { user: "root" });
     await d.provider.exec(sandbox.providerId, `chown ${tenant.user}: ${tenant.home}/run.json`, { user: "root" });
