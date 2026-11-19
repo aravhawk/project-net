@@ -58,7 +58,13 @@ Deploy (`Authorization: Bearer <deploy token>`, the token's subject must equal t
 
 - `PUT /_deploy/<slug>/<version>/<path>`: stores one file (2 MB each, 25 MB total, 500 files per version; paths are normalised and may not contain `..`).
 - `POST /_deploy/<slug>/<version>/commit`: body `{ files: number }` must match what was uploaded; writes `apps/<slug>/live.json` `{ version, files, bytes, deployedAt }` so the new version goes live at once, then deletes versions other than the new one and the previous one.
-- `DELETE /_deploy/<slug>` signed with a signed body (not a token): removes every object of the app (unpublish, account deletion, moderation).
+- `DELETE /_deploy/<slug>` signed with a signed body (not a token): removes every object of the app, its saved source included (unpublish, account deletion, moderation).
+
+Source (same host rules as `/_deploy`: the apex or workers.dev host only, never an app host; same bearer token rule, the token's subject must equal the slug in the URL):
+
+- `PUT /_source/<slug>`: the body is a `.tar.gz` of the project (without `node_modules`, `dist` and `.git`), at most 5 MB. Stored at R2 key `private/<slug>/source.tgz`. Answers `204`. `400` when the body is not gzip, `413` over 5 MB.
+- `GET /_source/<slug>`: answers `200` with `content-type: application/gzip`, or `404` when none is saved.
+- An edit's runner reads with `config.source.token` (a token for the source app's slug) and writes with `config.deployToken` (a token for the app it publishes). For an edit these are the same slug; for a remix they differ.
 
 Slugs are `[a-z0-9][a-z0-9-]{2,38}`; `_deploy`, `www`, `api`, `admin` and other reserved words are refused.
 

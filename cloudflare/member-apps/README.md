@@ -7,6 +7,7 @@ Serves the static builds that the builder agents deploy, one app per slug, from 
 ```
 apps/<slug>/live.json                  { version, files, bytes, deployedAt }
 apps/<slug>/<version>/<path>           one file of one version
+private/<slug>/source.tgz              the project's source, for edits and remixes
 ```
 
 A request for `/<path>` reads `live.json` for the version, then the file. A path with no extension and no file falls back to `index.html`. Committing a version rewrites `live.json` in one write, so the switch is atomic, and then deletes every version except the new one and the previous one.
@@ -16,11 +17,15 @@ A request for `/<path>` reads `live.json` for the version, then the file. A path
 - `APPS_MODE = "path"`: `https://<worker>.<account>.workers.dev/<slug>/<path>`. Free, nothing to buy. Member apps share the workers.dev origin, so one app can read another app's browser storage. Use subdomain mode before opening this up to members.
 - `APPS_MODE = "subdomain"`: `https://<slug>.<APPS_DOMAIN>/<path>`. Each app gets its own origin. It needs a domain on Cloudflare, separate from `theprojectnet.com` and `joinpn.com`.
 
-The deploy API lives on the apex or the workers.dev host in both modes. On an app's own host `/_deploy` is not routed, so member code cannot reach it.
+The deploy and source APIs live on the apex or the workers.dev host in both modes. On an app's own host `/_deploy` and `/_source` are not routed, so member code cannot reach them, and nothing under `private/` is ever served.
 
 ## Deploy API
 
-`PUT /_deploy/<slug>/<version>/<path>` and `POST /_deploy/<slug>/<version>/commit` take `Authorization: Bearer <deploy token>` for that slug. `DELETE /_deploy/<slug>` takes the signed headers (`x-pn-timestamp`, `x-pn-signature`) over the body `{"slug":"<slug>"}`. Limits: 2 MB per file, 25 MB and 500 files per version.
+`PUT /_deploy/<slug>/<version>/<path>` and `POST /_deploy/<slug>/<version>/commit` take `Authorization: Bearer <deploy token>` for that slug. `DELETE /_deploy/<slug>` takes the signed headers (`x-pn-timestamp`, `x-pn-signature`) over the body `{"slug":"<slug>"}`. Limits: 2 MB per file, 25 MB and 500 files per version. The signed delete also removes the app's saved source.
+
+## Source API
+
+The runner saves the project's source so a later edit or remix can start from it. `PUT /_source/<slug>` takes a `.tar.gz` body of at most 5 MB (it must start with the gzip magic bytes), stores it at `private/<slug>/source.tgz` and answers `204`. `GET /_source/<slug>` answers `200` with `content-type: application/gzip`, or `404` when nothing is saved. Both take `Authorization: Bearer <deploy token>` whose subject must equal the slug in the URL (`401` for a missing or bad token, `403` for another app's). An edit or remix reads the source of one slug with that slug's token and saves the new source to its own slug with its own token. A deploy never touches `private/`.
 
 ## Settings
 

@@ -8,10 +8,12 @@ import {
   liveKey,
   MAX_FILE_BYTES,
   MAX_FILES,
+  MAX_SOURCE_BYTES,
   MAX_TOTAL_BYTES,
   normalizePath,
   problem,
   readLimited,
+  sourceKey,
   VERSION_PATTERN,
   type Env,
   type LiveManifest,
@@ -111,7 +113,7 @@ async function unpublish(request: Request, env: Env, slug: string): Promise<Resp
   if (named !== slug) return problem(400, "invalid_body", "The signed body must be JSON naming the same slug.");
 
   const keys = (await listAll(env.APPS, appPrefix(slug))).map((o) => o.key);
-  await deleteKeys(env, [liveKey(slug), ...keys.filter((k) => k !== liveKey(slug))]);
+  await deleteKeys(env, [liveKey(slug), ...keys.filter((k) => k !== liveKey(slug)), sourceKey(slug)]);
   return json(200, { ok: true, deleted: keys.length });
 }
 
@@ -138,4 +140,29 @@ export async function handleDeploy(request: Request, env: Env, requestUrl: URL, 
   const path = normalizePath(fileParts.join("/"));
   if (!path) return problem(400, "invalid_path", "The file path is empty or not allowed.");
   return upload(request, env, slug, version, path);
+}
+
+/**
+ * The saved source of an app. `rest` is the URL path after "/_source/", which must be exactly the slug. Both methods take
+ * the deploy token of that slug: the runner of an edit reads the source of the app it changes with a token for that app, and
+ * saves the new source with the token of the app it publishes, which may be another slug (a remix).
+ */
+export async function handleSource(request: Request, env: Env, rest: string): Promise<Response> {
+  const slug = rest.endsWith("/") ? rest.slice(0, -1) : rest;
+  if (!isValidSlug(slug)) return problem(400, "invalid_slug", "The slug is not allowed.");
+  if (request.method !== "PUT" && request.method !== "GET") return problem(405, "method_not_allowed", "Use GET or PUT.", { allow: "GET, PUT" });
+  const denied = await checkDeployToken(request, env, slug);
+  if (denied) return denied;
+
+  if (request.method === "GET") {
+    const object = await env.APPS.get(sourceKey(slug));
+    if (!object) return problem(404, "no_source", "No source is saved for this app.");
+    return new Response(object.body, { headers: { "content-type": "application/gzip", "content-length": String(object.size), "cache-control": "no-store" } });
+  }
+
+  const bytes = await readLimited(request, MAX_SOURCE_BYTES);
+  if (!bytes) return problem(413, "source_too_large", `The source is at most ${MAX_SOURCE_BYTES / 1024 / 1024} MB.`);
+  if (bytes.byteLength < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return problem(400, "invalid_body", "The body must be a .tar.gz file.");
+  await env.APPS.put(sourceKey(slug), bytes.buffer as ArrayBuffer, { httpMetadata: { contentType: "application/gzip" } });
+  return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
 }
