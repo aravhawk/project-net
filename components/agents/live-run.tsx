@@ -14,6 +14,7 @@ import type { StoredAgentEvent } from "@/lib/agents/events";
 import { useNow } from "./use-now";
 import { AgentComposer } from "./agent-composer";
 import { QueuePanel, StoppedPanel, type QueueState } from "./queue-panel";
+import { LaunchKitResults, type ReadmeDiff } from "./launch-kit-results";
 import { RunSurface } from "./run-surface";
 
 export type RunStatusName = "queued" | "running" | "needs_input" | "done" | "failed" | "cancelled";
@@ -44,6 +45,7 @@ export function LiveRun({
   parent,
   remixOf,
   entryId,
+  launchKit,
   initialView,
   lastSeq,
   initialState,
@@ -55,6 +57,8 @@ export function LiveRun({
   remixOf: RemixOfData | null;
   /** The project this build was published as, when it has been. */
   entryId: string | null;
+  /** A Launch Kit run: its repository, the pull request it opened and the README diff, so the page shows results instead of a preview. */
+  launchKit?: { repo: string; prUrl: string | null; readme: ReadmeDiff | null } | null;
   initialView: RunView;
   lastSeq: number;
   initialState: LiveState;
@@ -136,6 +140,11 @@ export function LiveRun({
               </Link>
             </span>
           ) : null}
+          {launchKit ? (
+            <a href={`https://github.com/${launchKit.repo}`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink">
+              {launchKit.repo}
+            </a>
+          ) : null}
           {remixOf ? (
             <span>
               Remix of{" "}
@@ -159,6 +168,7 @@ export function LiveRun({
           <RunSurface
             view={shown}
             now={now}
+            hasPreview={!launchKit}
             className="h-[calc(100dvh-16rem)] min-h-[32rem] max-lg:h-[calc(100dvh-14rem)]"
             composer={
               failed ? (
@@ -168,6 +178,15 @@ export function LiveRun({
                     Try again
                   </Button>
                 </div>
+              ) : launchKit ? (
+                active ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-[14px] text-ink-2">Launch Kit works from the repository as it is now.</p>
+                    <Button type="button" variant="outline" size="sm" onClick={stop} disabled={pending} data-haptic="tap">
+                      Stop
+                    </Button>
+                  </div>
+                ) : undefined
               ) : (
                 <AgentComposer
                   value={draft}
@@ -186,7 +205,9 @@ export function LiveRun({
         )}
       </div>
 
-      {state.status === "done" ? (
+      {launchKit ? <LaunchKitResults runId={runId} repo={launchKit.repo} artifacts={shown.artifacts} readme={launchKit.readme} prUrl={launchKit.prUrl} done={state.status === "done"} /> : null}
+
+      {state.status === "done" && !launchKit ? (
         <div className="mx-4 flex flex-wrap items-center justify-between gap-4 rounded-md border border-rule p-4 sm:mx-6 sm:p-5">
           <div className="grid gap-1">
             <p className="type-display text-[1.25rem] leading-tight text-ink">{entryId ? "Published as a project" : "Share it with the network"}</p>

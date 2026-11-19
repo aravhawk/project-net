@@ -13,6 +13,7 @@ import {
   domainClaims,
   entries,
   flags,
+  githubInstallations,
   follows,
   invites,
   mutes,
@@ -296,6 +297,29 @@ describe("account deletion", () => {
     expect(await getProfile(db, "ada_l", { id: w.b.id, staff: false })).toBeNull();
     expect(await purgeAccount(db, w.a.id, d)).toBe("skipped");
     expect((await db.select().from(auditLog).where(eq(auditLog.action, "account.purged"))).length).toBe(1);
+  });
+
+  it("forgets the GitHub connection and removes the app from GitHub after the purge commits, whichever way the account goes", async () => {
+    const w = await world(db);
+    const uninstalled: number[] = [];
+    const d = { ...deps(), uninstallGithub: async (id: number) => void uninstalled.push(id) };
+    await db.insert(githubInstallations).values({ userId: w.a.id, installationId: 321, accountLogin: "ada" });
+    await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
+    await purgeDueAccounts(db, d);
+    expect(uninstalled).toEqual([321]);
+    expect(await db.select().from(githubInstallations).where(eq(githubInstallations.userId, w.a.id))).toEqual([]);
+
+    await db.insert(githubInstallations).values({ userId: w.b.id, installationId: 322, accountLogin: "bea" });
+    await deleteAccountNow(db, w.founder.id, w.b.id, { ...d, uninstallGithub: async (id: number) => void uninstalled.push(id) });
+    expect(uninstalled).toEqual([321, 322]);
+  });
+
+  it("does not fail the purge when GitHub cannot be reached to remove the app", async () => {
+    const w = await world(db);
+    const d = { ...deps(), uninstallGithub: async () => Promise.reject(new Error("offline")) };
+    await db.insert(githubInstallations).values({ userId: w.a.id, installationId: 321, accountLogin: "ada" });
+    await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
+    expect(await purgeDueAccounts(db, d)).toEqual({ purged: 1, failed: 0 });
   });
 
   it("rolls back completely when storage or the identity provider fails, then succeeds on retry", async () => {

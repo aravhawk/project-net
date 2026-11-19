@@ -22,6 +22,7 @@ import {
   spaces,
   tagFollows,
   uploads,
+  githubInstallations,
   usageLedger,
   users,
   verifications,
@@ -74,9 +75,10 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
     listPushDevices(db, userId),
   ]);
 
-  const [agentRunRows, ledgerRows] = await Promise.all([
+  const [agentRunRows, ledgerRows, githubRow] = await Promise.all([
     db.select().from(agentRuns).where(eq(agentRuns.userId, userId)).orderBy(asc(agentRuns.createdAt)),
     db.select().from(usageLedger).where(eq(usageLedger.userId, userId)).orderBy(asc(usageLedger.period)),
+    db.select().from(githubInstallations).where(eq(githubInstallations.userId, userId)).limit(1),
   ]);
 
   // Public identity of the other members mentioned above.
@@ -163,6 +165,7 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
     builderAgents: {
       lifetimeTokens: user.lifetimeTokens,
       hideLifetimeTokens: user.hideLifetimeTokens,
+      githubAccount: githubRow[0]?.accountLogin ?? null,
       usage: ledgerRows.map((l) => ({ period: l.period, grantedPct: l.grantedPct, bonusPct: l.bonusPct, usedPct: l.usedPct })),
       runs: agentRunRows.map((r) => ({
         id: r.id,
@@ -171,6 +174,7 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
         prompt: r.prompt,
         liveUrl: r.liveUrl,
         repoUrl: r.repoUrl,
+        pullRequestUrl: r.prUrl,
         usagePct: r.usagePct,
         tokens: { in: r.tokensIn, out: r.tokensOut, cacheRead: r.tokensCacheRead, cacheWrite: r.tokensCacheWrite },
         createdAt: iso(r.createdAt),

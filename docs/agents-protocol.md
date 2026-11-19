@@ -68,7 +68,7 @@ Source (same host rules as `/_deploy`: the apex or workers.dev host only, never 
 
 Artifacts (files a run makes for its member, which are not part of an app):
 
-- `PUT /_artifact/<slug>/<name>` stores the body (8 MB at most) at R2 key `private/<slug>/artifacts/<name>` and answers `204`. `GET /_artifact/<slug>/<name>` answers `200` with the stored bytes, a content type from the extension and `cache-control: no-store`, or `404`. Both take the deploy token whose subject is the slug (the runner writes with its own; the app mints one to read for a member). `<name>` is `[a-z0-9][a-z0-9._-]{0,59}`. Same host rules as `/_deploy`. The signed delete of the app removes them too.
+- `PUT /_artifact/<slug>/<name>` stores the body (8 MB at most) at R2 key `artifacts/<slug>/<name>` (outside `apps/` and `private/`, so an R2 lifecycle rule on the `artifacts/` prefix can delete them after 30 days without touching saved source) and answers `204`. `GET /_artifact/<slug>/<name>` answers `200` with the stored bytes, a content type from the extension and `cache-control: no-store`, or `404`. Both take the deploy token whose subject is the slug (the runner writes with its own; the app mints one to read for a member). `<name>` is `[a-z0-9][a-z0-9._-]{0,59}`. Same host rules as `/_deploy`. The signed delete of the app removes them too.
 
 Slugs are `[a-z0-9][a-z0-9-]{2,38}`; `_deploy`, `www`, `api`, `admin` and other reserved words are refused.
 

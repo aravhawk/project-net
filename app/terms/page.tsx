@@ -98,6 +98,12 @@ export default function TermsPage() {
             below. Generated code can be wrong or insecure. Check it before you rely on it.
           </p>
           <p>
+            Launch Kit works only on public repositories you own, and only through the GitHub app you install. You are
+            responsible for what it writes and for any pull request you open: it is opened under the app, on your
+            repository, and nothing merges unless you merge it. Do not point it at a repository whose code you may not
+            share with the model makers described above. You may remove the app from GitHub at any time.
+          </p>
+          <p>
             Anyone who can see a project made with a builder agent can remix it: they start from a copy of its code, change
             it and post the result under their own name, with credit to yours shown on their project. Do not post an app
             you do not want others to build on. A remix gets its own address and is the remixer&rsquo;s to keep, and you

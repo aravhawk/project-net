@@ -132,7 +132,7 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
       await resolveAppSlug(db, run).catch(() => null);
       await d.provider.exec(sandbox.providerId, run.parentRunId ? "pn-runner --edit" : "pn-runner", {
         background: true,
-        env: { PN_RUN_ID: run.id, ...(run.parentRunId ? { PN_PARENT_RUN_ID: run.parentRunId } : {}) },
+        env: { PN_RUN_ID: run.id, PN_RUN_AGENT: run.agent, ...(run.parentRunId ? { PN_PARENT_RUN_ID: run.parentRunId } : {}) },
       });
       return;
     }

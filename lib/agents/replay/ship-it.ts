@@ -42,7 +42,7 @@ const RED_CSS = STUDY_TIMER_CSS.replace("--accent: #2f5bd8;", "--accent: #d6322b
   .replace("--accent: #7d9bff;", "--accent: #ff7a6e;")
   .replace("--wash: #1f2540;", "--wash: #3a1f1c;");
 
-const pct = (n: number) => Math.round(n * 100000) / 100000;
+export const pct = (n: number) => Math.round(n * 100000) / 100000;
 
 function stretch(event: AgentEvent, scale: number): AgentEvent {
   if (event.kind === "tool" && event.durationMs !== undefined) return { ...event, durationMs: Math.round(event.durationMs * scale) };
@@ -50,7 +50,7 @@ function stretch(event: AgentEvent, scale: number): AgentEvent {
   return event;
 }
 
-class Timeline {
+export class Timeline {
   readonly events: TimedEvent[] = [];
   readonly usage: TimedUsage[] = [];
   private t = 0;

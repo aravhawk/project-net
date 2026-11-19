@@ -8,6 +8,7 @@ import type { RunnerConfig } from "./runner-config";
 import { describeTenant } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
 import { signToken } from "./signing";
+import { getGithubClient, type GithubClient } from "@/lib/github/app";
 
 /**
  * The address name of a new app: the first words of the request plus six characters of the run id, so two members who ask
@@ -47,7 +48,7 @@ export async function resolveAppSlug(db: Db, run: AgentRun): Promise<{ slug: str
     parentSlug = parent.appSlug;
     if (!remix) slug = parent.appSlug;
   }
-  slug ??= makeAppSlug(run.prompt, run.id);
+  slug ??= run.agent === "launch_kit" ? `lk-${run.id.replaceAll("-", "").slice(0, 6)}` : makeAppSlug(run.prompt, run.id);
   if (run.appSlug !== slug) await db.update(agentRuns).set({ appSlug: slug }).where(eq(agentRuns.id, run.id));
   return { slug, parentSlug };
 }
@@ -60,7 +61,7 @@ export async function resolveAppSlug(db: Db, run: AgentRun): Promise<{ slug: str
  */
 export async function buildRunnerConfig(
   db: Db,
-  input: { run: AgentRun; slot: number; provider: SandboxProvider; sandboxId: string; proxyUrl: string | null },
+  input: { run: AgentRun; slot: number; provider: SandboxProvider; sandboxId: string; proxyUrl: string | null; github?: GithubClient | null },
 ): Promise<RunnerConfig> {
   const { run, slot, provider, sandboxId } = input;
   const appsUrl = process.env.APPS_WORKER_URL?.trim();
@@ -76,6 +77,15 @@ export async function buildRunnerConfig(
   const tenant = describeTenant(run.id, slot);
   const previewUrl = await provider.previewUrl(sandboxId, tenant.portStart).catch(() => null);
   const edit = Boolean(run.parentRunId);
+  const kit = run.options?.launchKit;
+  if (run.agent === "launch_kit" && !kit) throw new Error("This Launch Kit run has no repository.");
+  let launchKit: RunnerConfig["launchKit"] = null;
+  if (kit) {
+    const github = input.github === undefined ? getGithubClient() : input.github;
+    if (!github) throw new Error("GitHub is not configured, so Launch Kit cannot read the repository.");
+    const { token } = await github.readToken(kit.installationId, kit.repo);
+    launchKit = { repo: kit.repo, branch: kit.branch, cloneUrl: `https://github.com/${kit.repo}.git`, token, outputs: kit.outputs };
+  }
   return {
     runId: run.id,
     agent: run.agent,
@@ -89,7 +99,7 @@ export async function buildRunnerConfig(
     deployToken,
     source: !parentSlug ? null : remix ? { token: await signToken(secret, "source", parentSlug, RUN_TOKEN_TTL_SECONDS), slug: parentSlug } : { token: deployToken, slug: parentSlug },
     previewUrl,
-    launchKit: null,
+    launchKit,
     caps: run.agent === "ship_it" ? (edit ? STEP_CAPS.edit : STEP_CAPS.ship_it) : STEP_CAPS[run.agent],
     ports: { start: tenant.portStart, end: tenant.portEnd },
   };

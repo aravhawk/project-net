@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
-import { agentEvents, agentRuns, users, type AgentRun } from "@/lib/db/schema";
+import { agentEvents, agentRuns, users, type AgentRun, type AgentRunOptions } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
 import type { AgentEvent, StoredAgentEvent } from "./events";
@@ -20,6 +20,9 @@ export type NewRun = {
   entryId?: string | null;
   /** Wait for off-peak hours when the run is created in peak hours. */
   offPeak?: boolean;
+  title?: string;
+  repoUrl?: string | null;
+  options?: AgentRunOptions | null;
 };
 
 /**
@@ -52,7 +55,9 @@ export async function createRun(db: Db, userId: string, input: NewRun, now = new
       parentRunId: input.parentRunId ?? null,
       entryId: input.entryId ?? null,
       prompt,
-      title: prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt,
+      title: input.title ?? (prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt),
+      repoUrl: input.repoUrl ?? null,
+      options: input.options ?? null,
       peak,
       scheduledFor: input.offPeak && peak ? nextOffPeak(now) : null,
       estimateLowPct: (estimate.lowPct / 100) * allowance.grantedPct,

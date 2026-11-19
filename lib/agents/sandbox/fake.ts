@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentEvent } from "../events";
+import { LAUNCH_KIT_RECORDING, renderLaunchKitAsset } from "../replay/launch-kit";
 import { EDIT_RED_RECORDING, SHIP_IT_RECORDING } from "../replay/ship-it";
 import { renderStudyTimerScreenshot } from "../replay/screenshot";
 import type { ReplayRecording, ReplayUsage } from "../replay/types";
@@ -28,7 +29,7 @@ export type FakeSandboxOptions = {
   speed?: number;
   /** Past this many live sandboxes `create` throws a capacity error, to exercise overflow sharing. */
   maxSandboxes?: number;
-  recordings?: { shipIt?: ReplayRecording; edit?: ReplayRecording };
+  recordings?: { shipIt?: ReplayRecording; edit?: ReplayRecording; launchKit?: ReplayRecording };
 };
 
 export class FakeCapacityError extends Error {
@@ -153,9 +154,12 @@ export class FakeSandboxProvider implements SandboxProvider {
     const runId = options.env?.PN_RUN_ID ?? sandbox.envs.PN_RUN_ID ?? sandbox.metadata.runId ?? sandbox.id;
     sandbox.runId = runId;
     const edit = words.includes("--edit") || (options.env?.PN_RUN_MODE ?? sandbox.envs.PN_RUN_MODE) === "edit";
-    const recording = edit
-      ? (this.options.recordings?.edit ?? EDIT_RED_RECORDING)
-      : (this.options.recordings?.shipIt ?? SHIP_IT_RECORDING);
+    const launchKit = (options.env?.PN_RUN_AGENT ?? sandbox.envs.PN_RUN_AGENT) === "launch_kit";
+    const recording = launchKit
+      ? (this.options.recordings?.launchKit ?? LAUNCH_KIT_RECORDING)
+      : edit
+        ? (this.options.recordings?.edit ?? EDIT_RED_RECORDING)
+        : (this.options.recordings?.shipIt ?? SHIP_IT_RECORDING);
     const parentDir = edit ? this.previewDir(options.env?.PN_PARENT_RUN_ID ?? sandbox.envs.PN_PARENT_RUN_ID ?? "") : null;
     // A change starts from the app the earlier run built, as the real runner does from the stored source.
     if (parentDir) await cp(parentDir, path.join(sandbox.dir, recording.appDir), { recursive: true });
@@ -214,6 +218,7 @@ export class FakeSandboxProvider implements SandboxProvider {
         }
         const event = resolveUrls(item.event!);
         if (event.kind === "screenshot") await this.writeScreenshot(sandbox, recording);
+        if (event.kind === "artifact") await this.writeArtifact(runId, event.name);
         batch.push(event);
         const line = `${event.kind}\n`;
         options.onStdout?.(line);
@@ -223,6 +228,26 @@ export class FakeSandboxProvider implements SandboxProvider {
     } catch (err) {
       return { exitCode: 1, stdout: "", stderr: err instanceof Error ? err.message : String(err) };
     }
+  }
+
+  /** Where a Launch Kit run's files live, standing in for the apps Worker's /_artifact route. */
+  private async artifactPath(runId: string, name: string): Promise<string> {
+    return path.join(await this.rootDir(), "artifacts", runId, path.basename(name));
+  }
+
+  private async writeArtifact(runId: string, name: string): Promise<void> {
+    const bytes = await renderLaunchKitAsset(name);
+    if (!bytes) return;
+    const file = await this.artifactPath(runId, name);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, bytes);
+  }
+
+  /** A recorded Launch Kit run's file, or null when it made none by that name. */
+  async readArtifact(runId: string, name: string): Promise<{ bytes: Buffer; contentType: string } | null> {
+    const bytes = await readFile(await this.artifactPath(runId, name)).catch(() => null);
+    if (!bytes) return null;
+    return { bytes, contentType: name.endsWith(".gif") ? "image/gif" : "image/png" };
   }
 
   private async writeScreenshot(sandbox: FakeSandbox, recording: ReplayRecording): Promise<void> {

@@ -109,6 +109,7 @@ Optional. Without the variables below the build pages say agents are not availab
 4. **Apps address.** Choose between a path on the free `workers.dev` address (`APPS_MODE=path`, free, but every app shares one browser origin) and per app subdomains on a domain you buy (`APPS_MODE=subdomain`, about $10 a year). Use a registrable domain that is not `theprojectnet.com` or `joinpn.com`. For subdomains, add a wildcard DNS record and a route `*.<domain>/*` to the member-apps Worker.
 5. **Netlify.** Set the variables below, all with the Functions scope and Production context only. Deploy previews do not run the app.
 6. **Check.** The deploy log shows `Builder agents: on`. Start a build as a member and watch it reach the preview.
+7. **Launch Kit (optional).** Register a GitHub App under the account that should own it (Settings, Developer settings, GitHub Apps, New). Name it "Project Network"; Homepage URL the app's URL. Callback URL `<app url>/api/github/app/callback` and turn on **Request user authorization (OAuth) during installation** (this is how the app proves a member owns an installation; leave Setup URL empty). Turn **Webhook** off. Repository permissions: **Contents** read and write, **Pull requests** read and write, Metadata read. No account permissions. Where can this app be installed: **Any account**. Then generate a client secret and a private key, and set the five `GITHUB_APP_*` variables on Netlify (Production only, Functions scope). In the member-apps R2 bucket add a lifecycle rule that deletes objects under the `artifacts/` prefix after 30 days (`cloudflare/member-apps/README.md`); the privacy page promises it. Rebuild the sandbox template (`sandbox/template/README.md`) so it carries ffmpeg, which the demo GIF needs.
 
 ### Variables
 
@@ -121,10 +122,11 @@ Optional. Without the variables below the build pages say agents are not availab
 | `APPS_DOMAIN`, `APPS_MODE` | Netlify, member-apps Worker | Where apps are served; `subdomain` (default) or `path`. The app's content security policy lets the run page frame this address and `https://*.e2b.app` (the sandbox's preview host), so nothing else needs configuring |
 | `OPENCODE_GO_API_KEY` | LLM proxy Worker only | The Go key. Never on Netlify, never in a sandbox |
 | `PN_APP_URL`, `GO_BASE_URL` | LLM proxy Worker (vars) | The app's URL (for the signed calls back) and Go's base URL |
+| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | Netlify only | The PN GitHub App for Launch Kit. The private key never reaches a sandbox or a Worker; a sandbox only gets a one hour token that reads one repository |
 | `DAYTONA_API_KEY` | optional | Second sandbox vendor, not used yet |
 | `PN_AGENT_REPLAY_SPEED` | development | Speed of the fake sandbox's recorded run |
 
-The app needs all four of `E2B_API_KEY`, `AGENT_PROXY_SECRET`, `LLM_PROXY_URL` and `APPS_WORKER_URL` to turn agents on. A partial set is reported as a warning at startup and leaves agents off.
+Launch Kit turns on when all five `GITHUB_APP_*` variables are set as well; without them the hub hides it and `/build/launch-kit` says it is not available yet. The app needs all four of `E2B_API_KEY`, `AGENT_PROXY_SECRET`, `LLM_PROXY_URL` and `APPS_WORKER_URL` to turn agents on. A partial set is reported as a warning at startup and leaves agents off.
 
 ### Limits to know
 

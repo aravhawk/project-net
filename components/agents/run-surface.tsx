@@ -14,12 +14,12 @@ import { PreviewFrame } from "./preview-frame";
 import { RunStatusGlyph, type RunStatusKind } from "./run-status-glyph";
 import { RunTimeline } from "./run-timeline";
 
-const TABS = [
+const ALL_TABS = [
   { id: "chat", label: "Activity" },
   { id: "preview", label: "Preview" },
   { id: "files", label: "Files" },
 ] as const;
-type Tab = (typeof TABS)[number]["id"];
+type Tab = (typeof ALL_TABS)[number]["id"];
 
 function glyphStatus(view: RunView): RunStatusKind {
   if (view.status === "done") return "done";
@@ -80,15 +80,19 @@ export function RunSurface({
   replayKey = 0,
   composer,
   className,
+  hasPreview = true,
 }: {
   view: RunView;
   now: number;
+  /** False for a run that serves nothing (Launch Kit), which drops the preview frame and its tab. */
+  hasPreview?: boolean;
   previewSrcDoc?: string;
   replayKey?: number;
   composer?: React.ReactNode;
   className?: string;
 }) {
   const [tab, setTab] = useState<Tab>("chat");
+  const TABS = hasPreview ? ALL_TABS : ALL_TABS.filter((t) => t.id !== "preview");
   const [selected, setSelected] = useState<string | undefined>();
   const [planToggled, setPlanToggled] = useState<boolean | null>(null);
   const planOpen = planToggled ?? view.status !== "done";
@@ -108,7 +112,7 @@ export function RunSurface({
         </div>
       </div>
 
-      <div role="tablist" aria-label="Run sections" className="grid grid-cols-3 border-b border-rule lg:hidden">
+      <div role="tablist" aria-label="Run sections" className={cn("grid border-b border-rule lg:hidden", hasPreview ? "grid-cols-3" : "grid-cols-2")}>
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -153,18 +157,20 @@ export function RunSurface({
         </div>
 
         <div className={cn("flex min-h-0 flex-col gap-4 overflow-y-auto p-3", tab === "chat" && "max-lg:hidden")}>
-          <CompletionMoment done={view.status === "done"} replayKey={replayKey} className={cn(hide("preview"), "shrink-0")}>
-            <div id="run-panel-preview" role="tabpanel" aria-labelledby="run-tab-preview">
-              <PreviewFrame
-                url={view.preview.url}
-                srcDoc={view.preview.url ? previewSrcDoc : undefined}
-                state={view.preview.url ? "live" : "booting"}
-                deployed={view.status === "done"}
-                reloadKey={view.preview.reloads}
-                stageClassName="h-72"
-              />
-            </div>
-          </CompletionMoment>
+          {hasPreview ? (
+            <CompletionMoment done={view.status === "done"} replayKey={replayKey} className={cn(hide("preview"), "shrink-0")}>
+              <div id="run-panel-preview" role="tabpanel" aria-labelledby="run-tab-preview">
+                <PreviewFrame
+                  url={view.preview.url}
+                  srcDoc={view.preview.url ? previewSrcDoc : undefined}
+                  state={view.preview.url ? "live" : "booting"}
+                  deployed={view.status === "done"}
+                  reloadKey={view.preview.reloads}
+                  stageClassName="h-72"
+                />
+              </div>
+            </CompletionMoment>
+          ) : null}
           <div id="run-panel-files" role="tabpanel" aria-labelledby="run-tab-files" className={cn("grid grid-cols-1 gap-3", hide("files"))}>
             <FileTreePanel files={view.files} selectedPath={selected} onSelect={(p) => setSelected((s) => (s === p ? undefined : p))} />
             {file ? <DiffView path={file.path} status={file.status} additions={file.additions} deletions={file.deletions} patch={file.patch} content={file.content} /> : null}

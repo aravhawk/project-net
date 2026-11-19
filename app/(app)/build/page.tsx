@@ -5,6 +5,8 @@ import { OffPeakNote } from "@/components/agents/off-peak-note";
 import { RunRow } from "@/components/agents/run-row";
 import { UsageMeter } from "@/components/agents/usage-meter";
 import { EmptyState, Page, PageHeader } from "@/components/shell/page";
+import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
+import Link from "next/link";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { agentsMode } from "@/lib/agents/env";
@@ -12,6 +14,7 @@ import { estimateRun } from "@/lib/agents/estimates";
 import { getAllowance, toMemberPct } from "@/lib/agents/ledger";
 import { isPeak, nextOffPeak, nextPeak } from "@/lib/agents/peak";
 import { listRuns } from "@/lib/agents/runs";
+import { githubAppMode } from "@/lib/github/app";
 import { shortTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Build" };
@@ -42,6 +45,23 @@ export default async function BuildPage() {
           <OffPeakNote peak={peak} until={until} />
         </aside>
       </div>
+
+      {githubAppMode() !== "off" ? (
+        <section aria-labelledby="more-heading" className="mt-10">
+          <h2 id="more-heading" className="type-display px-4 pb-3 text-[1.375rem] leading-tight text-ink sm:px-6">
+            More agents
+          </h2>
+          <div className="divide-y divide-rule border-y border-rule">
+            <Link href="/build/launch-kit" className="flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-paper-2/60 sm:px-6">
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="text-[15px] font-medium text-ink">Launch Kit</span>
+                <span className="text-[13px] text-ink-2">A README, demo GIF, covers and launch posts for a repository you own.</span>
+              </span>
+              <ArrowRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden />
+            </Link>
+          </div>
+        </section>
+      ) : null}
 
       <section aria-labelledby="builds-heading" className="mt-12">
         <h2 id="builds-heading" className="type-display px-4 pb-3 text-[1.375rem] leading-tight text-ink sm:px-6">

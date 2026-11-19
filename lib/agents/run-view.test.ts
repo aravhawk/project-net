@@ -207,6 +207,18 @@ describe("applyEvent", () => {
     expect(view.preview).toEqual({ url: "https://b.example", reloads: 2 });
   });
 
+  it("keeps the latest artifact of each name, in order of arrival", () => {
+    const view = fold([
+      { kind: "artifact", type: "gif", name: "demo.gif", label: "Demo", bytes: 10, width: 800, height: 500 },
+      { kind: "artifact", type: "readme", name: "readme.md", text: "first" },
+      { kind: "artifact", type: "readme", name: "readme.md", text: "second" },
+    ]);
+    expect(view.artifacts).toEqual([
+      { type: "gif", name: "demo.gif", label: "Demo", bytes: 10, width: 800, height: 500, text: undefined },
+      { type: "readme", name: "readme.md", label: undefined, text: "second", bytes: undefined, width: undefined, height: undefined },
+    ]);
+  });
+
   it("collects screenshots", () => {
     const view = fold([{ kind: "screenshot", url: "https://a.example/1.png", width: 390, height: 844 }]);
     expect(view.screenshots).toEqual([{ url: "https://a.example/1.png", width: 390, height: 844 }]);

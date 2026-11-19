@@ -300,9 +300,8 @@ export function applyEvent(view: RunView, event: AgentEvent, at?: number): RunVi
     case "screenshot":
       return { ...next, screenshots: [...view.screenshots, { url: event.url, width: event.width, height: event.height }] };
     case "artifact": {
-      const { kind: _kind, ...artifact } = event;
-      const others = view.artifacts.filter((a) => a.name !== event.name);
-      return { ...next, artifacts: [...others, artifact] };
+      const artifact: ArtifactView = { type: event.type, name: event.name, label: event.label, text: event.text, bytes: event.bytes, width: event.width, height: event.height };
+      return { ...next, artifacts: [...view.artifacts.filter((a) => a.name !== event.name), artifact] };
     }
     case "message": {
       const timeline = upsertText<MessageItem>(next.timeline, "message", event.id, (prev) => ({

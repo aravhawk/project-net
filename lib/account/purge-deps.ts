@@ -2,6 +2,7 @@ import "server-only";
 import type { PurgeDeps } from "@/lib/account/deletion";
 import { deleteClerkUser } from "@/lib/auth/clerk-admin";
 import { clerkEnabled } from "@/lib/env";
+import { getGithubClient } from "@/lib/github/app";
 import { purgeUploads } from "@/lib/media-purge";
 import { storage } from "@/lib/storage";
 
@@ -12,6 +13,7 @@ import { storage } from "@/lib/storage";
 export const accountPurgeDeps: PurgeDeps = {
   deleteObject: (key) => storage.del(key),
   purgeMedia: purgeUploads,
+  uninstallGithub: async (installationId) => getGithubClient()?.uninstall(installationId),
   // Already deleted (the member removed it in Clerk, or an earlier attempt got this far) counts as done.
   deleteIdentity: (identityId) => (clerkEnabled ? deleteClerkUser(identityId) : Promise.resolve()),
 };

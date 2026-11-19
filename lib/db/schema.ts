@@ -573,6 +573,15 @@ export const agentSandboxes = pgTable(
   (t) => [index("agent_sandboxes_status_idx").on(t.status, t.expiresAt)],
 );
 
+export type AgentRunOptions = {
+  launchKit?: {
+    repo: string;
+    branch: string;
+    installationId: number;
+    outputs: { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
+  };
+};
+
 export const agentRuns = pgTable(
   "agent_runs",
   {
@@ -593,6 +602,10 @@ export const agentRuns = pgTable(
     appSlug: text("app_slug"),
     liveUrl: text("live_url"),
     repoUrl: text("repo_url"),
+    /** What a Launch Kit run was asked to make, and from which repository. Null for the other agents. */
+    options: jsonb("options").$type<AgentRunOptions>(),
+    /** The pull request a finished Launch Kit run opened with the member's go-ahead. */
+    prUrl: text("pr_url"),
     stepCount: integer("step_count").notNull().default(0),
     /** Share of the whole OpenCode Go pool this run used, in percent (a member's month is 2.25 of these). */
     usagePct: pct("usage_pct").notNull().default(0),
@@ -636,6 +649,21 @@ export const remixes = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("remixes_parent_idx").on(t.parentEntryId, t.createdAt)],
+);
+
+/**
+ * A member's connection to the PN GitHub App: the installation they made on their own account. Only the id and the account
+ * name are stored; installation tokens are made on demand and never kept.
+ */
+export const githubInstallations = pgTable(
+  "github_installations",
+  {
+    userId: uuid("user_id").primaryKey(),
+    installationId: bigint("installation_id", { mode: "number" }).notNull(),
+    accountLogin: text("account_login").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("github_installations_installation_idx").on(t.installationId)],
 );
 
 export const agentEvents = pgTable(
@@ -692,6 +720,7 @@ export const usageLedger = pgTable(
 export type User = typeof users.$inferSelect;
 export type AgentRun = typeof agentRuns.$inferSelect;
 export type Remix = typeof remixes.$inferSelect;
+export type GithubInstallation = typeof githubInstallations.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 export type Entry = typeof entries.$inferSelect;
 export type Comment = typeof comments.$inferSelect;

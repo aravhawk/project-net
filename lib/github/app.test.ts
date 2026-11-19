@@ -1,0 +1,167 @@
+import { generateKeyPairSync, createVerify } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+import { appJwt, createGithubClient } from "./app";
+import { createInstallState, verifyInstallState } from "./app-routes";
+
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+const config = { appId: "123", slug: "project-net-test", privateKey, clientId: "cid", clientSecret: "secret" };
+
+type Call = { url: string; method: string; auth: string | null; body: unknown };
+function mockFetch(routes: Record<string, (call: Call) => { status?: number; body?: unknown }>) {
+  const calls: Call[] = [];
+  const impl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const call: Call = { url, method: init?.method ?? "GET", auth: new Headers(init?.headers).get("authorization"), body: init?.body ? JSON.parse(String(init.body)) : undefined };
+    calls.push(call);
+    const key = `${call.method} ${url.replace("https://api.github.com", "").replace(/\?.*$/, "")}`;
+    const route = routes[key];
+    if (!route) return new Response(JSON.stringify({ message: "unmocked " + key }), { status: 500 });
+    const { status = 200, body = {} } = route(call);
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  });
+  return { calls, fetch: impl as unknown as typeof fetch };
+}
+
+describe("appJwt", () => {
+  it("is a ten minute RS256 token for the app id that the public key verifies", () => {
+    const jwt = appJwt("123", privateKey, 1_700_000_000);
+    const [head, body, signature] = jwt.split(".");
+    expect(JSON.parse(Buffer.from(head, "base64url").toString())).toEqual({ alg: "RS256", typ: "JWT" });
+    expect(JSON.parse(Buffer.from(body, "base64url").toString())).toEqual({ iat: 1_700_000_000 - 60, exp: 1_700_000_000 + 540, iss: "123" });
+    expect(createVerify("RSA-SHA256").update(`${head}.${body}`).verify(publicKey, Buffer.from(signature, "base64url"))).toBe(true);
+  });
+
+  it("accepts a key whose newlines were written as backslash n", () => {
+    const flat = privateKey.replace(/\n/g, "\\n");
+    expect(() => appJwt("123", flat)).not.toThrow();
+  });
+});
+
+describe("install state", () => {
+  it("belongs to the member who started it and expires", () => {
+    const { state, cookie } = createInstallState("u1", 1_000_000);
+    expect(verifyInstallState({ cookie, state, userId: "u1", now: 1_000_000 + 60_000 })).toBe(true);
+    expect(verifyInstallState({ cookie, state, userId: "u2", now: 1_000_000 + 60_000 })).toBe(false);
+    expect(verifyInstallState({ cookie, state: "other", userId: "u1", now: 1_000_000 + 60_000 })).toBe(false);
+    expect(verifyInstallState({ cookie, state, userId: "u1", now: 1_000_000 + 11 * 60_000 })).toBe(false);
+    expect(verifyInstallState({ cookie: cookie.replace(/.$/, "x"), state, userId: "u1", now: 1_000_000 })).toBe(false);
+    expect(verifyInstallState({ cookie: undefined, state, userId: "u1" })).toBe(false);
+  });
+});
+
+describe("completeInstall", () => {
+  const oauth = (token: string | null) => async () => new Response(JSON.stringify(token ? { access_token: token } : { error: "bad_verification_code" }), { status: 200 });
+  const withOauth = (token: string | null, routes: Parameters<typeof mockFetch>[0]) => {
+    const api = mockFetch(routes);
+    const doFetch = (async (input: string | URL | Request, init?: RequestInit) => (String(input).startsWith("https://github.com/login/oauth") ? oauth(token)() : api.fetch(input, init))) as typeof fetch;
+    return { client: createGithubClient(config, doFetch), calls: api.calls };
+  };
+
+  it("returns the account when the installation is the member's own", async () => {
+    const { client } = withOauth("ghu_x", {
+      "GET /user": () => ({ body: { login: "Priya" } }),
+      "GET /user/installations": () => ({ body: { installations: [{ id: 7, account: { login: "priya", type: "User" } }] } }),
+    });
+    expect(await client.completeInstall({ code: "c", installationId: 7 })).toEqual({ accountLogin: "priya" });
+  });
+
+  it("refuses an installation id that is not in the member's list, and organization installs", async () => {
+    const own = withOauth("ghu_x", {
+      "GET /user": () => ({ body: { login: "priya" } }),
+      "GET /user/installations": () => ({ body: { installations: [{ id: 7, account: { login: "priya", type: "User" } }] } }),
+    });
+    await expect(own.client.completeInstall({ code: "c", installationId: 99 })).rejects.toThrow("does not belong");
+    const org = withOauth("ghu_x", {
+      "GET /user": () => ({ body: { login: "priya" } }),
+      "GET /user/installations": () => ({ body: { installations: [{ id: 8, account: { login: "robotics-club", type: "Organization" } }] } }),
+    });
+    await expect(org.client.completeInstall({ code: "c", installationId: 8 })).rejects.toThrow("your own GitHub account");
+  });
+
+  it("refuses a code GitHub rejects", async () => {
+    const { client } = withOauth(null, {});
+    await expect(client.completeInstall({ code: "bad", installationId: 7 })).rejects.toThrow("did not confirm who you are");
+  });
+});
+
+describe("repositories and tokens", () => {
+  const tokenRoute = (call: Call) => ({ status: 201, body: { token: "ghs_" + JSON.stringify(call.body).length, expires_at: "2026-11-19T10:00:00Z" } });
+
+  it("lists the shared repositories, newest push first, with a read only token", async () => {
+    const api = mockFetch({
+      "POST /app/installations/5/access_tokens": tokenRoute,
+      "GET /installation/repositories": () => ({
+        body: {
+          repositories: [
+            { full_name: "priya/old", name: "old", owner: { login: "priya" }, description: null, private: false, fork: false, archived: false, default_branch: "main", pushed_at: "2025-01-01T00:00:00Z", html_url: "https://github.com/priya/old" },
+            { full_name: "priya/new", name: "new", owner: { login: "priya" }, description: "x", private: true, fork: false, archived: false, default_branch: "trunk", pushed_at: "2026-01-01T00:00:00Z", html_url: "https://github.com/priya/new" },
+          ],
+        },
+      }),
+    });
+    const repos = await createGithubClient(config, api.fetch).listRepos(5);
+    expect(repos.map((r) => r.fullName)).toEqual(["priya/new", "priya/old"]);
+    expect(repos[0]).toMatchObject({ isPrivate: true, defaultBranch: "trunk", owner: "priya" });
+    expect(api.calls[0].body).toEqual({ permissions: { contents: "read" } });
+    expect(api.calls[0].auth).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+    expect(api.calls[1].auth).toMatch(/^Bearer ghs_/);
+  });
+
+  it("mints a token for one repository with contents read only", async () => {
+    const api = mockFetch({ "POST /app/installations/5/access_tokens": tokenRoute });
+    const result = await createGithubClient(config, api.fetch).readToken(5, "priya/study-timer");
+    expect(result.expiresAt).toBe("2026-11-19T10:00:00Z");
+    expect(api.calls[0].body).toEqual({ repositories: ["study-timer"], permissions: { contents: "read" } });
+  });
+
+  it("answers null when the repository has no README and the text when it does", async () => {
+    const missing = mockFetch({ "POST /app/installations/5/access_tokens": tokenRoute, "GET /repos/priya/a/readme": () => ({ status: 404 }) });
+    expect(await createGithubClient(config, missing.fetch).getReadme(5, "priya/a", "main")).toBeNull();
+    const found = mockFetch({
+      "POST /app/installations/5/access_tokens": tokenRoute,
+      "GET /repos/priya/a/readme": () => ({ body: { path: "readme.md", encoding: "base64", content: Buffer.from("# hi").toString("base64") } }),
+    });
+    expect(await createGithubClient(config, found.fetch).getReadme(5, "priya/a", "main")).toEqual({ path: "readme.md", text: "# hi" });
+  });
+
+  it("explains a refused request without exposing GitHub's own message", async () => {
+    const api = mockFetch({ "POST /app/installations/5/access_tokens": () => ({ status: 403, body: { message: "secret detail" } }) });
+    await expect(createGithubClient(config, api.fetch).readToken(5, "priya/a")).rejects.toThrow("Reconnect GitHub");
+  });
+});
+
+describe("openPullRequest", () => {
+  it("creates a branch, commits each file and opens the pull request with a write token for that repository", async () => {
+    const puts: { path: string; body: Record<string, unknown> }[] = [];
+    const api = mockFetch({
+      "POST /app/installations/5/access_tokens": (call) => ({ status: 201, body: { token: "ghs_write", expires_at: "2026-11-19T10:00:00Z", requested: call.body } }),
+      "GET /repos/priya/a/git/ref/heads/main": () => ({ body: { object: { sha: "abc" } } }),
+      "POST /repos/priya/a/git/refs": () => ({ status: 201 }),
+      "GET /repos/priya/a/contents/README.md": () => ({ body: { sha: "old-sha" } }),
+      "GET /repos/priya/a/contents/docs/demo.gif": () => ({ status: 404 }),
+      "PUT /repos/priya/a/contents/README.md": (call) => (puts.push({ path: "README.md", body: call.body as Record<string, unknown> }), { status: 200 }),
+      "PUT /repos/priya/a/contents/docs/demo.gif": (call) => (puts.push({ path: "docs/demo.gif", body: call.body as Record<string, unknown> }), { status: 201 }),
+      "POST /repos/priya/a/pulls": () => ({ status: 201, body: { html_url: "https://github.com/priya/a/pull/9", number: 9 } }),
+    });
+    const result = await createGithubClient(config, api.fetch).openPullRequest({
+      installationId: 5,
+      repo: "priya/a",
+      baseBranch: "main",
+      branch: "pn/launch-kit-abcd1234",
+      title: "Rewrite the README",
+      body: "body",
+      commitMessage: "msg",
+      files: [
+        { path: "README.md", content: "# new" },
+        { path: "docs/demo.gif", content: Buffer.from([1, 2, 3]) },
+      ],
+    });
+    expect(result).toEqual({ url: "https://github.com/priya/a/pull/9", number: 9 });
+    expect(api.calls[0].body).toEqual({ repositories: ["a"], permissions: { contents: "write", pull_requests: "write" } });
+    expect(api.calls.find((c) => c.url.endsWith("/git/refs"))?.body).toEqual({ ref: "refs/heads/pn/launch-kit-abcd1234", sha: "abc" });
+    expect(puts[0].body).toMatchObject({ branch: "pn/launch-kit-abcd1234", sha: "old-sha", content: Buffer.from("# new").toString("base64") });
+    expect(puts[1].body.sha).toBeUndefined();
+    expect(puts[1].body.content).toBe(Buffer.from([1, 2, 3]).toString("base64"));
+    expect(api.calls.at(-1)?.body).toMatchObject({ head: "pn/launch-kit-abcd1234", base: "main", title: "Rewrite the README" });
+  });
+});

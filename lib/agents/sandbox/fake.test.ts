@@ -117,6 +117,28 @@ describe("FakeSandboxProvider exec", () => {
   });
 });
 
+describe("FakeSandboxProvider launch kit replay", () => {
+  it("replays the recorded Launch Kit run and keeps its files where readArtifact finds them", async () => {
+    const { provider, flat } = fake();
+    const { id } = await create(provider);
+    const result = await (await provider.exec(id, "pn-runner", { background: true, env: { PN_RUN_ID: "run-lk", PN_RUN_AGENT: "launch_kit" } })).wait();
+    expect(result.exitCode).toBe(0);
+    const artifacts = flat().filter((e): e is Extract<AgentEvent, { kind: "artifact" }> => e.kind === "artifact");
+    expect(artifacts.map((a) => `${a.type}:${a.name}`)).toEqual(["gif:demo.gif", "cover:cover-1.png", "cover:cover-2.png", "chart:chart.png", "readme:readme.md", "posts:posts.json"]);
+    expect(flat().at(-1)).toMatchObject({ kind: "done" });
+
+    const gif = await provider.readArtifact("run-lk", "demo.gif");
+    expect(gif?.contentType).toBe("image/gif");
+    expect(gif?.bytes.subarray(0, 6).toString()).toBe("GIF89a");
+    const cover = await provider.readArtifact("run-lk", "cover-1.png");
+    expect(cover?.contentType).toBe("image/png");
+    expect(cover?.bytes.subarray(1, 4).toString()).toBe("PNG");
+    expect(await provider.readArtifact("run-lk", "missing.png")).toBeNull();
+    expect(await provider.readArtifact("other-run", "demo.gif")).toBeNull();
+    expect(JSON.parse(artifacts.find((a) => a.type === "posts")!.text!)).toHaveProperty("linkedin");
+  });
+});
+
 describe("FakeSandboxProvider replay", () => {
   it("replays the whole Ship It recording at speed 0 through both callbacks", async () => {
     const { provider, events, usage, flat } = fake();

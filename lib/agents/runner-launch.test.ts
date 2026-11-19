@@ -103,6 +103,52 @@ describe("buildRunnerConfig", () => {
     expect(config.source).toEqual({ token: config.deployToken, slug: "study-timer-abc123" });
   });
 
+  it("gives a Launch Kit run its own artifact address and a token that can only read its repository", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(
+      db,
+      user.id,
+      {
+        agent: "launch_kit",
+        prompt: "Launch Kit for dev-account/study-timer",
+        repoUrl: "https://github.com/dev-account/study-timer",
+        options: { launchKit: { repo: "dev-account/study-timer", branch: "main", installationId: 42, outputs: { readme: true, gif: true, cover: false, posts: true } } },
+      },
+      NOW,
+    );
+    const readToken = vi.fn(async () => ({ token: "ghs_readonly", expiresAt: "2026-11-18T16:00:00Z" }));
+    const config = await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: { readToken } as never });
+    expect(readToken).toHaveBeenCalledWith(42, "dev-account/study-timer");
+    expect(config).toMatchObject({
+      agent: "launch_kit",
+      mode: "build",
+      source: null,
+      caps: { steps: 60, minutes: 10 },
+      launchKit: {
+        repo: "dev-account/study-timer",
+        branch: "main",
+        cloneUrl: "https://github.com/dev-account/study-timer.git",
+        token: "ghs_readonly",
+        outputs: { readme: true, gif: true, cover: false, posts: true },
+      },
+    });
+    expect(config.slug).toBe(`lk-${run.id.replaceAll("-", "").slice(0, 6)}`);
+    expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy")).toBe(config.slug);
+  });
+
+  it("refuses a Launch Kit run with no repository or no GitHub connection", async () => {
+    const user = await makeUser(db);
+    const bare = await createRun(db, user.id, { agent: "launch_kit", prompt: "Launch Kit for nothing" }, NOW);
+    await expect(buildRunnerConfig(db, { ...launchInput, run: bare, slot: 0, github: null })).rejects.toThrow("no repository");
+    const run = await createRun(
+      db,
+      user.id,
+      { agent: "launch_kit", prompt: "Launch Kit for a/b", options: { launchKit: { repo: "a/b", branch: "main", installationId: 1, outputs: { readme: true, gif: false, cover: false, posts: false } } } },
+      NOW,
+    );
+    await expect(buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: null })).rejects.toThrow("GitHub is not configured");
+  });
+
   it("refuses to start without the addresses it deploys through", async () => {
     const user = await makeUser(db);
     const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer" }, NOW);

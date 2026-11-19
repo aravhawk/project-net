@@ -533,7 +533,7 @@ describe("artifacts", () => {
 
   it("stores a file privately and reads it back with its content type", async () => {
     expect((await putArtifact("lk-abc123", "demo.gif", "GIF89a-bytes")).status).toBe(204);
-    expect(bucket.keys()).toEqual(["private/lk-abc123/artifacts/demo.gif"]);
+    expect(bucket.keys()).toEqual(["artifacts/lk-abc123/demo.gif"]);
     const res = await getArtifact("lk-abc123", "demo.gif");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/gif");
@@ -566,6 +566,6 @@ describe("artifacts", () => {
     await putArtifact("lk-abc1234", "demo.gif", "y");
     expect((await get(`${PATH_HOST}/lk-abc123/demo.gif`)).status).toBe(404);
     expect((await signedDelete("lk-abc123")).status).toBe(200);
-    expect(bucket.keys()).toEqual(["private/lk-abc1234/artifacts/demo.gif"]);
+    expect(bucket.keys()).toEqual(["artifacts/lk-abc1234/demo.gif"]);
   });
 });

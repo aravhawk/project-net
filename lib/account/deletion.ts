@@ -5,6 +5,7 @@ import {
   agentEvents,
   agentRequests,
   agentRuns,
+  githubInstallations,
   remixes,
   appeals,
   auditLog,
@@ -107,7 +108,24 @@ export type PurgeDeps = {
    * throw, and a failure never undoes the purge (lib/media-purge.ts).
    */
   purgeMedia?: (uploadIds: string[]) => Promise<unknown>;
+  /** Remove the PN GitHub App from the member's GitHub account once the purge has committed. Best effort, like purgeMedia. */
+  uninstallGithub?: (installationId: number) => Promise<unknown>;
 };
+
+/** Forgets a member's GitHub connection inside the purge transaction and returns the installation to remove on GitHub afterwards. */
+async function takeInstallation(tx: Tx, userId: string): Promise<number | null> {
+  const [row] = await tx.delete(githubInstallations).where(eq(githubInstallations.userId, userId)).returning({ id: githubInstallations.installationId });
+  return row?.id ?? null;
+}
+
+async function uninstallAfterCommit(deps: PurgeDeps, installationId: number | null) {
+  if (installationId === null) return;
+  try {
+    await deps.uninstallGithub?.(installationId);
+  } catch (err) {
+    console.error("github uninstall failed", err);
+  }
+}
 
 const chunks = <T,>(items: T[], size = 500): T[][] => {
   const out: T[][] = [];
@@ -355,16 +373,19 @@ export async function pruneLeafTombstones(db: Db): Promise<number> {
 export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now = new Date()): Promise<"purged" | "skipped"> {
   // Approved uploads may be cached at Cloudflare. They are purged from the cache after the transaction commits.
   let approvedUploadIds: string[] = [];
+  let installationId: number | null = null;
   const result = await db.transaction(async (tx) => {
     // Locking the row makes "member cancels" and "cron purges" mutually exclusive.
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
     if (!user || user.status === "deleted" || user.role === "founder") return "skipped" as const;
     if (!user.deletionRequestedAt || user.deletionRequestedAt.getTime() + GRACE_MS > now.getTime()) return "skipped" as const;
 
+    installationId = await takeInstallation(tx, userId);
     approvedUploadIds = await eraseAccount(tx, user, deps);
     await audit(tx, null, "account.purged", { type: "user", id: userId }, { memberNo: user.memberNo });
     return "purged" as const;
   });
+  if (result === "purged") await uninstallAfterCommit(deps, installationId);
   if (result === "purged" && approvedUploadIds.length > 0) {
     try {
       await deps.purgeMedia?.(approvedUploadIds);
@@ -395,6 +416,7 @@ const PROVIDER_NAME: Record<string, string> = { github: "GitHub", orcid: "ORCID"
 export async function deleteAccountNow(db: Db, actorId: string, targetId: string, deps: PurgeDeps): Promise<AdministratorDeletion> {
   const actor = await loadActor(db, actorId, "founder");
   let approvedUploadIds: string[] = [];
+  let installationId: number | null = null;
   const result = await db.transaction(async (tx) => {
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
     if (!target) throw new UserError("That member doesn’t exist.", "not_found");
@@ -403,10 +425,12 @@ export async function deleteAccountNow(db: Db, actorId: string, targetId: string
 
     const providers = await tx.select({ provider: verifications.provider }).from(verifications).where(eq(verifications.userId, targetId));
 
+    installationId = await takeInstallation(tx, targetId);
     approvedUploadIds = await eraseAccount(tx, target, deps);
     await audit(tx, actor.id, "account.delete", { type: "user", id: targetId }, { memberNo: target.memberNo });
     return { released: [...new Set(providers.map((v) => PROVIDER_NAME[v.provider] ?? v.provider))] };
   });
+  await uninstallAfterCommit(deps, installationId);
   if (approvedUploadIds.length > 0) {
     try {
       await deps.purgeMedia?.(approvedUploadIds);

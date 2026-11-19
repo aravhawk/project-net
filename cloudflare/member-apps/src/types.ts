@@ -57,7 +57,7 @@ export const liveKey = (slug: string) => `apps/${slug}/live.json`;
 /** The saved source of an app: a .tar.gz of the project, outside the `apps/` prefix so nothing that serves an app can reach it. */
 export const sourceKey = (slug: string) => `private/${slug}/source.tgz`;
 /** A file a run made for its member (Launch Kit's demo GIF and covers), private like the source. */
-export const artifactPrefix = (slug: string) => `private/${slug}/artifacts/`;
+export const artifactPrefix = (slug: string) => `artifacts/${slug}/`;
 
 /** Lists every object under a prefix, following R2's pages. */
 export async function listAll(bucket: R2BucketLike, prefix: string): Promise<R2ObjectLike[]> {

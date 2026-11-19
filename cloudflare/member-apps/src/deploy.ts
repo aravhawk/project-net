@@ -176,7 +176,7 @@ export async function handleSource(request: Request, env: Env, rest: string): Pr
 
 /**
  * A file a run made for its member. `rest` is "<slug>/<name>". PUT and GET both take the deploy token of that slug: the
- * runner writes with its own, and the app reads with one it mints for the member's request. Stored privately, so nothing
+ * runner writes with its own, and the app reads with one it mints for the member's request. Stored privately and expired after 30 days, so nothing
  * that serves an app can reach it, and removed with the app.
  */
 export async function handleArtifact(request: Request, env: Env, rest: string): Promise<Response> {

@@ -28,6 +28,10 @@ const PROCESSORS: { name: string; job: string }[] = [
   { name: "Google", job: "only if you choose to sign in or join with it, to confirm your email address" },
   { name: "GitHub and ORCID", job: "only if you choose to connect them to earn a verified checkmark" },
   {
+    name: "GitHub (the Project Network app)",
+    job: "only if you use Launch Kit: you install our app on your own GitHub account, it reads the public repository you pick and, when you ask, opens a pull request there",
+  },
+  {
     name: "Your browser’s push service (Google, Mozilla, Apple or Microsoft)",
     job: "only if you turn on push notifications, to deliver them to your device; each message is encrypted so only your device can read it",
   },
@@ -62,6 +66,18 @@ export default function PrivacyPage() {
             An app a builder agent makes is served from a separate apps address that anyone with the link can open, not
             only members. We also keep a private copy of the source files of your app so you can ask for changes later; it is not
             public and is deleted when the app is deleted.
+          </p>
+          <p>
+            <strong className="font-medium text-ink">If you use Launch Kit.</strong> When you connect GitHub we keep the
+            number of the installation and the name of your GitHub account, and nothing else about it. We ask GitHub for
+            short-lived access to one public repository you own when you start a run, and we never keep that access.
+            The contents of the repository are read by the agent and sent to the model gateway and the makers behind it
+            (see below). Launch Kit does not read private repositories. What it makes is kept for you to review: the README text and the
+            launch posts stay in the run&rsquo;s record on your account, and the demo GIF, cover images and chart are
+            deleted after 30 days. Nothing is written to your repository until you press Open pull request, and
+            then only a branch, the README and the GIF, as you see them on the run page. Disconnecting GitHub, or
+            deleting your account, removes our app from your GitHub account. You can also remove it in your GitHub
+            settings at any time.
           </p>
           <p>
             <strong className="font-medium text-ink">If you remix a project, or someone remixes yours.</strong> Any

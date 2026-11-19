@@ -10,7 +10,9 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { agentsMode } from "@/lib/agents/env";
 import { defaultSchedulerDeps } from "@/lib/agents/provider";
+import { disconnectGithub, openLaunchKitPullRequest, startLaunchKit, type LaunchKitOutputs } from "@/lib/agents/launch-kit";
 import { startRemix } from "@/lib/agents/remix";
+import { getGithubClient } from "@/lib/github/app";
 import { cancelRun, createRun, getRun } from "@/lib/agents/runs";
 import { dispatchQueuedRuns, settleRun } from "@/lib/agents/scheduler";
 import { setLifetimeTokensHidden } from "@/lib/agents/usage-summary";
@@ -96,7 +98,11 @@ export async function retryRunAction(runId: string) {
     const previous = await getRun(db, viewer.id, String(runId));
     if (!previous || (previous.status !== "failed" && previous.status !== "cancelled")) throw new UserError("Only a failed or stopped build can be tried again.", "invalid");
     let run;
-    if (previous.agent === "remix") {
+    if (previous.agent === "launch_kit") {
+      const kit = previous.options?.launchKit;
+      if (!kit) throw new UserError("This run has no repository to try again.", "invalid");
+      run = await startLaunchKit(db, getGithubClient(), viewer.id, { repo: kit.repo, outputs: kit.outputs });
+    } else if (previous.agent === "remix") {
       // The original may have changed or gone since, so a retry looks it up again instead of trusting the old run.
       const [source] = previous.parentRunId ? await db.select({ entryId: agentRuns.entryId }).from(agentRuns).where(eq(agentRuns.id, previous.parentRunId)) : [];
       if (!source?.entryId) throw new UserError("The project you were remixing is no longer available.", "invalid");
@@ -109,5 +115,42 @@ export async function retryRunAction(runId: string) {
     });
     revalidatePath("/build");
     return { runId: run.id };
+  });
+}
+
+const asBool = (v: unknown) => v === true;
+
+/** Starts Launch Kit on one of the member's own public repositories: a README, a demo GIF, covers and launch posts. */
+export async function startLaunchKitAction(input: { repo: string; outputs: LaunchKitOutputs; offPeak?: boolean }) {
+  const viewer = await requireActiveMember();
+  return toResult(async () => {
+    if (agentsMode() === "off") throw new UserError("Builder agents are not available yet.", "unavailable");
+    const db = await getDb();
+    const outputs = { readme: asBool(input.outputs?.readme), gif: asBool(input.outputs?.gif), cover: asBool(input.outputs?.cover), posts: asBool(input.outputs?.posts) };
+    const run = await startLaunchKit(db, getGithubClient(), viewer.id, { repo: String(input.repo ?? ""), outputs, offPeak: input.offPeak === true });
+    after(async () => {
+      await dispatchQueuedRuns(db, defaultSchedulerDeps());
+    });
+    revalidatePath("/build");
+    return { runId: run.id };
+  });
+}
+
+/** Opens the README pull request for a finished Launch Kit run, once the member asks for it. */
+export async function openLaunchKitPullRequestAction(runId: string) {
+  const viewer = await requireActiveMember();
+  return toResult(async () => {
+    const result = await openLaunchKitPullRequest(await getDb(), getGithubClient(), viewer.id, String(runId));
+    revalidatePath("/build/" + runId);
+    return result;
+  });
+}
+
+/** Removes the GitHub connection and the installation on the member's GitHub account. */
+export async function disconnectGithubAction() {
+  const viewer = await requireActiveMember();
+  return toResult(async () => {
+    await disconnectGithub(await getDb(), viewer.id);
+    revalidatePath("/build/launch-kit");
   });
 }

@@ -8,6 +8,7 @@ Serves the static builds that the builder agents deploy, one app per slug, from 
 apps/<slug>/live.json                  { version, files, bytes, deployedAt }
 apps/<slug>/<version>/<path>           one file of one version
 private/<slug>/source.tgz              the project's source, for edits and remixes
+artifacts/<slug>/<name>                files a Launch Kit run made (demo GIF, covers, chart), kept 30 days
 ```
 
 A request for `/<path>` reads `live.json` for the version, then the file. A path with no extension and no file falls back to `index.html`. Committing a version rewrites `live.json` in one write, so the switch is atomic, and then deletes every version except the new one and the previous one.
@@ -17,7 +18,7 @@ A request for `/<path>` reads `live.json` for the version, then the file. A path
 - `APPS_MODE = "path"`: `https://<worker>.<account>.workers.dev/<slug>/<path>`. Free, nothing to buy. Member apps share the workers.dev origin, so one app can read another app's browser storage. Use subdomain mode before opening this up to members.
 - `APPS_MODE = "subdomain"`: `https://<slug>.<APPS_DOMAIN>/<path>`. Each app gets its own origin. It needs a domain on Cloudflare, separate from `theprojectnet.com` and `joinpn.com`.
 
-The deploy and source APIs live on the apex or the workers.dev host in both modes. On an app's own host `/_deploy` and `/_source` are not routed, so member code cannot reach them, and nothing under `private/` is ever served.
+The deploy, source and artifact APIs live on the apex or the workers.dev host in both modes. On an app's own host `/_deploy`, `/_source` and `/_artifact` are not routed, so member code cannot reach them, and nothing under `private/` is ever served.
 
 ## Deploy API
 
@@ -44,6 +45,7 @@ Run these from this directory. R2 asks for a payment method before it can be ena
 ```bash
 npx wrangler login
 npx wrangler r2 bucket create pn-member-apps
+npx wrangler r2 bucket lifecycle add pn-member-apps expire-artifacts artifacts/ --expire-days 30
 npx wrangler deploy
 npx wrangler secret put AGENT_PROXY_SECRET
 ```
