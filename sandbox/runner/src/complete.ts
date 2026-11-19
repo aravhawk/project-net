@@ -2,6 +2,9 @@ import { GO_MAX_TOKENS } from "../../../lib/agents/models";
 import { modelFailure } from "./failure";
 import { retryFetch } from "./http";
 
+/** A completion that has not answered after this long is given up on, so a hung call cannot use up the run's minutes. */
+const TIMEOUT_MS = 3 * 60_000;
+
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
 export type CompleteOptions = {
@@ -23,7 +26,7 @@ export async function chatComplete(o: CompleteOptions): Promise<string> {
   try {
     res = await retryFetch(
       `${o.proxyUrl}/v1/chat/completions`,
-      { method: "POST", headers: { authorization: `Bearer ${o.token}`, "content-type": "application/json" }, body: JSON.stringify({ model: o.role, messages: o.messages, stream: false, max_tokens: GO_MAX_TOKENS }) },
+      { method: "POST", headers: { authorization: `Bearer ${o.token}`, "content-type": "application/json" }, body: JSON.stringify({ model: o.role, messages: o.messages, stream: false, max_tokens: GO_MAX_TOKENS }), signal: AbortSignal.timeout(TIMEOUT_MS) },
       { fetch: o.fetch, sleep: o.sleep },
     );
   } catch (err) {

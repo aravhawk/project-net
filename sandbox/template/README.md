@@ -1,6 +1,6 @@
 # Builder sandbox template
 
-The E2B template every builder agent run starts from: Node 24, pnpm, a warm npm cache (`/opt/npm-cache-seed`),
+The E2B template every builder agent run starts from: Node 24, pnpm, git and ffmpeg (Launch Kit clones the member's repository with git and builds the demo GIF with ffmpeg), a warm npm cache (`/opt/npm-cache-seed`),
 Playwright with Chromium (`/opt/pw-browsers`, with the `playwright` package installed globally), and the runner
 (`/usr/local/bin/pn-runner`, built from [`sandbox/runner`](../runner/README.md)). The template user (`user`) has its sudo rights stripped as the last step,
 using `stripSudoScript` from `lib/agents/sandbox/tenancy.ts`, so code that runs as a tenant cannot become root.
@@ -43,6 +43,7 @@ Re-running with the same name publishes a new build of the same template.
 # in a script or a REPL with E2B_API_KEY set
 const sbx = await Sandbox.create("pn-builder")
 await sbx.commands.run("node -v && pnpm -v && ls /opt/pw-browsers")   # Node 24, pnpm, chromium
+await sbx.commands.run("git --version && ffmpeg -version | head -n 1")  # both installed
 await sbx.commands.run("sudo -n true")                                  # must fail
 await sbx.commands.run("pn-runner")                                     # prints the usage line and exits 1
 ```

@@ -27,13 +27,13 @@ type PlaywrightLike = {
  * Finds Playwright. A tenant's environment is cleared (`env -i`), so it cannot rely on NODE_PATH: the package is looked up
  * next to the runner and then in the global module folders the template installs it into.
  */
-function locatePlaywright<T>(use: (require: NodeJS.Require, name: string) => T): T {
+function locatePlaywright<T>(pick: (require: NodeJS.Require, name: string) => T): T {
   const bases = [import.meta.url, ...GLOBAL_MODULE_DIRS.map((d) => `file://${d}/`), ...(process.env.NODE_PATH ?? "").split(":").filter(Boolean).map((d) => `file://${d}/`)];
   let last: unknown;
   for (const base of bases) {
     for (const name of ["playwright", "playwright-core"]) {
       try {
-        return use(createRequire(base), name);
+        return pick(createRequire(base), name);
       } catch (err) {
         last = err;
       }

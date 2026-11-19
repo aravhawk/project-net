@@ -20,8 +20,8 @@ export const PN_RUNNER_DIST = "runner/dist/pn-runner.mjs";
 export const WARM_PACKAGES = ["react", "react-dom", "vite", "@vitejs/plugin-react", "typescript", "eslint", "serve", "playwright"];
 
 /**
- * The sandbox every builder run starts from (docs/agents.md sections 3 and 7a): Node, pnpm, a warm npm cache, Playwright
- * with Chromium, and the runner (`pn-runner`, built from sandbox/runner). The last step strips sudo from the template user (docs/agents.md section 7b), so it must stay
+ * The sandbox every builder run starts from (docs/agents.md sections 3 and 7a): Node, pnpm, git, ffmpeg (the Launch Kit demo GIF),
+ * a warm npm cache, Playwright with Chromium, and the runner (`pn-runner`, built from sandbox/runner). The last step strips sudo from the template user (docs/agents.md section 7b), so it must stay
  * last. Per-run tenant users are created at run time with `addTenantScript`, not here.
  */
 export const template = Template({ fileContextPath: path.resolve(__dirname, "..") })
@@ -29,7 +29,7 @@ export const template = Template({ fileContextPath: path.resolve(__dirname, ".."
   .runCmd(
     [
       "apt-get update",
-      "apt-get install -y --no-install-recommends ca-certificates curl git gnupg quota util-linux procps",
+      "apt-get install -y --no-install-recommends ca-certificates curl git ffmpeg gnupg quota util-linux procps",
       `curl -fsSL https://deb.nodesource.com/setup_${NODE_MAJOR}.x | bash -`,
       "apt-get install -y --no-install-recommends nodejs",
       "npm install -g pnpm",

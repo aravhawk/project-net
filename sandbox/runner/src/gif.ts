@@ -10,8 +10,8 @@ export const MAX_FRAMES = 12;
 export const GIF_MAX_BYTES = 6 * 1024 * 1024;
 export const SECONDS_PER_FRAME = 1.2;
 export const GIF_WIDTHS = [800, 640, 480, 360];
-/** A frame smaller than this holds next to nothing (a blank page compresses to a few kilobytes). */
-export const MIN_FRAME_BYTES = 12 * 1024;
+/** A frame smaller than this holds next to nothing: a blank 1280 by 800 page from Chromium is 4.7 KB, one with a heading and a button 9 KB. */
+export const MIN_FRAME_BYTES = 6 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export type Frame = { file: string; bytes: number; hash: string };
