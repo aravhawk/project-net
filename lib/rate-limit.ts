@@ -19,6 +19,8 @@ export const LIMITS = {
   /** Mutes, blocks, tag follows and space joins: cheap, but each changes feed queries for the member. */
   social: { max: 300, windowSec: 86400 },
   profile: { max: 60, windowSec: 86400 },
+  /** Starting a builder agent run. Each one can use sandbox minutes and a share of the model pool. */
+  agentRun: { max: 40, windowSec: 86400 },
   /** Turning push notifications on for a browser. Each call writes a device row. */
   push: { max: 30, windowSec: 86400 },
   /**

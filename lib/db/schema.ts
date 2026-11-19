@@ -1,9 +1,12 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  boolean,
   customType,
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   primaryKey,
@@ -48,6 +51,9 @@ export const flagTargetEnum = pgEnum("flag_target", ["entry", "comment", "user"]
 export const flagReasonEnum = pgEnum("flag_reason", ["spam", "abuse", "off_topic", "unsafe", "impersonation", "other"]);
 export const flagOutcomeEnum = pgEnum("flag_outcome", ["upheld", "dismissed"]);
 export const reviewStatusEnum = pgEnum("review_status", ["pending", "approved", "rejected"]);
+export const agentKindEnum = pgEnum("agent_kind", ["ship_it", "remix", "launch_kit", "portfolio", "weekend_recap"]);
+export const agentRunStatusEnum = pgEnum("agent_run_status", ["queued", "running", "needs_input", "done", "failed", "cancelled"]);
+export const agentSandboxStatusEnum = pgEnum("agent_sandbox_status", ["active", "closed"]);
 export const notificationTypeEnum = pgEnum("notification_type", [
   "comment", // someone commented on your entry
   "reply", // someone replied to your comment
@@ -100,6 +106,9 @@ export const users = pgTable(
     activatedAt: ts("activated_at"),
     onboardedAt: ts("onboarded_at"),
     lastSeenAt: ts("last_seen_at"),
+    /** Tokens built with the agents, all kinds summed (cache of sum(agent_requests)). Shown on the profile unless hidden. */
+    lifetimeTokens: bigint("lifetime_tokens", { mode: "number" }).notNull().default(0),
+    hideLifetimeTokens: boolean("hide_lifetime_tokens").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -545,7 +554,124 @@ export const appeals = pgTable(
   (t) => [index("appeals_status_idx").on(t.status, t.createdAt)],
 );
 
+// ---------------------------------------------------------------- builder agents (docs/agents.md)
+const pct = (name: string) => numeric(name, { precision: 10, scale: 6, mode: "number" });
+
+/** One E2B sandbox and how many runs currently share it (at most two; docs/agents.md 7b). */
+export const agentSandboxes = pgTable(
+  "agent_sandboxes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    provider: text("provider").notNull(),
+    providerId: text("provider_id").notNull(),
+    status: agentSandboxStatusEnum("status").notNull().default("active"),
+    tenants: integer("tenants").notNull().default(0),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("agent_sandboxes_status_idx").on(t.status, t.expiresAt)],
+);
+
+export const agentRuns = pgTable(
+  "agent_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    agent: agentKindEnum("agent").notNull(),
+    /** The run this one continues or forks (an edit of a build, a remix of a project). */
+    parentRunId: uuid("parent_run_id"),
+    entryId: uuid("entry_id"),
+    status: agentRunStatusEnum("status").notNull().default("queued"),
+    title: text("title"),
+    prompt: text("prompt").notNull(),
+    plan: jsonb("plan").$type<{ summary?: string; steps: { id: string; title: string }[] }>(),
+    sandboxRowId: uuid("sandbox_row_id"),
+    /** Which of the two tenant slots of the shared sandbox this run uses; null when it has a sandbox to itself. */
+    tenantSlot: integer("tenant_slot"),
+    snapshotId: text("snapshot_id"),
+    appSlug: text("app_slug"),
+    liveUrl: text("live_url"),
+    repoUrl: text("repo_url"),
+    stepCount: integer("step_count").notNull().default(0),
+    /** Share of the whole OpenCode Go pool this run used, in percent (a member's month is 2.25 of these). */
+    usagePct: pct("usage_pct").notNull().default(0),
+    /** What the member was told it would use, as a range in percent of their own month. */
+    estimateLowPct: pct("estimate_low_pct"),
+    estimateHighPct: pct("estimate_high_pct"),
+    tokensIn: bigint("tokens_in", { mode: "number" }).notNull().default(0),
+    tokensOut: bigint("tokens_out", { mode: "number" }).notNull().default(0),
+    tokensCacheRead: bigint("tokens_cache_read", { mode: "number" }).notNull().default(0),
+    tokensCacheWrite: bigint("tokens_cache_write", { mode: "number" }).notNull().default(0),
+    /** Created during DeepSeek's peak hours, when a build costs about twice as much. */
+    peak: boolean("peak").notNull().default(false),
+    /** For a queued run that waits for off-peak hours; the dispatcher does not start it before then. */
+    scheduledFor: ts("scheduled_for"),
+    error: text("error"),
+    queuedAt: ts("queued_at").notNull().defaultNow(),
+    startedAt: ts("started_at"),
+    finishedAt: ts("finished_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("agent_runs_user_idx").on(t.userId, t.createdAt.desc()),
+    index("agent_runs_status_idx").on(t.status, t.scheduledFor, t.queuedAt),
+    index("agent_runs_sandbox_idx").on(t.sandboxRowId),
+  ],
+);
+
+export const agentEvents = pgTable(
+  "agent_events",
+  {
+    runId: uuid("run_id").notNull(),
+    seq: integer("seq").notNull(),
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.seq] })],
+);
+
+/** One row per model call: the audit trail and the calibration data for estimates. */
+export const agentRequests = pgTable(
+  "agent_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    model: text("model").notNull(),
+    role: text("role").notNull(),
+    usagePct: pct("usage_pct").notNull(),
+    /** True when Go sent no allowance and the figure is our median for the role instead. */
+    estimated: boolean("estimated").notNull().default(false),
+    tokensIn: integer("tokens_in").notNull().default(0),
+    tokensOut: integer("tokens_out").notNull().default(0),
+    tokensCacheRead: integer("tokens_cache_read").notNull().default(0),
+    tokensCacheWrite: integer("tokens_cache_write").notNull().default(0),
+    latencyMs: integer("latency_ms"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("agent_requests_run_idx").on(t.runId),
+    index("agent_requests_user_idx").on(t.userId, t.createdAt),
+    index("agent_requests_created_idx").on(t.createdAt),
+  ],
+);
+
+/** A member's monthly allowance in percent of the pool. `period` is yyyy-mm in UTC. */
+export const usageLedger = pgTable(
+  "usage_ledger",
+  {
+    userId: uuid("user_id").notNull(),
+    period: text("period").notNull(),
+    grantedPct: pct("granted_pct").notNull(),
+    usedPct: pct("used_pct").notNull().default(0),
+    bonusPct: pct("bonus_pct").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.period] })],
+);
+
 export type User = typeof users.$inferSelect;
+export type AgentRun = typeof agentRuns.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 export type Entry = typeof entries.$inferSelect;
 export type Comment = typeof comments.$inferSelect;

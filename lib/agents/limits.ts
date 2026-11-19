@@ -1,0 +1,48 @@
+/**
+ * Numbers that define the shared usage pool and how runs are scheduled (docs/agents.md sections 1, 3 and 7). No imports,
+ * so client components can read them. Percentages are shares of the whole OpenCode Go pool unless a name says otherwise.
+ */
+
+/** One OpenCode Go plan is one pool. A member's month is this share of it, and 10 percent stays in reserve. */
+export const MEMBER_MONTHLY_PCT = 2.25;
+export const RESERVE_PCT = 10;
+/** Half the monthly share, matching Go's own weekly limit. A rolling seven days. */
+export const MEMBER_WEEKLY_PCT = MEMBER_MONTHLY_PCT / 2;
+/** New runs queue while the pool used more than this in the last five hours (Go itself stops at 20). */
+export const POOL_WINDOW_LIMIT_PCT = 16;
+export const POOL_WINDOW_HOURS = 5;
+
+/** Below this share of their month left, the meter turns to the danger tint. */
+export const LOW_USAGE_LEFT_PCT = 10;
+
+export const MAX_ACTIVE_RUNS_PER_MEMBER = 2;
+export const PROMPT_MAX_CHARS = 2000;
+
+/** E2B Hobby: ten sandboxes at once, an hour each. Two runs may share one (docs/agents.md 7b). */
+export const MAX_SANDBOXES = 10;
+export const MAX_TENANTS_PER_SANDBOX = 2;
+export const SANDBOX_LIFETIME_MS = 60 * 60 * 1000;
+export const MIN_JOIN_REMAINING_MS = 25 * 60 * 1000;
+/** The run token outlives the longest run (Ship It, 20 minutes) with room for one retry. */
+export const RUN_TOKEN_TTL_SECONDS = 70 * 60;
+
+export type StepCap = { steps: number; minutes: number };
+/** Step and time caps per kind of job (docs/agents.md section 3). */
+export const STEP_CAPS = {
+  ship_it: { steps: 120, minutes: 20 },
+  edit: { steps: 40, minutes: 8 },
+  remix: { steps: 80, minutes: 15 },
+  launch_kit: { steps: 60, minutes: 10 },
+} as const satisfies Record<string, StepCap>;
+
+/** Used for queue estimates until real runs exist. */
+export const DEFAULT_RUN_MINUTES = 8;
+
+/** What a run is said to use, in percent of the member's own month, until real data replaces it (docs/agents.md 1). */
+export const DEFAULT_ESTIMATES = {
+  ship_it: { low: 3, high: 6 },
+  remix: { low: 2, high: 4 },
+  launch_kit: { low: 2, high: 5 },
+  portfolio: { low: 1, high: 2 },
+  weekend_recap: { low: 1, high: 2 },
+} as const;

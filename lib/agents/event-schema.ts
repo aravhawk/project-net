@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { TOOL_KINDS, type AgentEvent } from "./events";
+
+const text = (max: number) => z.string().max(max);
+
+/** Validates events arriving from the proxy before they are stored. Limits keep one run from filling the table. */
+export const agentEventSchema: z.ZodType<AgentEvent> = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("plan"),
+    summary: text(400).optional(),
+    steps: z.array(z.object({ id: text(40), title: text(200) })).min(1).max(12),
+  }),
+  z.object({ kind: z.literal("step"), stepId: text(40), state: z.enum(["active", "done", "failed"]) }),
+  z.object({ kind: z.literal("status"), verb: text(120) }),
+  z.object({ kind: z.literal("reasoning"), id: text(60), text: text(4000), done: z.boolean().optional(), ms: z.number().int().min(0).optional() }),
+  z.object({
+    kind: z.literal("tool"),
+    callId: text(60),
+    tool: z.enum(TOOL_KINDS),
+    label: text(200),
+    detail: text(400).optional(),
+    state: z.enum(["running", "done", "failed"]),
+    durationMs: z.number().int().min(0).optional(),
+    error: text(4000).optional(),
+    output: text(8000).optional(),
+  }),
+  z.object({
+    kind: z.literal("file"),
+    path: text(300),
+    status: z.enum(["new", "changed"]),
+    additions: z.number().int().min(0),
+    deletions: z.number().int().min(0),
+    patch: text(60_000).optional(),
+    content: text(60_000).optional(),
+  }),
+  z.object({ kind: z.literal("log"), stream: z.enum(["stdout", "stderr"]), text: text(4000) }),
+  z.object({ kind: z.literal("preview"), url: z.url().max(500), reload: z.boolean().optional() }),
+  z.object({ kind: z.literal("screenshot"), url: text(500), width: z.number().int().optional(), height: z.number().int().optional() }),
+  z.object({ kind: z.literal("message"), id: text(60), text: text(8000), done: z.boolean().optional() }),
+  z.object({ kind: z.literal("needs_input"), question: text(600) }),
+  z.object({ kind: z.literal("done"), liveUrl: z.url().max(500).optional(), repoUrl: z.url().max(500).optional(), summary: text(1000).optional() }),
+  z.object({ kind: z.literal("error"), message: text(600), retryable: z.boolean().optional() }),
+]);
+
+export const MAX_EVENTS_PER_BATCH = 50;
+export const eventBatchSchema = z.object({ events: z.array(agentEventSchema).min(1).max(MAX_EVENTS_PER_BATCH) });

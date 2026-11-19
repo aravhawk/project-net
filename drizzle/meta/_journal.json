@@ -78,6 +78,13 @@
       "when": 1795034499524,
       "tag": "0010_prune_leaf_tombstones",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795051041790,
+      "tag": "0011_agents_foundations",
+      "breakpoints": true
     }
   ]
 }
