@@ -5,7 +5,8 @@
  * same answer holds on the server and in the browser.
  */
 
-const WINDOWS: readonly [number, number][] = [
+/** Peak windows as [from, to) UTC hours, Monday to Friday UTC. */
+export const PEAK_WINDOWS: readonly (readonly [number, number])[] = [
   [1, 4],
   [6, 10],
 ];
@@ -18,7 +19,7 @@ const isWeekdayUtc = (d: Date) => d.getUTCDay() >= 1 && d.getUTCDay() <= 5;
 export function isPeak(at: Date): boolean {
   if (!isWeekdayUtc(at)) return false;
   const hour = at.getUTCHours() + at.getUTCMinutes() / 60;
-  return WINDOWS.some(([from, to]) => hour >= from && hour < to);
+  return PEAK_WINDOWS.some(([from, to]) => hour >= from && hour < to);
 }
 
 /** The first moment at or after `at` that is off-peak. */
@@ -26,7 +27,7 @@ export function nextOffPeak(at: Date): Date {
   if (!isPeak(at)) return at;
   const day = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
   const hour = at.getUTCHours() + at.getUTCMinutes() / 60;
-  const window = WINDOWS.find(([from, to]) => hour >= from && hour < to)!;
+  const window = PEAK_WINDOWS.find(([from, to]) => hour >= from && hour < to)!;
   return new Date(day + window[1] * HOUR_MS);
 }
 
@@ -37,7 +38,7 @@ export function nextPeak(at: Date): Date {
   for (let offset = 0; offset < 8; offset += 1) {
     const base = day + offset * DAY_MS;
     if (!isWeekdayUtc(new Date(base))) continue;
-    for (const [from] of WINDOWS) {
+    for (const [from] of PEAK_WINDOWS) {
       const start = base + from * HOUR_MS;
       if (start > at.getTime()) return new Date(start);
     }
