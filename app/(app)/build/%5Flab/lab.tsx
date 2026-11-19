@@ -25,7 +25,7 @@ import { ReplayPanel } from "./replay";
 
 function Section({ id, title, note, children }: { id: string; title: string; note?: string; children: React.ReactNode }) {
   return (
-    <section aria-labelledby={`lab-${id}`} className="grid grid-cols-1 gap-4 border-t border-rule px-4 pt-6 sm:px-6">
+    <section aria-labelledby={`lab-${id}`} className="grid scroll-mt-16 grid-cols-1 gap-4 border-t border-rule px-4 pt-6 sm:px-6 md:scroll-mt-4">
       <div className="grid gap-1">
         <h2 id={`lab-${id}`} className="text-base font-medium text-ink">
           {title}
