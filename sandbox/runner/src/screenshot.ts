@@ -27,19 +27,35 @@ type PlaywrightLike = {
  * Finds Playwright. A tenant's environment is cleared (`env -i`), so it cannot rely on NODE_PATH: the package is looked up
  * next to the runner and then in the global module folders the template installs it into.
  */
-function loadPlaywright(): PlaywrightLike {
+function locatePlaywright<T>(use: (require: NodeJS.Require, name: string) => T): T {
   const bases = [import.meta.url, ...GLOBAL_MODULE_DIRS.map((d) => `file://${d}/`), ...(process.env.NODE_PATH ?? "").split(":").filter(Boolean).map((d) => `file://${d}/`)];
   let last: unknown;
   for (const base of bases) {
     for (const name of ["playwright", "playwright-core"]) {
       try {
-        return createRequire(base)(name) as PlaywrightLike;
+        return use(createRequire(base), name);
       } catch (err) {
         last = err;
       }
     }
   }
   throw new Error(`Playwright is not installed here (${last instanceof Error ? last.message.split("\n")[0] : "not found"}).`);
+}
+
+const loadPlaywright = () => locatePlaywright((require, name) => require(name) as PlaywrightLike);
+
+/** The absolute path of the Playwright package's entry file, or null when it is not installed. A script run by the runner imports it from here. */
+export function resolvePlaywrightPath(): string | null {
+  try {
+    return locatePlaywright((require, name) => require.resolve(name));
+  } catch {
+    return null;
+  }
+}
+
+/** Where Chromium lives, when the template's folder exists. */
+export function browsersPath(): string | undefined {
+  return process.env.PLAYWRIGHT_BROWSERS_PATH ?? (existsSync(DEFAULT_BROWSERS_PATH) ? DEFAULT_BROWSERS_PATH : undefined);
 }
 
 /** Takes a PNG of the page with the template's Chromium. */

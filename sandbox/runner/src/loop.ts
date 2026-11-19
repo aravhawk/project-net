@@ -64,6 +64,14 @@ export class StepTracker {
 
 type Live = { handle: SessionHandle; mapper: PiEventMapper; unsubscribe: () => void };
 
+/** Prompts of a loop that is not building a Ship It app (a Launch Kit stage). Without them the loop uses the Ship It prompts. */
+export type LoopPrompts = {
+  system: string;
+  rescueSystem: string;
+  user: string;
+  rescue: (input: { reason: string; recent: string[]; doneSteps: string[]; buildOutput?: string }) => string;
+};
+
 export type LoopOptions = {
   mode: "build" | "edit";
   request: string;
@@ -73,6 +81,13 @@ export type LoopOptions = {
   cwd: string;
   guard: LoopGuard;
   now?: () => number;
+  prompts?: LoopPrompts;
+  /** Shared between loops of one run, so the whole run gets one rescue and not one per loop. */
+  rescueBudget?: { used: boolean };
+  /** True (the default) lowers the run's step cap to the rescue's short budget; a run with later work to do sets false. */
+  shortRescue?: boolean;
+  /** Put before the ids of this loop's messages and reasoning blocks, so two loops of one run never reuse an id. */
+  idPrefix?: string;
 };
 
 /**
@@ -84,7 +99,7 @@ export type LoopOptions = {
 export class AgentLoop {
   readonly tracker: StepTracker;
   private live: Live | null = null;
-  private rescued = false;
+  private readonly budget: { used: boolean };
   private stopCurrent: ((trip: GuardTrip) => void) | null = null;
   private sessions = 0;
   /** The last thing the model said, which becomes the summary of the run. */
@@ -92,6 +107,11 @@ export class AgentLoop {
 
   constructor(private readonly o: LoopOptions) {
     this.tracker = new StepTracker(o.steps, o.emit);
+    this.budget = o.rescueBudget ?? { used: false };
+  }
+
+  private get rescued() {
+    return this.budget.used;
   }
 
   private async open(role: "build" | "rescue", systemPrompt: string): Promise<Live> {
@@ -99,7 +119,7 @@ export class AgentLoop {
     const mapper = new PiEventMapper({
       emit: this.o.emit,
       cwd: this.o.cwd,
-      prefix: `${role === "rescue" ? "x" : "b"}${++this.sessions}-`,
+      prefix: `${this.o.idPrefix ?? ""}${role === "rescue" ? "x" : "b"}${++this.sessions}-`,
       hidden: ["complete_step"],
       onToolEnd: (call) => {
         if (call.name === "complete_step") return;
@@ -144,11 +164,11 @@ export class AgentLoop {
 
   private capFailure(trip: GuardTrip): RunFailure {
     const what = trip.kind === "time" ? "ran out of time" : "ran out of steps";
-    return new RunFailure(`The build ${what} before it was finished, so ${untouched(this.o.mode)}. Try a smaller idea.`, true);
+    return new RunFailure(`The build ${what} before it was finished, so ${untouched(this.o.mode)}. Try a smaller idea.`, true, "cap");
   }
 
   private stuckFailure(): RunFailure {
-    return new RunFailure(`The build got stuck and could not get unstuck, so ${untouched(this.o.mode)}. Try describing the idea a little differently.`, true);
+    return new RunFailure(`The build got stuck and could not get unstuck, so ${untouched(this.o.mode)}. Try describing the idea a little differently.`, true, "stuck");
   }
 
   private async settle(result: { trip: GuardTrip | null; text: string }, context: { buildOutput?: string }): Promise<void> {
@@ -164,15 +184,21 @@ export class AgentLoop {
   /** Runs the first prompt: the member's request, against the plan. */
   async start(): Promise<void> {
     this.tracker.begin();
-    const system = this.o.mode === "build" ? buildSystemPrompt(this.o.steps) : editSystemPrompt(this.o.steps);
+    const system = this.o.prompts?.system ?? (this.o.mode === "build" ? buildSystemPrompt(this.o.steps) : editSystemPrompt(this.o.steps));
     this.live = await this.open("build", system);
-    await this.settle(await this.drive(this.live, buildUserPrompt(this.o.mode, this.o.request)), {});
+    await this.settle(await this.drive(this.live, this.o.prompts?.user ?? buildUserPrompt(this.o.mode, this.o.request)), {});
   }
 
   /** Sends the failed build's output back to the current session. */
   async fixBuild(output: string, attempt: number): Promise<void> {
     if (!this.live) throw new Error("The loop has not started.");
     await this.settle(await this.drive(this.live, buildFailedPrompt(output, attempt)), { buildOutput: output });
+  }
+
+  /** Sends one more prompt to the current session, for a stage that checks its result and asks for a change. */
+  async followUp(text: string): Promise<void> {
+    if (!this.live) throw new Error("The loop has not started.");
+    await this.settle(await this.drive(this.live, text), {});
   }
 
   get canRescue(): boolean {
@@ -182,17 +208,18 @@ export class AgentLoop {
   /** The one handoff to the rescue model: a new session told the whole situation. Throws if it gets stuck too. */
   async rescue(reason: string, buildOutput?: string): Promise<void> {
     if (this.rescued) throw this.stuckFailure();
-    this.rescued = true;
+    this.budget.used = true;
     this.o.emit({ kind: "status", verb: "Trying another way" });
     const recent = this.o.guard.calls.slice(-6).map((c) => `${c.name} ${c.args.slice(0, 120)}${c.isError ? " (failed)" : ""}`);
     this.o.guard.resetLoop();
-    this.o.guard.capStepsAt(this.o.guard.stepCount + RESCUE_STEPS);
+    if (this.o.shortRescue !== false) this.o.guard.capStepsAt(this.o.guard.stepCount + RESCUE_STEPS);
     const previous = this.live;
     this.live = null;
     previous?.mapper.finish();
     await this.close(previous);
-    this.live = await this.open("rescue", rescueSystemPrompt(this.o.steps, this.o.mode));
-    const prompt = rescuePrompt({ mode: this.o.mode, request: this.o.request, steps: this.o.steps, doneSteps: this.tracker.doneIds, reason, recent, buildOutput });
+    this.live = await this.open("rescue", this.o.prompts?.rescueSystem ?? rescueSystemPrompt(this.o.steps, this.o.mode));
+    const rescueInput = { reason, recent, doneSteps: this.tracker.doneIds, buildOutput };
+    const prompt = this.o.prompts ? this.o.prompts.rescue(rescueInput) : rescuePrompt({ mode: this.o.mode, request: this.o.request, steps: this.o.steps, ...rescueInput });
     const result = await this.drive(this.live, prompt);
     if (result.trip) throw result.trip.kind === "time" || result.trip.kind === "steps" ? this.capFailure(result.trip) : this.stuckFailure();
     if (result.text.trim()) this.finalText = result.text;

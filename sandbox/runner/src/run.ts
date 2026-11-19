@@ -37,15 +37,18 @@ export type RunDeps = {
   sleep?: (ms: number) => Promise<void>;
 };
 
-type Ctx = RunDeps & { exec: CommandRunner; now: () => number; counter: { n: number } };
+export type Ctx = RunDeps & { exec: CommandRunner; now: () => number; counter: { n: number } };
 
 /** Runs one command as a tool row with its output as log events, and reports how it ended. */
-async function shell(ctx: Ctx, spec: { kind: "bash" | "install"; label: string; command: string; timeoutMs: number }): Promise<CommandResult> {
+export async function shell(
+  ctx: Ctx,
+  spec: { kind: "bash" | "install"; label: string; command: string; timeoutMs: number; cwd?: string; env?: NodeJS.ProcessEnv },
+): Promise<CommandResult> {
   const callId = `run-${++ctx.counter.n}`;
   ctx.emit({ kind: "tool", callId, tool: spec.kind, label: spec.label, detail: spec.command, state: "running" });
   const logs = new LogBatcher({ emit: ctx.emit, now: ctx.now });
   const started = ctx.now();
-  const result = await ctx.exec(spec.command, { cwd: ctx.cwd, timeoutMs: spec.timeoutMs, env: { ...process.env, CI: "1" }, onOutput: (text) => logs.add(text, callId) });
+  const result = await ctx.exec(spec.command, { cwd: spec.cwd ?? ctx.cwd, timeoutMs: spec.timeoutMs, env: spec.env ?? { ...process.env, CI: "1" }, onOutput: (text) => logs.add(text, callId) });
   logs.flush();
   const ok = result.code === 0;
   ctx.emit({
@@ -62,7 +65,7 @@ async function shell(ctx: Ctx, spec: { kind: "bash" | "install"; label: string; 
 }
 
 /** A tool row for a step the runner does itself, around an async function. Failure of `fn` is reported and rethrown. */
-async function step<T>(ctx: Ctx, spec: { kind: "preview" | "screenshot" | "bash"; label: string; detail?: string }, fn: () => Promise<T>): Promise<T> {
+export async function step<T>(ctx: Ctx, spec: { kind: "preview" | "screenshot" | "bash" | "git" | "install"; label: string; detail?: string }, fn: () => Promise<T>): Promise<T> {
   const callId = `run-${++ctx.counter.n}`;
   ctx.emit({ kind: "tool", callId, tool: spec.kind, label: spec.label, detail: spec.detail, state: "running" });
   const started = ctx.now();
