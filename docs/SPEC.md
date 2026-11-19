@@ -105,6 +105,13 @@ Markdown subset (CommonMark + tables, fenced code with syntax highlighting, foot
 - Spaces are all visible to all members (no private spaces in v1).
 - Data: `spaces(id, slug, name, description, created_by, archived_at)`, `space_members(space_id, user_id, role enum(member,steward))`, `entries.space_id`.
 
+### 4.8 Builder agents **[DECIDED by owner, 2026-11-18]**
+Five agents build with members: **Ship It** (an idea becomes a live app posted as a project draft with a real screenshot cover), **Remix** (fork a Ship It project with credit), **Launch Kit** (README pull request, demo GIF, cover and launch posts for a repo the member owns), **Portfolio** (drafts in exact formats, every line sourced from entries or commits) and **Build Weekends**. The full product, models, usage rules and interface are in [agents.md](agents.md); the code layout is in [architecture.md](architecture.md#builder-agents).
+- **Usage.** One OpenCode Go plan is one shared pool. Each member gets 2.25% of it a month (10% stays in reserve, weekly cap half the monthly share), measured from Go's own `opencode.allowance` per call. Members see only percent of their own month, never dollars or model names, plus a range before a run and the exact amount after. Builds cost about half off peak.
+- **Where code runs.** Each run's loop runs inside its own E2B sandbox as its own Linux user, with no secrets; model calls pass through a Cloudflare Worker that holds the Go key; finished apps are served from a separate apps domain, never the app domain.
+- **Privacy.** Prompts and code go to the model gateway and the makers behind it, and one of them may train on them. `/privacy` and `/terms` say so. Lifetime tokens built with are public on the profile unless the member hides them. Covers are screenshots, GIFs and charts, never generated images. There are no likes or scores, and lineage stays private.
+- Data: `agent_runs`, `agent_events`, `agent_requests`, `usage_ledger`, `agent_sandboxes`, `users.lifetime_tokens`.
+
 ### 4.5 Profiles
 Handle (unique, 3–24 chars, immutable-ish: change once/90d), display name, avatar, bio (≤ 280), "Currently working on" (linked project), links, location (optional), pronouns (optional), interests/tags. **Verifications** (optional badges): GitHub OAuth, ORCID, domain ownership via DNS/meta tag. Shows lineage ("Invited by"), join date, project list, research list.
 
@@ -158,7 +165,7 @@ All user-uploaded images (avatars, covers, post media) are **quarantined until s
 - **Copy**: calm and precise. No streaks, no gamification, no red notification badges counts beyond a dot.
 
 ### Primary screens
-Landing/Login, Join (invite redemption), Onboarding (profile, interests, follow suggestions from inviter), Home (Following/Discover), Entry detail, Project page, Compose, Profile, Invites (slots, codes, who joined, lineage), Notifications, Tag, Collections, Settings (account, privacy, notifications, sessions, data export), Moderation console, Admin (users, invites tree, audit log).
+Landing/Login, Join (invite redemption), Onboarding (profile, interests, follow suggestions from inviter), Home (Following/Discover), Entry detail, Project page, Compose, Profile, Invites (slots, codes, who joined, lineage), Notifications, Tag, Collections, Settings (account, privacy, notifications, usage, sessions, data export), Moderation console, Admin (users, invites tree, audit log).
 
 ---
 
@@ -249,6 +256,9 @@ reports(id, reporter_id, target_type, target_id, reason, detail, status, created
 mod_actions(id, actor_id, target_user_id, target_type, target_id, action, reason, created_at)
 audit_log(id, actor_id, action, subject, meta jsonb, created_at)
 rate_limits(key, window_start, count)
+agent_runs(id, user_id, agent enum(ship_it,remix,launch_kit,portfolio,weekend_recap), status, prompt, plan jsonb, sandbox_row_id, tenant_slot, usage_pct, tokens_in/out/cache_read/cache_write, peak, scheduled_for, live_url, repo_url, ...)
+agent_events(run_id, seq, kind, payload jsonb, created_at)   agent_requests(run_id, user_id, model, role, usage_pct, estimated, tokens_*, latency_ms)
+usage_ledger(user_id, period yyyy-mm, granted_pct, used_pct, bonus_pct)   agent_sandboxes(id, provider, provider_id, status, tenants, expires_at)
 ```
 Indexes: `entries(created_at desc,id)`, `entries(author_id,created_at)`, GIN on `search` and `tags`, trigram on `users.handle/display_name`, `invites(code)`, `invites(issuer_id,status)`, `follows(follower_id)`.
 

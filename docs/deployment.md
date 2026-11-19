@@ -97,6 +97,41 @@ Cloudflare's free CSAM Scanning Tool hashes images **as they enter Cloudflare's 
 
 Locally, leave `MEDIA_BASE_URL` unset, or set `http://media.localhost:3000` to try the flow (browsers resolve `*.localhost` to your machine).
 
+## Builder agents
+
+Optional. Without the variables below the build pages say agents are not available yet and nothing else changes. How the pieces fit is in [agents-protocol.md](agents-protocol.md); the product is in [agents.md](agents.md). Everything runs on free tiers: E2B Hobby for sandboxes, two Cloudflare Workers and one R2 bucket on the free plan, and one OpenCode Go plan ($10 a month) as the shared model pool.
+
+### Order of work
+
+1. **OpenCode Go.** Subscribe to one Go plan and create an API key. In the workspace settings set **Privacy Regions** to Global and turn on **Allow paid endpoints that train on request data** (several of the models are served by endpoints that train; `/privacy` and `/terms` already say so). Without that setting some models answer 403.
+2. **E2B.** Create an account (Hobby is free with a one time $100 credit: one hour per sandbox, ten at once), create an API key, then build the template once: `E2B_API_KEY=<key> pnpm tsx sandbox/template/build.ts` (details in `sandbox/template/README.md`).
+3. **Cloudflare.** Free plan, one account. Deploy the two Workers from `cloudflare/llm-proxy` and `cloudflare/member-apps` following each README (`wrangler login`, `r2 bucket create pn-member-apps`, `wrangler secret put`, `wrangler deploy`). Both get the same `AGENT_PROXY_SECRET`.
+4. **Apps address.** Choose between a path on the free `workers.dev` address (`APPS_MODE=path`, free, but every app shares one browser origin) and per app subdomains on a domain you buy (`APPS_MODE=subdomain`, about $10 a year). Use a registrable domain that is not `theprojectnet.com` or `joinpn.com`. For subdomains, add a wildcard DNS record and a route `*.<domain>/*` to the member-apps Worker.
+5. **Netlify.** Set the variables below, all with the Functions scope and Production context only. Deploy previews do not run the app.
+6. **Check.** The deploy log shows `Builder agents: on`. Start a build as a member and watch it reach the preview.
+
+### Variables
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `AGENT_PROXY_SECRET` | Netlify, both Workers | 32+ random characters; signs run tokens, deploy tokens and Worker to app calls |
+| `E2B_API_KEY`, `E2B_TEMPLATE` | Netlify | Sandbox vendor key and template name (default `pn-builder`) |
+| `LLM_PROXY_URL` | Netlify | URL of the LLM proxy Worker |
+| `APPS_WORKER_URL` | Netlify | URL of the member-apps Worker (the deploy address) |
+| `APPS_DOMAIN`, `APPS_MODE` | Netlify, member-apps Worker | Where apps are served; `subdomain` (default) or `path` |
+| `OPENCODE_GO_API_KEY` | LLM proxy Worker only | The Go key. Never on Netlify, never in a sandbox |
+| `PN_APP_URL`, `GO_BASE_URL` | LLM proxy Worker (vars) | The app's URL (for the signed calls back) and Go's base URL |
+| `DAYTONA_API_KEY` | optional | Second sandbox vendor, not used yet |
+| `PN_AGENT_REPLAY_SPEED` | development | Speed of the fake sandbox's recorded run |
+
+The app needs all four of `E2B_API_KEY`, `AGENT_PROXY_SECRET`, `LLM_PROXY_URL` and `APPS_WORKER_URL` to turn agents on. A partial set is reported as a warning at startup and leaves agents off.
+
+### Limits to know
+
+- **Pool.** Each member gets 2.25% of the Go pool a month and 10% stays in reserve, so one plan serves 40 members. New runs queue when the pool used more than 16% in the last five hours.
+- **Sandboxes.** E2B Hobby allows ten sandboxes at once and one hour each. When all ten are busy (or E2B refuses one), a run joins a sandbox with a free place and at least 25 minutes left, up to two runs per sandbox, so 20 at once. Past that, runs wait and the interface says "High load". Shared sandboxes isolate by Linux user, which is weaker than separate machines: fine for a friends test, revisit before opening wider.
+- **Maintenance.** The ten minute cron (`cron-maintenance`) fails overdue runs, frees places and starts queued runs, so builds keep moving even if a request was lost.
+
 ## Search consoles
 
 Only the landing page, `/terms`, `/privacy` and `/conduct` are indexable, and only on the production deploy (`lib/seo/indexing.ts`).
@@ -148,4 +183,4 @@ When connecting GitHub or ORCID fails, the member sees a short code ("Error V110
 
 - **Backups:** Neon point-in-time restore. Members can export their own data.
 - **Credits:** watch Netlify usage; auto-recharge is off by default and the site pauses when credits run out.
-- **Costs to know:** Resend's free tier is 3,000 emails a month and 100 a day, Neon's free tier suspends compute under steady load, and passkeys need Clerk Pro.
+- **Builder agent costs:** E2B Hobby and Cloudflare are free; OpenCode Go is $10 a month; a domain for per app addresses is about $10 a year. **Costs to know:** Resend's free tier is 3,000 emails a month and 100 a day, Neon's free tier suspends compute under steady load, and passkeys need Clerk Pro.

@@ -19,6 +19,8 @@ lib/            domain services by area: invites, identity, entries, feed, moder
 drizzle/        SQL migrations
 scripts/        migrate, seed-dev, founders:create, tombstones:prune
 netlify/        scheduled functions that call the cron routes
+cloudflare/     the LLM proxy and member-apps Workers (deployed by hand with Wrangler, never by Netlify)
+sandbox/        the E2B template for builder agent sandboxes
 test/           shared test fixtures
 ```
 
@@ -67,6 +69,32 @@ Images inside entry and comment bodies are stored as `/media/<id>`. When a page 
 
 See [deployment.md](deployment.md#media-host-and-csam-scanning) for how Cloudflare fits in.
 
+## Builder agents
+
+Five agents that build with members (Ship It, Remix, Launch Kit, Portfolio, Build Weekends). The product is in [agents.md](agents.md) and the wire contract between the pieces in [agents-protocol.md](agents-protocol.md); this is how the code is laid out.
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| Run, event and usage tables | `lib/db/schema.ts`: `agent_runs`, `agent_events`, `agent_requests`, `usage_ledger`, `agent_sandboxes`; `users.lifetime_tokens` | Account deletion and the data export cover all of them |
+| Models | `lib/agents/models.ts` | The only file that names a provider or model. Everything else asks for a role (`plan`, `build`, `read`, `write`, `write_formal`, `rescue`) |
+| Usage and caps | `ledger.ts`, `metering.ts`, `estimates.ts`, `peak.ts`, `limits.ts` | Percent of the Go pool, from `opencode.allowance`. A member's month is 2.25% of it, weekly cap half that, pool guard 16% in five hours |
+| Runs | `runs.ts` | `createRun`, `cancelRun`, `ingestEvents` (the only writer of `agent_events`), `getQueueInfo` |
+| Placement | `scheduler.ts`, `sandbox/tenancy.ts` | Claims queued runs under an advisory lock, one Linux user per run, at most two per sandbox, ten sandboxes |
+| Sandboxes | `sandbox/`: `types.ts`, `e2b.ts`, `fake.ts` | `SandboxProvider` is the seam. `getSandboxProvider()` returns E2B when configured, the fake in development, and throws in production without a key |
+| Events | `events.ts`, `event-schema.ts`, `run-view.ts` | One event type from the runner to the run page |
+| Workers | `cloudflare/llm-proxy`, `cloudflare/member-apps` | Hold the Go key and serve member apps. Import `lib/agents/signing.ts`, `events.ts` and `go-client.ts` by relative path |
+| Interface | `components/agents/`, `/build/_lab` (development only) | Primitives with a lab page that shows every state |
+
+**Where the loop runs.** Agent loops never run in Netlify functions. A run's loop runs inside its E2B sandbox as the run's own Linux user. The sandbox has no secrets, only a run token, and reaches nothing but npm, GitHub and the two Workers. Model calls go to the LLM proxy Worker, which asks the app (`/api/agents/internal/authorize`) whether the run may spend, calls Go with the key it holds, and reports the cost back (`/usage`). Events reach the app the same way (`/events`). All calls between Workers and the app carry an HMAC over the body (`lib/agents/signing.ts`); `/api/agents/internal/*` skips Clerk in `proxy.ts` for that reason.
+
+**Fake mode.** With no E2B key (`agentsMode()` is `fake`, development only) the fake sandbox replays a recorded Ship It run (`lib/agents/replay`) through the same `ingestEvents` and `recordRequest` the proxy feeds, and serves the app it "built" from `/api/agents/dev-preview/<run>/`. Tests use the same fake with `speed: 0`. In a production runtime without the configuration agents are `off`.
+
+**Progress.** `/api/agents/runs/[id]/events` streams a run as server-sent events (`event: agent` with the stored event, `event: state` with status, usage and queue place). Each response lasts 25 seconds and the browser's EventSource reconnects with `Last-Event-ID`, which stays inside the function limit.
+
+**Scheduling.** `dispatchQueuedRuns` runs after a run is created, after one finishes and from the ten minute maintenance cron (`maintainAgentRuns`, which also fails overdue runs and frees places). It starts the oldest eligible run: not before its off-peak time, not while the pool's five hour window is over 16%. `settleRun` is idempotent and releases a run's place and its sandbox.
+
+**Account deletion** removes runs, events, per-call rows and the ledger (`eraseAccount`), and the data export lists them.
+
 ## PWA
 
 The site is an installable app: a manifest, brand icons, a small hand written service worker and an offline page. There is no PWA library and no build step for the worker.
@@ -105,7 +133,7 @@ Two Netlify scheduled functions call routes protected by `CRON_SECRET`:
 
 | Function | Schedule | Route | Does |
 | --- | --- | --- | --- |
-| `cron-maintenance` | every 10 minutes | `/api/cron/maintenance` | retries held uploads, deletes expired invitations, purges accounts past their grace period, sends push notifications the after-response sender missed, prunes rate-limit rows |
+| `cron-maintenance` | every 10 minutes | `/api/cron/maintenance` | keeps the builder agent queue moving (fails overdue runs, frees places, starts queued runs), retries held uploads, deletes expired invitations, purges accounts past their grace period, sends push notifications the after-response sender missed, prunes rate-limit rows |
 | `cron-digest` | daily, 14:00 UTC | `/api/cron/digest` | one email digest per member with unread notifications |
 
 Netlify runs scheduled functions only for the published production deploy.
