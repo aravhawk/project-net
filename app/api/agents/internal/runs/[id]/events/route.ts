@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { eventBatchSchema } from "@/lib/agents/event-schema";
 import { readSignedBody, noStore, unauthorized } from "@/lib/agents/internal-auth";
 import { ingestEvents } from "@/lib/agents/runs";
+import { defaultSchedulerDeps } from "@/lib/agents/provider";
 import { dispatchQueuedRuns, settleRun } from "@/lib/agents/scheduler";
 
 export const runtime = "nodejs";
@@ -25,7 +26,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/agents/internal
   if (result.finished) {
     after(async () => {
       await settleRun(db, id.data);
-      await dispatchQueuedRuns(db);
+      await dispatchQueuedRuns(db, defaultSchedulerDeps());
     });
   }
   return new Response(null, { status: 204, headers: noStore });
