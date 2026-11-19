@@ -8,7 +8,7 @@ async function main() {
   const apiKey = process.env.E2B_API_KEY;
   if (!apiKey) throw new Error("Set E2B_API_KEY to build the template.");
 
-  if (!existsSync(path.resolve(__dirname, PN_RUNNER_DIST))) {
+  if (!existsSync(path.resolve(__dirname, "..", PN_RUNNER_DIST))) {
     throw new Error("The runner is not built. Run: pnpm --dir sandbox/runner install --frozen-lockfile && pnpm --dir sandbox/runner build");
   }
 
