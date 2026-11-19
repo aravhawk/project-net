@@ -2,6 +2,9 @@ import "server-only";
 import { and, count, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
 import {
+  agentEvents,
+  agentRequests,
+  agentRuns,
   appeals,
   auditLog,
   blocks,
@@ -16,6 +19,7 @@ import {
   follows,
   invites,
   mutes,
+  usageLedger,
   nameReviews,
   notificationPrefs,
   notifications,
@@ -254,6 +258,13 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   await tx.delete(invites).where(and(eq(invites.issuerId, userId), eq(invites.status, "open")));
   await tx.update(invites).set({ note: null }).where(and(eq(invites.issuerId, userId), isNotNull(invites.note)));
   await tx.update(invites).set({ boundEmail: null, reservedEmail: null }).where(eq(invites.redeemedById, userId));
+
+  // ---- builder agents: runs, their events, the per-call audit rows and the usage ledger
+  const runIds = tx.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.userId, userId));
+  await tx.delete(agentEvents).where(inArray(agentEvents.runId, runIds));
+  await tx.delete(agentRequests).where(eq(agentRequests.userId, userId));
+  await tx.delete(agentRuns).where(eq(agentRuns.userId, userId));
+  await tx.delete(usageLedger).where(eq(usageLedger.userId, userId));
 
   // ---- uploads (objects were removed above)
   await tx.delete(uploads).where(eq(uploads.ownerId, userId));

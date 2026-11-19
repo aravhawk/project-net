@@ -14,9 +14,17 @@ const PROCESSORS: { name: string; job: string }[] = [
   { name: "Clerk", job: "sign-in: your email address and your sessions" },
   { name: "Neon", job: "our database, which holds the account and content described above" },
   { name: "Netlify", job: "hosting, and storage for uploaded images" },
-  { name: "Cloudflare", job: "serving images, scanning them for known child sexual abuse material, and receiving mail sent to our address" },
+  {
+    name: "Cloudflare",
+    job: "serving images, scanning them for known child sexual abuse material, receiving mail sent to our address, passing builder agent requests to the model gateway, and hosting the apps the builder agents make",
+  },
   { name: "Resend", job: "sending the emails we send you, such as sign-in links and digests" },
   { name: "OpenAI", job: "automated moderation: images you upload are sent to its moderation service" },
+  {
+    name: "OpenCode, DeepSeek, Zhipu AI and Meta",
+    job: "only if you use the builder agents: OpenCode is the gateway that sends your prompts and code to the models, which today are made by DeepSeek, Zhipu AI and Meta. Meta may use what it receives to train its models",
+  },
+  { name: "E2B", job: "only if you use the builder agents: the temporary computers where your project is built and run" },
   { name: "Google", job: "only if you choose to sign in or join with it, to confirm your email address" },
   { name: "GitHub and ORCID", job: "only if you choose to connect them to earn a verified checkmark" },
   {
@@ -46,6 +54,15 @@ export default function PrivacyPage() {
             out there, deletes them.
           </p>
           <p>
+            <strong className="font-medium text-ink">If you use the builder agents.</strong> What you ask for, the plan,
+            the code and files the agent writes, its progress log, and the app it builds. For each model call we keep
+            which model answered, how many tokens it used and what share of the shared allowance it cost, so your usage
+            can be shown and limited. A running total of tokens appears on your profile unless you hide it in Settings
+            &gt; Usage. Your prompts and code are sent to the model gateway and the model makers behind it (see below).
+            An app a builder agent makes is served from a separate apps address that anyone with the link can open, not
+            only members.
+          </p>
+          <p>
             <strong className="font-medium text-ink">What we record.</strong> When you registered and accepted these
             policies, when you were last active, which invitation you joined with, and an audit log of significant actions
             such as moderation decisions. To limit abuse we keep short-lived rate limit counters keyed to a hashed form of
@@ -64,7 +81,7 @@ export default function PrivacyPage() {
       body: (
         <>
           <p>
-            Your name, handle, profile and posts are visible to signed-in members, not to the public. Your real name is
+            Your name, handle, profile and posts are visible to signed-in members, not to the public (apps made with the builder agents are the exception: they are served at their own public address). Your real name is
             always shown. We never show publicly who invited whom. Your email address is not shown to other members, though moderators can see it when they handle a report.
             Saves, mutes, blocks and private collections are visible only to you.
           </p>
@@ -87,7 +104,10 @@ export default function PrivacyPage() {
       body: (
         <p>
           We do not sell or rent personal information, we show no ads, and we do not use your content to train
-          artificial intelligence models. There is no algorithmic ranking built on profiles of you.
+          artificial intelligence models. There is no algorithmic ranking built on profiles of you. The one
+          exception is outside our hands: if you use the builder agents, the prompts and code you send go to model
+          makers, and Meta may use them to train its models. Do not put anything in a prompt that you would not want
+          used that way.
         </p>
       ),
     },
@@ -118,7 +138,7 @@ export default function PrivacyPage() {
             We keep your account and content while your account exists. An entry or comment you delete disappears from
             the network at once, but its stored copy stays with your account. When you ask to delete your account,
             nothing is removed for 30 days, so you can change your mind. After that we delete your profile, entries,
-            comments, images, saves, settings and push notification devices, and your sign-in account at Clerk, and we
+            comments, images, saves, settings, builder agent runs and usage records and push notification devices, and your sign-in account at Clerk, and we
             clear the earlier names, handles and email addresses from our record of changes to your account. If you
             invited someone, a bare record that the account existed, with no name, email or content, stays so the
             invitation records of the people you invited remain intact. If you did not, nothing of the account stays, and

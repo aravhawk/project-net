@@ -11,8 +11,9 @@ const dev = process.env.NODE_ENV === "development";
  * Paths that never carry a session and must not be touched by auth middleware:
  *  - /api/webhooks/*: authenticated by a Svix signature over the raw body (verifyWebhook), not by cookies.
  *  - /api/cron/*: authenticated by the CRON_SECRET bearer token.
+ *  - /api/agents/internal/*: called by the LLM proxy Worker, authenticated by an HMAC over the body (lib/agents/signing.ts).
  */
-const BYPASS = ["/api/webhooks/", "/api/cron/"];
+const BYPASS = ["/api/webhooks/", "/api/cron/", "/api/agents/internal/"];
 /** JSON, images and other non-document responses: no CSP needed, and /media sets its own tighter policy. */
 const NON_DOCUMENT = ["/api/", "/media/"];
 

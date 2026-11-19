@@ -71,11 +71,31 @@ export default function TermsPage() {
             deleted, apart from short-lived backups. An entry or comment you delete disappears from the network at once,
             but we keep the stored copy with your account until then, so moderators can still act on reports about it
             and your data download stays complete. We do not sell your content and we do not use it to train artificial
-            intelligence models.
+            intelligence models. Prompts and code you send to the builder agents are the exception, described below.
           </p>
           <p>
             Your work is visible to signed-in members, not to the public. Other members can still copy or screenshot
             what they can see, so do not post anything you need to keep confidential.
+          </p>
+        </>
+      ),
+    },
+    {
+      title: "Builder agents",
+      body: (
+        <>
+          <p>
+            The builder agents write and run code for you from a prompt. Each member draws on a shared monthly
+            allowance, shown in Settings &gt; Usage. A run that would go past your allowance does not start, and a run
+            in progress stops at the next model call once it is spent. Allowances reset each month and do not carry
+            over. We may queue, delay or cancel runs when the service is busy.
+          </p>
+          <p>
+            What an agent makes is yours, and you are responsible for it as if you had written it. Your prompts and code
+            are processed by the model gateway and the makers of the models behind it, and Meta may use them to train
+            its models. An app is served at a public address that anyone with the link can open, so do not put secrets or
+            other people’s private information in it. We may take an app down, and may remove builds that break the rules
+            below. Generated code can be wrong or insecure. Check it before you rely on it.
           </p>
         </>
       ),
@@ -92,7 +112,8 @@ export default function TermsPage() {
             <li>break the law, or post content that exploits children, incites violence or infringes someone’s rights;</li>
             <li>upload malware, or try to probe, overload or get around the security of the service;</li>
             <li>scrape the network, or collect members’ information by automated means;</li>
-            <li>create accounts by automated means, or use the network to send spam.</li>
+            <li>create accounts by automated means, or use the network to send spam;</li>
+            <li>use the builder agents to make malware, phishing pages, spam or apps that impersonate someone, or to reach other members’ data.</li>
           </ul>
         </>
       ),

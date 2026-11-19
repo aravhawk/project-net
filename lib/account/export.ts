@@ -2,6 +2,7 @@ import "server-only";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import {
+  agentRuns,
   auditLog,
   blocks,
   bookmarks,
@@ -21,6 +22,7 @@ import {
   spaces,
   tagFollows,
   uploads,
+  usageLedger,
   users,
   verifications,
 } from "@/lib/db/schema";
@@ -70,6 +72,11 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
     db.select().from(flags).where(eq(flags.userId, userId)).orderBy(asc(flags.createdAt)),
     db.select().from(entryCollaborators).where(eq(entryCollaborators.userId, userId)),
     listPushDevices(db, userId),
+  ]);
+
+  const [agentRunRows, ledgerRows] = await Promise.all([
+    db.select().from(agentRuns).where(eq(agentRuns.userId, userId)).orderBy(asc(agentRuns.createdAt)),
+    db.select().from(usageLedger).where(eq(usageLedger.userId, userId)).orderBy(asc(usageLedger.period)),
   ]);
 
   // Public identity of the other members mentioned above.
@@ -153,6 +160,23 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
       deletedAt: iso(e.deletedAt),
       hiddenAt: iso(e.hiddenAt),
     })),
+    builderAgents: {
+      lifetimeTokens: user.lifetimeTokens,
+      hideLifetimeTokens: user.hideLifetimeTokens,
+      usage: ledgerRows.map((l) => ({ period: l.period, grantedPct: l.grantedPct, bonusPct: l.bonusPct, usedPct: l.usedPct })),
+      runs: agentRunRows.map((r) => ({
+        id: r.id,
+        agent: r.agent,
+        status: r.status,
+        prompt: r.prompt,
+        liveUrl: r.liveUrl,
+        repoUrl: r.repoUrl,
+        usagePct: r.usagePct,
+        tokens: { in: r.tokensIn, out: r.tokensOut, cacheRead: r.tokensCacheRead, cacheWrite: r.tokensCacheWrite },
+        createdAt: iso(r.createdAt),
+        finishedAt: iso(r.finishedAt),
+      })),
+    },
     comments: ownComments.map((c) => ({
       id: c.id,
       entryId: c.entryId,
