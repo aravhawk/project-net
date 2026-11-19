@@ -7,6 +7,8 @@
 
 import { EVENT_KINDS } from "../../../lib/agents/events";
 import { signBody, verifyToken } from "../../../lib/agents/signing";
+import { parsePortfolioJob, type Message } from "../../../lib/agents/portfolio";
+import { ModelError, runPortfolioJob } from "../../../lib/agents/portfolio-job";
 
 export interface Env {
   /** Secret. Sent to OpenCode Go only. */
@@ -29,6 +31,7 @@ export type Role = (typeof ROLES)[number];
 export const MAX_CHAT_BODY_BYTES = 4 * 1024 * 1024;
 export const MAX_EVENTS_BODY_BYTES = 256 * 1024;
 export const MAX_EVENTS_PER_BATCH = 50;
+export const MAX_PORTFOLIO_BODY_BYTES = 256 * 1024;
 
 const DEFAULT_GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
 const USER_AGENT = "projectnet-agents/1.0";
@@ -225,6 +228,39 @@ async function reportUsage(env: Env, payload: Record<string, unknown>): Promise<
   }
 }
 
+/** Sends one call to OpenCode Go, trying each fallback model when the answer is a 429 or a server error. */
+async function callUpstream(
+  env: Env,
+  runId: string,
+  route: Route & { fallbacks: Route[] },
+  body: Record<string, unknown>,
+  accept: string | null,
+): Promise<{ response: Response | null; used: Route }> {
+  const attempts = [route, ...route.fallbacks];
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    authorization: `Bearer ${env.OPENCODE_GO_API_KEY}`,
+    "user-agent": USER_AGENT,
+    "x-opencode-session": runId,
+  };
+  if (accept) headers.accept = accept;
+
+  for (let i = 0; i < attempts.length; i++) {
+    const last = i === attempts.length - 1;
+    try {
+      const res = await fetch(goUrl(env), { method: "POST", headers, body: rewriteBody(body, attempts[i]) });
+      if (!last && (res.status === 429 || res.status >= 500)) {
+        await res.body?.cancel();
+        continue;
+      }
+      return { response: res, used: attempts[i] };
+    } catch {
+      if (last) break;
+    }
+  }
+  return { response: null, used: route };
+}
+
 async function handleChat(request: Request, env: Env, ctx: WorkerContext, runId: string): Promise<Response> {
   const started = Date.now();
   const raw = await readLimited(request, MAX_CHAT_BODY_BYTES);
@@ -248,33 +284,7 @@ async function handleChat(request: Request, env: Env, ctx: WorkerContext, runId:
   if (!decision) return errorResponse(502, "The budget check did not answer. Try again shortly.", "api_error", "authorize_failed");
   if (!decision.allowed) return errorResponse(402, decision.message, "insufficient_quota", decision.reason);
 
-  const attempts = [decision.route, ...decision.route.fallbacks];
-  const headers: Record<string, string> = {
-    "content-type": "application/json",
-    authorization: `Bearer ${env.OPENCODE_GO_API_KEY}`,
-    "user-agent": USER_AGENT,
-    "x-opencode-session": runId,
-  };
-  const accept = request.headers.get("accept");
-  if (accept) headers.accept = accept;
-
-  let response: Response | null = null;
-  let used: Route = decision.route;
-  for (let i = 0; i < attempts.length; i++) {
-    const last = i === attempts.length - 1;
-    try {
-      const res = await fetch(goUrl(env), { method: "POST", headers, body: rewriteBody(body, attempts[i]) });
-      if (!last && (res.status === 429 || res.status >= 500)) {
-        await res.body?.cancel();
-        continue;
-      }
-      response = res;
-      used = attempts[i];
-      break;
-    } catch {
-      if (last) break;
-    }
-  }
+  const { response, used } = await callUpstream(env, runId, decision.route, body, request.headers.get("accept"));
 
   const report = (status: number, usage: UsageInfo) =>
     reportUsage(env, { runId, role, model: used.model, usagePct: usage.usagePct, tokens: usage.tokens, latencyMs: Date.now() - started, status });
@@ -331,6 +341,73 @@ async function handleEvents(request: Request, env: Env, runId: string): Promise<
   return new Response(null, { status: 204 });
 }
 
+/** One non-streaming model call for a Portfolio job: asks the app for the budget, calls Go, reports the cost. Returns the answer's text. */
+async function completeOnce(env: Env, runId: string, role: Role, messages: Message[]): Promise<string> {
+  const started = Date.now();
+  const decision = await authorize(env, runId, role);
+  if (!decision) throw new ModelError("The budget check did not answer.", 502);
+  if (!decision.allowed) throw new ModelError(decision.message, 402);
+  const { response, used } = await callUpstream(env, runId, decision.route, { model: role, messages, stream: false }, null);
+  const report = (status: number, usage: UsageInfo) =>
+    reportUsage(env, { runId, role, model: used.model, usagePct: usage.usagePct, tokens: usage.tokens, latencyMs: Date.now() - started, status });
+  if (!response) {
+    await report(502, { usagePct: null, tokens: NO_TOKENS });
+    throw new ModelError("The model provider did not answer.", 502);
+  }
+  const text = await response.text();
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {}
+  const { allowance, tokens } = extractUsage(parsed);
+  await report(response.status, { usagePct: allowance, tokens: tokens ?? NO_TOKENS });
+  if (!response.ok) throw new ModelError("The model provider answered with an error.", response.status);
+  const choices = isObject(parsed) && Array.isArray(parsed.choices) ? parsed.choices : [];
+  const message = isObject(choices[0]) && isObject(choices[0].message) ? choices[0].message : null;
+  if (!message || typeof message.content !== "string") throw new ModelError("The model gave no answer.", 502);
+  return message.content;
+}
+
+async function sendEvents(env: Env, runId: string, events: unknown[]): Promise<void> {
+  for (let i = 0; i < events.length; i += MAX_EVENTS_PER_BATCH) {
+    const res = await postToApp(env, `/api/agents/internal/runs/${encodeURIComponent(runId)}/events`, JSON.stringify({ events: events.slice(i, i + MAX_EVENTS_PER_BATCH) }));
+    await res.body?.cancel();
+    if (!res.ok) throw new Error("The app did not accept the events.");
+  }
+}
+
+/**
+ * Runs a Portfolio draft (docs/agents.md 7a: no sandbox). The app sends the member's sources, this Worker makes the model
+ * call under the run's budget and posts the run's events back. The response stays open with a newline every few seconds
+ * until the job ends, so the invocation lives as long as the app is listening; `waitUntil` covers an app that hangs up.
+ */
+async function handlePortfolio(request: Request, env: Env, ctx: WorkerContext, runId: string): Promise<Response> {
+  const raw = await readLimited(request, MAX_PORTFOLIO_BODY_BYTES);
+  if (raw === null) return errorResponse(413, `The request body is larger than ${MAX_PORTFOLIO_BODY_BYTES / 1024} KB.`, "invalid_request_error", "request_too_large");
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return errorResponse(400, "The request body is not valid JSON.", "invalid_request_error", "invalid_json");
+  }
+  const job = parsePortfolioJob(body);
+  if (!job) return errorResponse(400, "The body is not a valid Portfolio job.", "invalid_request_error", "invalid_job");
+
+  const { readable, writable } = new TransformStream<Uint8Array>();
+  const writer = writable.getWriter();
+  const beat = setInterval(() => void writer.write(new TextEncoder().encode("\n")).catch(() => undefined), 5000);
+  ctx.waitUntil(
+    runPortfolioJob(job, {
+      complete: (messages) => completeOnce(env, runId, "write_formal", messages),
+      emit: (events) => sendEvents(env, runId, events),
+    }).finally(async () => {
+      clearInterval(beat);
+      await writer.close().catch(() => undefined);
+    }),
+  );
+  return new Response(readable, { status: 200, headers: { "content-type": "text/plain", "cache-control": "no-store" } });
+}
+
 const worker = {
   async fetch(request: Request, env: Env, ctx: WorkerContext): Promise<Response> {
     const { pathname } = new URL(request.url);
@@ -342,7 +419,7 @@ const worker = {
       return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
 
-    if (pathname !== "/v1/chat/completions" && pathname !== "/events") {
+    if (pathname !== "/v1/chat/completions" && pathname !== "/events" && pathname !== "/portfolio") {
       return errorResponse(404, "Not found.", "invalid_request_error", "not_found");
     }
     if (request.method !== "POST") {
@@ -355,7 +432,9 @@ const worker = {
     const runId = await authenticate(request, env);
     if (!runId) return errorResponse(401, "The run token is missing, expired or not valid.", "invalid_request_error", "invalid_api_key");
 
-    return pathname === "/events" ? handleEvents(request, env, runId) : handleChat(request, env, ctx, runId);
+    if (pathname === "/events") return handleEvents(request, env, runId);
+    if (pathname === "/portfolio") return handlePortfolio(request, env, ctx, runId);
+    return handleChat(request, env, ctx, runId);
   },
 };
 

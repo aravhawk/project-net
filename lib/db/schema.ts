@@ -574,6 +574,7 @@ export const agentSandboxes = pgTable(
 );
 
 export type AgentRunOptions = {
+  portfolio?: { format: "common_app" | "resume" | "science_fair"; entryIds: string[]; target: string | null };
   launchKit?: {
     repo: string;
     branch: string;

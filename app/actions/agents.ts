@@ -11,6 +11,7 @@ import { z } from "zod";
 import { agentsMode } from "@/lib/agents/env";
 import { defaultSchedulerDeps } from "@/lib/agents/provider";
 import { disconnectGithub, openLaunchKitPullRequest, startLaunchKit, type LaunchKitOutputs } from "@/lib/agents/launch-kit";
+import { startPortfolio } from "@/lib/agents/portfolio-run";
 import { startRemix } from "@/lib/agents/remix";
 import { getGithubClient } from "@/lib/github/app";
 import { cancelRun, createRun, getRun } from "@/lib/agents/runs";
@@ -97,6 +98,14 @@ export async function retryRunAction(runId: string) {
     const db = await getDb();
     const previous = await getRun(db, viewer.id, String(runId));
     if (!previous || (previous.status !== "failed" && previous.status !== "cancelled")) throw new UserError("Only a failed or stopped build can be tried again.", "invalid");
+    if (previous.agent === "portfolio") {
+      const options = previous.options?.portfolio;
+      if (!options) throw new UserError("This run has no projects to try again.", "invalid");
+      const started = await startPortfolio(db, getGithubClient(), viewer.id, options);
+      after(started.launch);
+      revalidatePath("/build");
+      return { runId: started.run.id };
+    }
     let run;
     if (previous.agent === "launch_kit") {
       const kit = previous.options?.launchKit;
@@ -133,6 +142,19 @@ export async function startLaunchKitAction(input: { repo: string; outputs: Launc
     });
     revalidatePath("/build");
     return { runId: run.id };
+  });
+}
+
+/** Drafts resume bullets, Common App activities or a science fair abstract from the member's own projects. It starts at once: a draft needs no sandbox. */
+export async function startPortfolioAction(input: { format: string; entryIds: string[]; target?: string }) {
+  const viewer = await requireActiveMember();
+  return toResult(async () => {
+    if (agentsMode() === "off") throw new UserError("Builder agents are not available yet.", "unavailable");
+    const entryIds = Array.isArray(input.entryIds) ? input.entryIds.filter((id): id is string => z.uuid().safeParse(id).success) : [];
+    const started = await startPortfolio(await getDb(), getGithubClient(), viewer.id, { format: String(input.format ?? ""), entryIds, target: input.target ? String(input.target) : null });
+    after(started.launch);
+    revalidatePath("/build");
+    return { runId: started.run.id };
   });
 }
 

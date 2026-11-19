@@ -46,12 +46,19 @@ export default async function BuildPage() {
         </aside>
       </div>
 
-      {githubAppMode() !== "off" ? (
-        <section aria-labelledby="more-heading" className="mt-10">
-          <h2 id="more-heading" className="type-display px-4 pb-3 text-[1.375rem] leading-tight text-ink sm:px-6">
-            More agents
-          </h2>
-          <div className="divide-y divide-rule border-y border-rule">
+      <section aria-labelledby="more-heading" className="mt-10">
+        <h2 id="more-heading" className="type-display px-4 pb-3 text-[1.375rem] leading-tight text-ink sm:px-6">
+          More agents
+        </h2>
+        <div className="divide-y divide-rule border-y border-rule">
+          <Link href="/build/portfolio" className="flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-paper-2/60 sm:px-6">
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="text-[15px] font-medium text-ink">Portfolio</span>
+              <span className="text-[13px] text-ink-2">Resume bullets, Common App activities or a science fair abstract, with every line linked to its source.</span>
+            </span>
+            <ArrowRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden />
+          </Link>
+          {githubAppMode() !== "off" ? (
             <Link href="/build/launch-kit" className="flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-paper-2/60 sm:px-6">
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="text-[15px] font-medium text-ink">Launch Kit</span>
@@ -59,9 +66,9 @@ export default async function BuildPage() {
               </span>
               <ArrowRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden />
             </Link>
-          </div>
-        </section>
-      ) : null}
+          ) : null}
+        </div>
+      </section>
 
       <section aria-labelledby="builds-heading" className="mt-12">
         <h2 id="builds-heading" className="type-display px-4 pb-3 text-[1.375rem] leading-tight text-ink sm:px-6">

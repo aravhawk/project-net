@@ -41,7 +41,7 @@ export default async function RunPage(props: PageProps<"/build/[runId]">) {
 
   return (
     <Page wide>
-      <LiveRun key={run.id} runId={run.id} title={run.title ?? run.prompt} parent={parent && { id: parent.id, title: parent.title ?? parent.prompt, liveUrl: parent.liveUrl }} remixOf={remixOf} entryId={run.entryId} launchKit={launchKit} initialView={view} lastSeq={lastSeq} initialState={state} />
+      <LiveRun key={run.id} runId={run.id} title={run.title ?? run.prompt} parent={parent && { id: parent.id, title: parent.title ?? parent.prompt, liveUrl: parent.liveUrl }} remixOf={remixOf} entryId={run.entryId} launchKit={launchKit} portfolio={run.agent === "portfolio" ? { target: run.options?.portfolio?.target ?? null } : null} initialView={view} lastSeq={lastSeq} initialState={state} />
     </Page>
   );
 }

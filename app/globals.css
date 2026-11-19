@@ -574,3 +574,11 @@ html:has([data-composer]) {
 @media (prefers-reduced-motion: reduce) {
   .pn-caret { animation: none; }
 }
+
+/* Save as PDF on a Portfolio draft prints only the draft: everything else on the page is hidden, and the draft takes the sheet. */
+@media print {
+  body:has(.pn-print) * { visibility: hidden; }
+  body:has(.pn-print) .pn-print, body:has(.pn-print) .pn-print * { visibility: visible; }
+  body:has(.pn-print) .pn-print { position: absolute; inset: 0 auto auto 0; width: 100%; margin: 0; }
+  .pn-no-print { display: none !important; }
+}

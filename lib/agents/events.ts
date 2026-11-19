@@ -7,7 +7,7 @@
 export const TOOL_KINDS = ["bash", "read", "write", "edit", "search", "install", "preview", "screenshot", "git"] as const;
 export type ToolKind = (typeof TOOL_KINDS)[number];
 
-export const ARTIFACT_TYPES = ["readme", "gif", "cover", "chart", "posts"] as const;
+export const ARTIFACT_TYPES = ["readme", "gif", "cover", "chart", "posts", "portfolio"] as const;
 export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
 
 export type PlanStep = { id: string; title: string };
@@ -46,7 +46,8 @@ export type AgentEvent =
   /**
    * A finished piece of work a Launch Kit run hands the member. `readme` and `posts` carry their text (`posts` is JSON:
    * `{ pn, x, linkedin }`); `gif`, `cover` and `chart` are files the runner already uploaded to the member-apps Worker's
-   * `/_artifact/<slug>/<name>`, so `name` is the file name there. A later artifact with the same `name` replaces the earlier one.
+   * `/_artifact/<slug>/<name>`, so `name` is the file name there. A Portfolio run sends one `portfolio` artifact whose `text` is
+   * the draft JSON (lib/agents/portfolio.ts). A later artifact with the same `name` replaces the earlier one.
    */
   | { kind: "artifact"; type: ArtifactType; name: string; label?: string; text?: string; bytes?: number; width?: number; height?: number }
   /** Streamed assistant text. Chunks with the same `id` append. */

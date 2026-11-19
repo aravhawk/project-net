@@ -80,6 +80,14 @@ export default function PrivacyPage() {
             settings at any time.
           </p>
           <p>
+            <strong className="font-medium text-ink">If you use Portfolio.</strong> When you ask for a draft we send the
+            model gateway and the makers behind it (see below) the text of the projects you chose, their updates, and,
+            when you connected GitHub and linked a public repository you own from a project, the first line of its latest
+            commit messages. The draft, the list of what it came from and your note about what it is for stay in the
+            run&rsquo;s record on your account until you delete the run or the account. We do not send other members&rsquo;
+            projects, private repositories or anything you did not choose.
+          </p>
+          <p>
             <strong className="font-medium text-ink">If you remix a project, or someone remixes yours.</strong> Any
             member who can see a project made with a builder agent can start from a copy of its saved source. The
             copy goes into the remixer&rsquo;s own build and is not shown to them as files. When they post the result,

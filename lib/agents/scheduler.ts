@@ -25,6 +25,7 @@ export type SchedulerDeps = {
 export function runDeadlineMinutes(run: Pick<AgentRun, "agent" | "parentRunId">): number {
   if (run.agent === "ship_it") return (run.parentRunId ? STEP_CAPS.edit : STEP_CAPS.ship_it).minutes + 5;
   if (run.agent === "remix") return STEP_CAPS.remix.minutes + 5;
+  if (run.agent === "portfolio") return STEP_CAPS.portfolio.minutes + 5;
   return STEP_CAPS.launch_kit.minutes + 5;
 }
 

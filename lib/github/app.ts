@@ -31,6 +31,8 @@ export type GithubRepo = {
   htmlUrl: string;
 };
 
+export type GithubCommit = { sha: string; message: string; date: string; url: string };
+
 export type PullRequestInput = {
   installationId: number;
   repo: string;
@@ -50,6 +52,8 @@ export type GithubClient = {
   listRepos(installationId: number): Promise<GithubRepo[]>;
   /** The README of the default branch: its path and text, or null when the repository has none. */
   getReadme(installationId: number, repo: string, ref: string): Promise<{ path: string; text: string } | null>;
+  /** The latest commits on the default branch, newest first: first line of the message, date and address. */
+  listCommits(installationId: number, repo: string, limit: number): Promise<GithubCommit[]>;
   /** A token that can read the contents of this one repository, for the sandbox. */
   readToken(installationId: number, repo: string): Promise<{ token: string; expiresAt: string }>;
   openPullRequest(input: PullRequestInput): Promise<{ url: string; number: number }>;
@@ -185,6 +189,17 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
       if (res.status === 404) return null;
       const file = (await res.json()) as { path: string; content: string; encoding: string };
       return { path: file.path, text: file.encoding === "base64" ? Buffer.from(file.content, "base64").toString("utf8") : file.content };
+    },
+
+    async listCommits(installationId, repo, limit) {
+      const { token } = await installationToken(installationId, { repositories: [repo.split("/")[1]], permissions: { contents: "read" } });
+      const commits = await json<{ sha: string; html_url: string; commit: { message: string; author: { date: string } | null } }[]>(
+        `/repos/${repo}/commits?per_page=${Math.min(Math.max(limit, 1), 100)}`,
+        token,
+        undefined,
+        "the commits",
+      );
+      return commits.map((c) => ({ sha: c.sha, message: c.commit.message.split("\n")[0], date: c.commit.author?.date ?? "", url: c.html_url }));
     },
 
     async readToken(installationId, repo) {

@@ -44,6 +44,14 @@ export function fakeGithubClient(): GithubClient {
     completeInstall: async () => ({ accountLogin: FAKE_ACCOUNT }),
     listRepos: async () => FAKE_REPOS,
     getReadme: async () => ({ path: "README.md", text: FAKE_README }),
+    listCommits: async (_installationId, repoName, limit) =>
+      [
+        ["Add the timer and the start button", "2026-11-03T16:20:00Z"],
+        ["Show the streak in the tab title", "2026-11-08T21:05:00Z"],
+        ["Roast the user after two minutes away", "2026-11-14T18:40:00Z"],
+      ]
+        .slice(0, limit)
+        .map(([message, date], i) => ({ sha: `a1b2c3${i}d4e5f60718293a4b5c6d7e8f90123456`.slice(0, 40), message, date, url: `https://github.com/${repoName}/commit/a1b2c3${i}` })),
     readToken: async () => ({ token: "fake-installation-token", expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
     openPullRequest: async (input) => ({ url: `https://github.com/${input.repo}/pull/1`, number: 1 }),
     uninstall: async () => undefined,

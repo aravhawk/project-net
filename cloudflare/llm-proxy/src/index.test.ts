@@ -472,3 +472,83 @@ describe("events", () => {
     expect((await postEvents(batch(1))).status).toBe(502);
   });
 });
+
+describe("portfolio jobs", () => {
+  const job = {
+    format: "common_app",
+    target: null,
+    maxLines: 1,
+    sources: [{ id: "S1", kind: "project", label: "Study timer", text: "Summary: A timer that lasts 25 minutes.", url: "/e/1" }],
+  };
+  const answer = (lines: unknown) => json({ choices: [{ message: { content: JSON.stringify({ lines }) } }], usage: { prompt_tokens: 100, completion_tokens: 20 }, opencode: { allowance: 0.02 } });
+
+  async function portfolio(body: unknown, token: string | null | undefined = undefined) {
+    const t = token === undefined ? await runToken() : token;
+    return worker.fetch(
+      new Request("https://proxy.test/portfolio", { method: "POST", headers: { "content-type": "application/json", ...(t ? { authorization: "Bearer " + t } : {}) }, body: JSON.stringify(body) }),
+      env,
+      ctx,
+    );
+  }
+  const posted = () => calls.filter((c) => c.url.includes("/events")).flatMap((c) => (c.json?.events as { kind: string }[]) ?? []);
+
+  it("drafts with the write_formal role, reports usage, and posts the plan, the draft and done to the app", async () => {
+    goHandler = () => answer([{ text: "Built a timer that lasts 25 minutes.", sources: ["S1"] }]);
+    const res = await portfolio(job);
+    expect(res.status).toBe(200);
+    await res.text();
+    await flush();
+
+    expect(calls.find((c) => c.url.endsWith("/authorize"))?.json).toMatchObject({ runId: "run_123", role: "write_formal" });
+    const go = goCalls();
+    expect(go).toHaveLength(1);
+    expect(go[0].json).toMatchObject({ model: "glm-5", reasoning_effort: "high", stream: false });
+    expect(usageCalls()).toHaveLength(1);
+    expect(usageCalls()[0].json).toMatchObject({ runId: "run_123", role: "write_formal", model: "glm-5", usagePct: 0.02, status: 200 });
+
+    const kinds = posted().map((e) => e.kind);
+    expect(kinds[0]).toBe("plan");
+    expect(kinds).toContain("artifact");
+    expect(kinds.at(-1)).toBe("done");
+  });
+
+  it("asks again once when the first draft breaks the rules, and reports both calls", async () => {
+    const answers = [answer([{ text: "Used by 900 people.", sources: ["S1"] }]), answer([{ text: "Built a timer that lasts 25 minutes.", sources: ["S1"] }])];
+    goHandler = () => answers.shift()!;
+    await (await portfolio(job)).text();
+    await flush();
+    expect(goCalls()).toHaveLength(2);
+    expect(usageCalls()).toHaveLength(2);
+    expect(posted().map((e) => e.kind).at(-1)).toBe("done");
+  });
+
+  it("posts a final error and calls no model when the run may not spend", async () => {
+    authorizeHandler = () => json({ allowed: false, reason: "month", message: "Your usage for this month is spent." });
+    await (await portfolio(job)).text();
+    await flush();
+    expect(goCalls()).toHaveLength(0);
+    expect(posted().at(-1)).toMatchObject({ kind: "error", message: "Your usage for this month is spent.", retryable: false });
+  });
+
+  it("posts a retryable error when the provider fails", async () => {
+    goHandler = () => json({ error: "boom" }, 400);
+    await (await portfolio(job)).text();
+    await flush();
+    expect(posted().at(-1)).toMatchObject({ kind: "error", retryable: true });
+    expect(usageCalls()).toHaveLength(1);
+  });
+
+  it("refuses a missing token, a bad token, bad JSON and an invalid job", async () => {
+    expect((await portfolio(job, null)).status).toBe(401);
+    expect((await portfolio(job, "nope")).status).toBe(401);
+    expect((await portfolio({ ...job, format: "cv" })).status).toBe(400);
+    expect(
+      (await worker.fetch(new Request("https://proxy.test/portfolio", { method: "POST", headers: { authorization: "Bearer " + (await runToken()) }, body: "{" }), env, ctx)).status,
+    ).toBe(400);
+    expect(goCalls()).toHaveLength(0);
+  });
+
+  it("answers GET with 405", async () => {
+    expect((await worker.fetch(new Request("https://proxy.test/portfolio"), env, ctx)).status).toBe(405);
+  });
+});

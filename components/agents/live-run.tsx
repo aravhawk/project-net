@@ -15,6 +15,8 @@ import { useNow } from "./use-now";
 import { AgentComposer } from "./agent-composer";
 import { QueuePanel, StoppedPanel, type QueueState } from "./queue-panel";
 import { LaunchKitResults, type ReadmeDiff } from "./launch-kit-results";
+import { PortfolioProgress } from "./portfolio-progress";
+import { PortfolioResults } from "./portfolio-results";
 import { RunSurface } from "./run-surface";
 
 export type RunStatusName = "queued" | "running" | "needs_input" | "done" | "failed" | "cancelled";
@@ -46,6 +48,7 @@ export function LiveRun({
   remixOf,
   entryId,
   launchKit,
+  portfolio,
   initialView,
   lastSeq,
   initialState,
@@ -59,6 +62,8 @@ export function LiveRun({
   entryId: string | null;
   /** A Launch Kit run: its repository, the pull request it opened and the README diff, so the page shows results instead of a preview. */
   launchKit?: { repo: string; prUrl: string | null; readme: ReadmeDiff | null } | null;
+  /** A Portfolio run: what it was for, so the page shows the draft instead of a preview. */
+  portfolio?: { target: string | null } | null;
   initialView: RunView;
   lastSeq: number;
   initialState: LiveState;
@@ -122,6 +127,7 @@ export function LiveRun({
   const liveUrl = state.liveUrl ?? shown.result?.liveUrl ?? null;
   const failed = state.status === "failed" || state.status === "cancelled";
   const neverStarted = failed && view.eventCount === 0;
+  const results = Boolean(launchKit || portfolio);
 
   return (
     <div className="grid gap-4">
@@ -164,11 +170,13 @@ export function LiveRun({
           <QueuePanel queue={state.queue} onCancel={stop} cancelling={pending} />
         ) : neverStarted ? (
           <StoppedPanel cancelled={state.status === "cancelled"} message={state.error} onRetry={retry} retrying={pending} />
+        ) : portfolio ? (
+          state.status === "done" ? null : <PortfolioProgress view={shown} active={active} failed={failed} pending={pending} onStop={stop} onRetry={retry} />
         ) : (
           <RunSurface
             view={shown}
             now={now}
-            hasPreview={!launchKit}
+            hasPreview={!results}
             className="h-[calc(100dvh-16rem)] min-h-[32rem] max-lg:h-[calc(100dvh-14rem)]"
             composer={
               failed ? (
@@ -207,7 +215,9 @@ export function LiveRun({
 
       {launchKit ? <LaunchKitResults runId={runId} repo={launchKit.repo} artifacts={shown.artifacts} readme={launchKit.readme} prUrl={launchKit.prUrl} done={state.status === "done"} /> : null}
 
-      {state.status === "done" && !launchKit ? (
+      {portfolio ? <PortfolioResults artifacts={shown.artifacts} target={portfolio.target} /> : null}
+
+      {state.status === "done" && !results ? (
         <div className="mx-4 flex flex-wrap items-center justify-between gap-4 rounded-md border border-rule p-4 sm:mx-6 sm:p-5">
           <div className="grid gap-1">
             <p className="type-display text-[1.25rem] leading-tight text-ink">{entryId ? "Published as a project" : "Share it with the network"}</p>

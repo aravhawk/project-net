@@ -104,6 +104,12 @@ export default function TermsPage() {
             share with the model makers described above. You may remove the app from GitHub at any time.
           </p>
           <p>
+            Portfolio drafts resume bullets, Common App activities and science fair abstracts from your own published projects.
+            Every line names the project, update or commit it came from, and a number the sources do not contain is
+            refused, but a draft can still be wrong or leave out something that matters. You are responsible for what you
+            submit to a school, a competition or an employer. Read each line against its source and correct it first.
+          </p>
+          <p>
             Anyone who can see a project made with a builder agent can remix it: they start from a copy of its code, change
             it and post the result under their own name, with credit to yours shown on their project. Do not post an app
             you do not want others to build on. A remix gets its own address and is the remixer&rsquo;s to keep, and you

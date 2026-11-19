@@ -33,6 +33,7 @@ export const STEP_CAPS = {
   edit: { steps: 40, minutes: 8 },
   remix: { steps: 80, minutes: 15 },
   launch_kit: { steps: 60, minutes: 10 },
+  portfolio: { steps: 2, minutes: 5 },
 } as const satisfies Record<string, StepCap>;
 
 /** Used for queue estimates until real runs exist. */

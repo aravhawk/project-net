@@ -96,6 +96,10 @@ A Launch Kit run reads a public GitHub repository the member owns and makes up t
 
 Results leave as `artifact` events (`lib/agents/events.ts`). Text ones carry the text: `readme` (the whole new README.md, at most 100 KB) and `posts` (JSON `{ "pn": string, "x": string, "linkedin": string }`). File ones (`gif`, `cover`, `chart`) are uploaded first with `PUT <appsUrl>/_artifact/<slug>/<name>` and the event names the file (`demo.gif`, `cover-1.png`, `chart.png`) with its size. The app shows them on the run page and, when the member clicks "Open pull request", reads the README and GIF back and commits them with its own installation token (the sandbox never pushes). `done` closes the run with a one sentence summary and no `liveUrl`.
 
+## Portfolio job (`POST <proxyUrl>/portfolio`)
+
+A Portfolio run has no sandbox. The app creates the run (already `running`), mints a run token and posts the job to the LLM proxy Worker with `Authorization: Bearer <run token>`. Body (at most 256 KB), parsed by `parsePortfolioJob`: `{ format: "common_app" | "resume" | "science_fair", target: string | null, maxLines, sources: [{ id: "S1", kind: "project" | "research" | "update" | "commit", label, text, url }] }`. The Worker answers 200 with a streaming body of newlines until the job ends (400 `invalid_job` for a bad body, 401 for a bad token). The job makes one non-streaming call on the `write_formal` role (a second only when the first answer breaks a rule), authorizes and reports usage exactly like a chat call, and posts events to the app the way `/events` does: a `plan` of three steps, `step`s, `status` verbs, one `artifact` of type `portfolio` named `portfolio.json` whose text is `{ format, lines: [{ text, sources: ["S1"] }], sources: [{ id, kind, label, url }] }`, then `done`; or an `error` (not retryable when the member's usage is spent).
+
 ## Events (`lib/agents/events.ts`)
 
 The runner posts a stream of `AgentEvent` values; the app stores them in `agent_events` (`seq`, `kind`, `payload`) and the run page folds them with `lib/agents/run-view.ts`.
