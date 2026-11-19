@@ -56,6 +56,7 @@ pnpm db:generate | pnpm db:migrate                    # schema changes; see CONT
 - **Local PGlite needs pg_trgm.** Migration 0006 creates trigram indexes, so any script that opens a PGlite database must pass `{ extensions: { pg_trgm } }` (`lib/db/core.ts` and `test/db.ts` do), or writes to `entries` fail.
 - **Index order must match the query.** Drizzle's `.desc()` in an index is `DESC NULLS LAST`, but `desc()` in a query is `NULLS FIRST`; write `.desc().nullsFirst()` in the index or Postgres scans and sorts (`lib/db/indexes.test.ts` checks the feeds).
 - **Haptics** are added with `data-haptic="kind"` or `haptic(kind)`. Toasts and inline `role="alert"` errors already play their outcome haptic (`HapticsProvider`), so never add one beside `toast.error`, `toast.success` or a `Field` error.
+- **Agent interface.** The builder agent components live in `components/agents/` (plain props, no fetching) and fold events through `lib/agents/run-view.ts`. `/build/_lab` (folder `%5Flab`, because a leading underscore would make Next treat it as private; 404 in production) shows every state of each. Grids that hold long single-line text need `grid-cols-1`, or the track grows to the text's width and overflows.
 - **Pull to refresh** is `components/shell/pull-to-refresh.tsx` in the signed-in layout (`router.refresh()`, touch only). Mark a swipeable or scrollable area that must keep its own vertical drag with `data-no-pull-refresh`.
 
 ## Working agreements

@@ -75,6 +75,7 @@ export const ROBOTS_DISALLOW = [
   "/search",
   "/tags/",
   "/new",
+  "/build",
   "/notifications",
   "/invites",
   "/settings",
