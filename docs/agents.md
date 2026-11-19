@@ -69,7 +69,7 @@ PN app (Netlify, Next.js)          Agent worker (long-running Node)           Sa
 - `agent_requests`: run_id, model, role, usage_pct, tokens (4 kinds), latency_ms, created_at. One row per Go call (audit + calibration).
 - `usage_ledger`: user_id, period (yyyy-mm), granted_pct, used_pct, bonus_pct. Lifetime token total = sum over `agent_requests`; cache it on `users.lifetime_tokens`.
 - `remixes`: entry_id, parent_entry_id, depth. Public remix tree shows names only, never invite lineage.
-- `build_weekends`: id, theme, brief, starts_at, ends_at, status; `weekend_entries`: weekend_id, entry_id, team room id.
+- `build_weekends`: id, theme, brief, starts_at, ends_at, voting_ends_at, rewarded_at; `weekend_rooms`, `weekend_members` (one place per member per weekend, solo or in a room), `weekend_entries` (one per room or solo member), `weekend_awards` (rank, signals, bonus_pct). Built as `lib/agents/weekends.ts`.
 - `github_installations`: user_id, installation_id, repos (jsonb).
 Legal: `/privacy` and `/terms` updated in the same PR (agent prompts and code processed by OpenCode, DeepSeek, Zhipu and Meta; Meta may train on them; generated apps are public at the apps domain; the GitHub App's scope), with `LEGAL_UPDATED` bumped.
 

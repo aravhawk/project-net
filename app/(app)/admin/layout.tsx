@@ -10,6 +10,7 @@ const ITEMS: ConsoleNavItem[] = [
   { href: "/admin/slots", label: "Invite slots" },
   { href: "/admin/tree", label: "Invite tree" },
   { href: "/admin/spaces", label: "Spaces" },
+  { href: "/admin/weekends", label: "Weekends" },
   { href: "/admin/audit", label: "Audit log" },
 ];
 

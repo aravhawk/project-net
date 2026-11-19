@@ -5,8 +5,13 @@ import {
   agentEvents,
   agentRequests,
   agentRuns,
+  buildWeekends,
   githubInstallations,
   remixes,
+  weekendAwards,
+  weekendEntries,
+  weekendMembers,
+  weekendRooms,
   appeals,
   auditLog,
   blocks,
@@ -223,6 +228,8 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   await tx.delete(collectionItems).where(inArray(collectionItems.entryId, doomed));
   // A remix of a deleted project keeps its row and says the original is no longer available; the deleted member's own remixes go.
   await tx.delete(remixes).where(inArray(remixes.entryId, doomed));
+  await tx.delete(weekendAwards).where(inArray(weekendAwards.entryId, doomed));
+  await tx.delete(weekendEntries).where(or(inArray(weekendEntries.entryId, doomed), eq(weekendEntries.userId, userId)));
   await tx.update(users).set({ currentProjectId: null }).where(inArray(users.currentProjectId, doomed));
   await tx.delete(entries).where(inArray(entries.id, doomed));
 
@@ -286,6 +293,12 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   await tx.delete(agentRequests).where(eq(agentRequests.userId, userId));
   await tx.delete(agentRuns).where(eq(agentRuns.userId, userId));
   await tx.delete(usageLedger).where(eq(usageLedger.userId, userId));
+
+  // ---- Build Weekends: the member's places go, rooms left empty go, and the weekends they scheduled lose the pointer to them
+  await tx.delete(weekendMembers).where(eq(weekendMembers.userId, userId));
+  await tx.delete(weekendRooms).where(sql`${weekendRooms.id} not in (select room_id from weekend_members where room_id is not null)`);
+  await tx.update(weekendRooms).set({ createdBy: null }).where(eq(weekendRooms.createdBy, userId));
+  await tx.update(buildWeekends).set({ createdBy: null }).where(eq(buildWeekends.createdBy, userId));
 
   // ---- uploads (objects were removed above)
   await tx.delete(uploads).where(eq(uploads.ownerId, userId));

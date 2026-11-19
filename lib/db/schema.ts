@@ -65,6 +65,7 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "answer_accepted",
   "collaborator_added",
   "remix", // someone remixed your project
+  "weekend_win", // your Build Weekend entry placed
   "moderation", // content hidden/restored, name review outcome, etc.
 ]);
 
@@ -653,6 +654,83 @@ export const remixes = pgTable(
 );
 
 /**
+ * A Build Weekend: a theme, a window to build in, and a window after it to vote with the Signal (docs/agents.md section 0).
+ * Its phase comes from the three times, never from a stored status. `rewardedAt` makes handing out the winners' extra usage
+ * happen once.
+ */
+export const buildWeekends = pgTable(
+  "build_weekends",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    theme: text("theme").notNull(),
+    brief: text("brief").notNull(),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    votingEndsAt: ts("voting_ends_at").notNull(),
+    rewardedAt: ts("rewarded_at"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("build_weekends_starts_idx").on(t.startsAt)],
+);
+
+/** A team room in a weekend: up to four members who share one entry. */
+export const weekendRooms = pgTable(
+  "weekend_rooms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    weekendId: uuid("weekend_id").notNull(),
+    name: text("name").notNull(),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("weekend_rooms_weekend_idx").on(t.weekendId)],
+);
+
+/** A member's place in a weekend: alone (no room) or in a room. One place per member per weekend. */
+export const weekendMembers = pgTable(
+  "weekend_members",
+  {
+    weekendId: uuid("weekend_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    roomId: uuid("room_id"),
+    joinedAt: ts("joined_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.weekendId, t.userId] }), index("weekend_members_room_idx").on(t.roomId), index("weekend_members_user_idx").on(t.userId)],
+);
+
+/** The project a member or a room entered. A member alone enters one, and so does a room. */
+export const weekendEntries = pgTable(
+  "weekend_entries",
+  {
+    entryId: uuid("entry_id").primaryKey(),
+    weekendId: uuid("weekend_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    roomId: uuid("room_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("weekend_entries_weekend_idx").on(t.weekendId),
+    uniqueIndex("weekend_entries_room_idx").on(t.weekendId, t.roomId).where(sql`${t.roomId} is not null`),
+    uniqueIndex("weekend_entries_solo_idx").on(t.weekendId, t.userId).where(sql`${t.roomId} is null`),
+  ],
+);
+
+/** The top entries of a closed weekend and the extra usage each member of the team got, in percent of the whole pool. */
+export const weekendAwards = pgTable(
+  "weekend_awards",
+  {
+    weekendId: uuid("weekend_id").notNull(),
+    rank: integer("rank").notNull(),
+    entryId: uuid("entry_id").notNull(),
+    signals: integer("signals").notNull(),
+    bonusPct: pct("bonus_pct").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.weekendId, t.rank] })],
+);
+
+/**
  * A member's connection to the PN GitHub App: the installation they made on their own account. Only the id and the account
  * name are stored; installation tokens are made on demand and never kept.
  */
@@ -720,6 +798,7 @@ export const usageLedger = pgTable(
 
 export type User = typeof users.$inferSelect;
 export type AgentRun = typeof agentRuns.$inferSelect;
+export type BuildWeekend = typeof buildWeekends.$inferSelect;
 export type Remix = typeof remixes.$inferSelect;
 export type GithubInstallation = typeof githubInstallations.$inferSelect;
 export type Invite = typeof invites.$inferSelect;

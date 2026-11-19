@@ -88,6 +88,17 @@ export default function PrivacyPage() {
             projects, private repositories or anything you did not choose.
           </p>
           <p>
+            <strong className="font-medium text-ink">If you join a Build Weekend.</strong> We keep that you joined, the
+            team room you started or joined and its name, and which of your projects you entered. Signed-in members can
+            see the weekend&rsquo;s rooms with their members&rsquo; names, and the entries with their teams. Signal
+            counts are shown only after voting ends; the Signals themselves are the ones members give to projects
+            anyway. When voting ends the top three teams get extra usage for the month, and each member of a winning team
+            gets a notification. The winners and their teams stay listed in the archive of past weekends. Leaving a
+            weekend before building ends removes your place and your entry. When you delete your account your places,
+            entries and rooms you were the last member of are deleted, and a weekend you scheduled stays without your
+            name.
+          </p>
+          <p>
             <strong className="font-medium text-ink">If you remix a project, or someone remixes yours.</strong> Any
             member who can see a project made with a builder agent can start from a copy of its saved source. The
             copy goes into the remixer&rsquo;s own build and is not shown to them as files. When they post the result,
@@ -173,7 +184,7 @@ export default function PrivacyPage() {
             We keep your account and content while your account exists. An entry or comment you delete disappears from
             the network at once, but its stored copy stays with your account. When you ask to delete your account,
             nothing is removed for 30 days, so you can change your mind. After that we delete your profile, entries,
-            comments, images, saves, settings, builder agent runs and usage records and push notification devices, and your sign-in account at Clerk, and we
+            comments, images, saves, settings, builder agent runs, usage records, Build Weekend places and push notification devices, and your sign-in account at Clerk, and we
             clear the earlier names, handles and email addresses from our record of changes to your account. If you
             invited someone, a bare record that the account existed, with no name, email or content, stays so the
             invitation records of the people you invited remain intact. If you did not, nothing of the account stays, and

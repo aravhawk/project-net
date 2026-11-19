@@ -58,6 +58,13 @@ export default async function BuildPage() {
             </span>
             <ArrowRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden />
           </Link>
+          <Link href="/build/weekends" className="flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-paper-2/60 sm:px-6">
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="text-[15px] font-medium text-ink">Build Weekends</span>
+              <span className="text-[13px] text-ink-2">A theme, a weekend to build in, and a vote with the Signal. Alone or in a team room.</span>
+            </span>
+            <ArrowRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden />
+          </Link>
           {githubAppMode() !== "off" ? (
             <Link href="/build/launch-kit" className="flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-paper-2/60 sm:px-6">
               <span className="grid min-w-0 flex-1 gap-0.5">

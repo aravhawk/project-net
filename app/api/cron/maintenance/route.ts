@@ -3,6 +3,7 @@ import { lt } from "drizzle-orm";
 import { purgeDueAccounts } from "@/lib/account/deletion";
 import { accountPurgeDeps } from "@/lib/account/purge-deps";
 import { defaultSchedulerDeps } from "@/lib/agents/provider";
+import { settleDueWeekends } from "@/lib/agents/weekends";
 import { maintainAgentRuns } from "@/lib/agents/scheduler";
 import { agentsMode } from "@/lib/agents/env";
 import { getDb } from "@/lib/db";
@@ -50,6 +51,7 @@ export async function GET(req: Request) {
   await step("accountsPurged", () => purgeDueAccounts(db, accountPurgeDeps));
   await step("pushes", () => deliverPushes(db));
   if (agentsMode() !== "off") await step("agentRuns", async () => maintainAgentRuns(db, defaultSchedulerDeps()));
+  if (agentsMode() !== "off") await step("weekends", () => settleDueWeekends(db));
   await step("rateLimitsPruned", async () => {
     const rows = await db
       .delete(rateLimits)

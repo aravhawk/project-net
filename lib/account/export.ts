@@ -23,6 +23,8 @@ import {
   tagFollows,
   uploads,
   githubInstallations,
+  weekendEntries,
+  weekendMembers,
   usageLedger,
   users,
   verifications,
@@ -75,6 +77,10 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
     listPushDevices(db, userId),
   ]);
 
+  const [weekendRows, weekendEntryRows] = await Promise.all([
+    db.select().from(weekendMembers).where(eq(weekendMembers.userId, userId)).orderBy(asc(weekendMembers.joinedAt)),
+    db.select().from(weekendEntries).where(eq(weekendEntries.userId, userId)).orderBy(asc(weekendEntries.createdAt)),
+  ]);
   const [agentRunRows, ledgerRows, githubRow] = await Promise.all([
     db.select().from(agentRuns).where(eq(agentRuns.userId, userId)).orderBy(asc(agentRuns.createdAt)),
     db.select().from(usageLedger).where(eq(usageLedger.userId, userId)).orderBy(asc(usageLedger.period)),
@@ -166,6 +172,10 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
       lifetimeTokens: user.lifetimeTokens,
       hideLifetimeTokens: user.hideLifetimeTokens,
       githubAccount: githubRow[0]?.accountLogin ?? null,
+      buildWeekends: {
+        joined: weekendRows.map((w) => ({ weekendId: w.weekendId, roomId: w.roomId, joinedAt: iso(w.joinedAt) })),
+        entries: weekendEntryRows.map((e) => ({ weekendId: e.weekendId, entryId: e.entryId, roomId: e.roomId, enteredAt: iso(e.createdAt) })),
+      },
       usage: ledgerRows.map((l) => ({ period: l.period, grantedPct: l.grantedPct, bonusPct: l.bonusPct, usedPct: l.usedPct })),
       runs: agentRunRows.map((r) => ({
         id: r.id,

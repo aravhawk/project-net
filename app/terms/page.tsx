@@ -110,6 +110,15 @@ export default function TermsPage() {
             submit to a school, a competition or an employer. Read each line against its source and correct it first.
           </p>
           <p>
+            In a Build Weekend you build a project during the window and enter it, alone or in a team room of up to four.
+            Only a project you posted since building started, and made by you or your room, can be entered, and one
+            project can be entered in one weekend. Members vote with the Signal, and a team&rsquo;s own Signals do not
+            count. The top three teams that got at least one Signal from another member receive extra usage for that month
+            from a reserve that is capped each month, so the amount can be smaller than announced or none. We may remove
+            an entry, or the Signals behind it, if the rules were broken, and the result of a weekend can be corrected
+            after it is announced.
+          </p>
+          <p>
             Anyone who can see a project made with a builder agent can remix it: they start from a copy of its code, change
             it and post the result under their own name, with credit to yours shown on their project. Do not post an app
             you do not want others to build on. A remix gets its own address and is the remixer&rsquo;s to keep, and you
