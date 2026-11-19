@@ -114,6 +114,7 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
       projects={projects.map((p) => ({ id: p.id, title: p.title }))}
       initial={{ spaceId: requestedSpace?.id ?? pickDefaultSpaceId(open, joined), parentId, ...publish }}
       prefilled={Boolean(publish)}
+      fromRunId={publish ? fromRun.data : undefined}
       spaceFromUrl={Boolean(requestedSpace)}
       inheritedSpaceName={inheritedSpaceName ?? null}
     />

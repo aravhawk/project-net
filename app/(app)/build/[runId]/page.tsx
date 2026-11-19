@@ -16,7 +16,7 @@ export default async function RunPage(props: PageProps<"/build/[runId]">) {
   if (!id.success) notFound();
   const data = await loadRunPage(await getDb(), viewer.id, id.data);
   if (!data) notFound();
-  const { run, parent, view, lastSeq, queue } = data;
+  const { run, parent, remixOf, view, lastSeq, queue } = data;
 
   const state: LiveState = {
     status: run.status,
@@ -30,7 +30,7 @@ export default async function RunPage(props: PageProps<"/build/[runId]">) {
 
   return (
     <Page wide>
-      <LiveRun key={run.id} runId={run.id} title={run.title ?? run.prompt} parent={parent && { id: parent.id, title: parent.title ?? parent.prompt, liveUrl: parent.liveUrl }} initialView={view} lastSeq={lastSeq} initialState={state} />
+      <LiveRun key={run.id} runId={run.id} title={run.title ?? run.prompt} parent={parent && { id: parent.id, title: parent.title ?? parent.prompt, liveUrl: parent.liveUrl }} remixOf={remixOf} entryId={run.entryId} initialView={view} lastSeq={lastSeq} initialState={state} />
     </Page>
   );
 }

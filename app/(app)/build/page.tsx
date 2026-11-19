@@ -60,7 +60,7 @@ export default async function BuildPage() {
               <RunRow
                 key={run.id}
                 href={`/build/${run.id}`}
-                title={run.title ?? run.prompt}
+                title={run.agent === "remix" ? `Remix: ${run.title ?? run.prompt}` : (run.title ?? run.prompt)}
                 status={run.status}
                 usagePct={run.usagePct > 0 ? toMemberPct(run.usagePct) : null}
                 timeLabel={shortTime(run.createdAt)}

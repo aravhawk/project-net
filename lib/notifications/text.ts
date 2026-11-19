@@ -41,6 +41,8 @@ export function describeNotification(n: {
       return { actor, verb: "accepted your answer on", object: title ?? "an ask" };
     case "collaborator_added":
       return { actor, verb: "added you as a collaborator on", object: title ?? "a project" };
+    case "remix":
+      return { actor, verb: "remixed your project into", object: title ?? "a new project" };
     case "moderation":
       if (message) return { actor: null, verb: message, object: null };
       return title

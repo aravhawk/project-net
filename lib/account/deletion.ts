@@ -5,6 +5,7 @@ import {
   agentEvents,
   agentRequests,
   agentRuns,
+  remixes,
   appeals,
   auditLog,
   blocks,
@@ -202,6 +203,8 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   await tx.delete(projectWatches).where(inArray(projectWatches.entryId, doomed));
   await tx.delete(entryCollaborators).where(inArray(entryCollaborators.entryId, doomed));
   await tx.delete(collectionItems).where(inArray(collectionItems.entryId, doomed));
+  // A remix of a deleted project keeps its row and says the original is no longer available; the deleted member's own remixes go.
+  await tx.delete(remixes).where(inArray(remixes.entryId, doomed));
   await tx.update(users).set({ currentProjectId: null }).where(inArray(users.currentProjectId, doomed));
   await tx.delete(entries).where(inArray(entries.id, doomed));
 

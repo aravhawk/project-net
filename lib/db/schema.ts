@@ -64,6 +64,7 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "project_update", // a project you watch posted an update
   "answer_accepted",
   "collaborator_added",
+  "remix", // someone remixed your project
   "moderation", // content hidden/restored, name review outcome, etc.
 ]);
 
@@ -616,7 +617,25 @@ export const agentRuns = pgTable(
     index("agent_runs_user_idx").on(t.userId, t.createdAt.desc()),
     index("agent_runs_status_idx").on(t.status, t.scheduledFor, t.queuedAt),
     index("agent_runs_sandbox_idx").on(t.sandboxRowId),
+    index("agent_runs_entry_idx").on(t.entryId),
   ],
+);
+
+/**
+ * One row per project that was remixed from another project's app: `entryId` is the remix, `parentEntryId` what it came from,
+ * `runId` the remix run, `depth` how many remixes deep (1 for a remix of an original). No foreign keys, like the rest of the
+ * schema: a deleted parent keeps its rows, and the page says the original is no longer available.
+ */
+export const remixes = pgTable(
+  "remixes",
+  {
+    entryId: uuid("entry_id").primaryKey(),
+    parentEntryId: uuid("parent_entry_id").notNull(),
+    runId: uuid("run_id"),
+    depth: integer("depth").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("remixes_parent_idx").on(t.parentEntryId, t.createdAt)],
 );
 
 export const agentEvents = pgTable(
@@ -672,6 +691,7 @@ export const usageLedger = pgTable(
 
 export type User = typeof users.$inferSelect;
 export type AgentRun = typeof agentRuns.$inferSelect;
+export type Remix = typeof remixes.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 export type Entry = typeof entries.$inferSelect;
 export type Comment = typeof comments.$inferSelect;

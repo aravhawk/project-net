@@ -64,6 +64,16 @@ export default function PrivacyPage() {
             public and is deleted when the app is deleted.
           </p>
           <p>
+            <strong className="font-medium text-ink">If you remix a project, or someone remixes yours.</strong> Any
+            member who can see a project made with a builder agent can start from a copy of its saved source. The
+            copy goes into the remixer&rsquo;s own build and is not shown to them as files. When they post the result,
+            we record which project it came from and its place in the chain of remixes. That credit, the original&rsquo;s
+            title and author, and the list of remixes on the original are visible to signed-in members. The author of
+            the original gets a notification. We never show who invited whom. When you delete your account your
+            remix records are deleted with it, and a project of yours that others remixed keeps its own record of
+            where it came from.
+          </p>
+          <p>
             <strong className="font-medium text-ink">What we record.</strong> When you registered and accepted these
             policies, when you were last active, which invitation you joined with, and an audit log of significant actions
             such as moderation decisions. To limit abuse we keep short-lived rate limit counters keyed to a hashed form of

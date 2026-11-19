@@ -6,7 +6,7 @@ import { poolIsBusy } from "./metering";
 import { MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, MIN_JOIN_REMAINING_MS, RUN_TOKEN_TTL_SECONDS, SANDBOX_LIFETIME_MS, STEP_CAPS } from "./limits";
 import { ingestEvents } from "./runs";
 import { getAgentProxySecret } from "./env";
-import { buildRunnerConfig } from "./runner-launch";
+import { buildRunnerConfig, resolveAppSlug } from "./runner-launch";
 import { signToken } from "./signing";
 import { addTenantScript, describeTenant, freeSlot, planPlacement, removeTenantScript, runAsTenantCommand } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
@@ -129,6 +129,7 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
   try {
     const token = await (d.mintRunToken ?? defaultToken)(run.id);
     if (d.provider.name === "fake") {
+      await resolveAppSlug(db, run).catch(() => null);
       await d.provider.exec(sandbox.providerId, run.parentRunId ? "pn-runner --edit" : "pn-runner", {
         background: true,
         env: { PN_RUN_ID: run.id, ...(run.parentRunId ? { PN_PARENT_RUN_ID: run.parentRunId } : {}) },

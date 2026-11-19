@@ -32,6 +32,7 @@ const PROBES: ((sql: Sql) => Promise<boolean>)[] = [
   // 0010 only deleted rows, so it counts as applied when 0009's structure is there.
   async (sql) => exists(sql, "select column_name as t from information_schema.columns where table_name = 'users' and column_name = 'invite_reset_at'"),
   async (sql) => exists(sql, "select to_regclass('public.agent_runs') as t"),
+  async (sql) => exists(sql, "select to_regclass('public.remixes') as t"),
 ];
 
 async function exists(sql: Sql, query: string): Promise<boolean> {

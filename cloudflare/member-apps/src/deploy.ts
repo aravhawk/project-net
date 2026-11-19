@@ -37,10 +37,12 @@ async function currentVersion(env: Env, slug: string): Promise<string | null> {
   }
 }
 
-/** Checks the bearer deploy token. A token for another app is a 403, a missing or bad one a 401. */
-async function checkDeployToken(request: Request, env: Env, slug: string): Promise<Response | null> {
+/** Checks the bearer token (a deploy token, or also a source token where `readOnly` is set). A token for another app is a 403, a missing or bad one a 401. */
+async function checkDeployToken(request: Request, env: Env, slug: string, readOnly = false): Promise<Response | null> {
   const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "");
-  const subject = match ? await verifyToken(env.AGENT_PROXY_SECRET, match[1], "deploy") : null;
+  const subject = match
+    ? ((await verifyToken(env.AGENT_PROXY_SECRET, match[1], "deploy")) ?? (readOnly ? await verifyToken(env.AGENT_PROXY_SECRET, match[1], "source") : null))
+    : null;
   if (!subject) return problem(401, "unauthorized", "The deploy token is missing, expired or not valid.");
   if (subject !== slug) return problem(403, "wrong_app", "This deploy token is for a different app.");
   return null;
@@ -143,15 +145,16 @@ export async function handleDeploy(request: Request, env: Env, requestUrl: URL, 
 }
 
 /**
- * The saved source of an app. `rest` is the URL path after "/_source/", which must be exactly the slug. Both methods take
- * the deploy token of that slug: the runner of an edit reads the source of the app it changes with a token for that app, and
- * saves the new source with the token of the app it publishes, which may be another slug (a remix).
+ * The saved source of an app. `rest` is the URL path after "/_source/", which must be exactly the slug. PUT takes the deploy
+ * token of that slug; GET takes it too, or a source token of that slug. The runner of an edit reads the source of the app it
+ * changes with its own deploy token. A remix reads the original with a source token, which cannot write, and saves its copy
+ * with the deploy token of its own slug.
  */
 export async function handleSource(request: Request, env: Env, rest: string): Promise<Response> {
   const slug = rest.endsWith("/") ? rest.slice(0, -1) : rest;
   if (!isValidSlug(slug)) return problem(400, "invalid_slug", "The slug is not allowed.");
   if (request.method !== "PUT" && request.method !== "GET") return problem(405, "method_not_allowed", "Use GET or PUT.", { allow: "GET, PUT" });
-  const denied = await checkDeployToken(request, env, slug);
+  const denied = await checkDeployToken(request, env, slug, request.method === "GET");
   if (denied) return denied;
 
   if (request.method === "GET") {

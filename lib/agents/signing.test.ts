@@ -14,6 +14,7 @@ describe("tokens", () => {
     expect(await verifyToken(SECRET, token, "run", 1_061_000)).toBeNull();
     expect(await verifyToken(SECRET, token.replace("run-123", "run-124"), "run", 1_030_000)).toBeNull();
     expect(await verifyToken(SECRET, token, "deploy", 1_030_000)).toBeNull();
+    expect(await verifyToken(SECRET, token, "source", 1_030_000)).toBeNull();
     expect(await verifyToken("another-secret-another-secret-1234", token, "run", 1_030_000)).toBeNull();
     expect(await verifyToken(SECRET, "garbage", "run")).toBeNull();
   });

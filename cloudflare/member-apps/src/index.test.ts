@@ -429,6 +429,17 @@ describe("saved source", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
   });
 
+  it("lets a source token read but never write, and only for its own slug", async () => {
+    await putSource("my-app", gzip(32));
+    const source = await signToken(SECRET, "source", "my-app", 600);
+    expect((await getSource("my-app", { token: source })).status).toBe(200);
+    expect((await putSource("my-app", gzip(8), { token: source })).status).toBe(401);
+    expect((await getSource("other-app", { token: source })).status).toBe(403);
+    expect((await getSource("my-app", { token: await signToken(SECRET, "source", "my-app", -5) })).status).toBe(401);
+    const upload = await put("my-app", "v1", "index.html", "x", { token: source });
+    expect(upload.status).toBe(401);
+  });
+
   it("answers 404 when no source is saved", async () => {
     const res = await getSource("my-app");
     expect(res.status).toBe(404);

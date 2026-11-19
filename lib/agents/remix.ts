@@ -1,0 +1,158 @@
+import "server-only";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import type { Db, DbOrTx } from "@/lib/db";
+import { agentRuns, entries, remixes, type AgentRun } from "@/lib/db/schema";
+import { UserError } from "@/lib/errors";
+import { hydrateEntryCards } from "@/lib/entries/cards";
+import { isBlockedEitherWay } from "@/lib/entries/mentions";
+import { visibleEntries, type FeedViewer } from "@/lib/feed/queries";
+import { notify } from "@/lib/notify";
+import type { MemberRef } from "@/components/member/member-name";
+import { createRun, type NewRun } from "./runs";
+
+/** A published project whose app anyone can remix: the project, who made it, and the finished run that holds its saved source. */
+export type RemixSource = {
+  entryId: string;
+  title: string | null;
+  authorId: string;
+  runId: string;
+  liveUrl: string | null;
+  builtWith: "ship_it" | "remix";
+};
+
+/**
+ * The app behind a project the viewer can see, or null when the project has none (written by hand, or the build was
+ * never published from a run) or is gone. The newest finished run wins, so a remix starts from the app as it is now.
+ */
+export async function findRemixSource(db: DbOrTx, viewer: FeedViewer, entryId: string): Promise<RemixSource | null> {
+  const [row] = await db
+    .select({ entryId: entries.id, title: entries.title, authorId: entries.authorId })
+    .from(entries)
+    .where(and(eq(entries.id, entryId), eq(entries.kind, "project"), visibleEntries(viewer)))
+    .limit(1);
+  if (!row) return null;
+  const [run] = await db
+    .select({ id: agentRuns.id, agent: agentRuns.agent, liveUrl: agentRuns.liveUrl })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.entryId, entryId),
+        eq(agentRuns.userId, row.authorId),
+        eq(agentRuns.status, "done"),
+        isNotNull(agentRuns.appSlug),
+        inArray(agentRuns.agent, ["ship_it", "remix"]),
+      ),
+    )
+    .orderBy(desc(agentRuns.finishedAt))
+    .limit(1);
+  if (!run) return null;
+  return { ...row, runId: run.id, liveUrl: run.liveUrl, builtWith: run.agent === "remix" ? "remix" : "ship_it" };
+}
+
+/** Starts a remix of a project's app for a member. It queues like any run and gets an address of its own. */
+export async function startRemix(db: Db, viewer: FeedViewer, input: { entryId: string; prompt: string } & Pick<NewRun, "offPeak">): Promise<AgentRun> {
+  const source = await findRemixSource(db, viewer, input.entryId);
+  if (!source) throw new UserError("This project has no app to remix.", "invalid");
+  return createRun(db, viewer.id, { agent: "remix", prompt: input.prompt, parentRunId: source.runId, offPeak: input.offPeak });
+}
+
+/**
+ * Publishing a finished run as a project ties the two together: the run now belongs to the project (so the project's page
+ * can offer the app and Remix), and a remix is recorded under the project it came from, one level deeper, with a
+ * notification for that project's author. Does nothing for a run that is not the member's, is not finished, or is already
+ * published, so a second project made from the same run is just a project.
+ */
+export async function linkRunToEntry(tx: DbOrTx, actorId: string, runId: string, entryId: string): Promise<void> {
+  const [run] = await tx
+    .select()
+    .from(agentRuns)
+    .where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, actorId), eq(agentRuns.status, "done"), inArray(agentRuns.agent, ["ship_it", "remix"])))
+    .limit(1);
+  if (!run || run.entryId) return;
+  const claimed = await tx
+    .update(agentRuns)
+    .set({ entryId })
+    .where(and(eq(agentRuns.id, run.id), sql`${agentRuns.entryId} is null`))
+    .returning({ id: agentRuns.id });
+  if (claimed.length === 0 || run.agent !== "remix" || !run.parentRunId) return;
+
+  const [source] = await tx.select({ entryId: agentRuns.entryId }).from(agentRuns).where(eq(agentRuns.id, run.parentRunId));
+  if (!source?.entryId) return;
+  const [above] = await tx.select({ depth: remixes.depth }).from(remixes).where(eq(remixes.entryId, source.entryId));
+  await tx
+    .insert(remixes)
+    .values({ entryId, parentEntryId: source.entryId, runId: run.id, depth: (above?.depth ?? 0) + 1 })
+    .onConflictDoNothing();
+
+  const [parent] = await tx.select({ authorId: entries.authorId }).from(entries).where(eq(entries.id, source.entryId));
+  if (!parent || parent.authorId === actorId || (await isBlockedEitherWay(tx, parent.authorId, actorId))) return;
+  await notify(tx, { userId: parent.authorId, type: "remix", actorId, entryId });
+}
+
+export type RemixOrigin = { parent: { id: string; title: string | null; author: MemberRef } | null };
+
+/**
+ * What a remix came from, for the credit line. Null for a project that is not a remix; `parent` is null when the original
+ * was deleted, hidden or is not visible to this viewer, which the page says plainly instead of leaving a gap.
+ */
+export async function loadRemixOrigin(db: DbOrTx, viewer: FeedViewer, entryId: string): Promise<RemixOrigin | null> {
+  const [row] = await db.select({ parentEntryId: remixes.parentEntryId }).from(remixes).where(eq(remixes.entryId, entryId));
+  if (!row) return null;
+  const [visible] = await db.select({ id: entries.id }).from(entries).where(and(eq(entries.id, row.parentEntryId), visibleEntries(viewer))).limit(1);
+  if (!visible) return { parent: null };
+  const [card] = await hydrateEntryCards(db, [visible.id], viewer.id);
+  return { parent: card ? { id: card.id, title: card.title, author: card.author } : null };
+}
+
+export type RemixEdge = { entryId: string; parentEntryId: string };
+export type RemixNode = { id: string; children: RemixNode[] };
+
+/**
+ * Arranges remix rows into a tree under `rootId`. A remix the viewer cannot see (deleted, hidden, blocked) is left out and
+ * its own remixes move up to the nearest remix that is shown, so one missing link does not hide the branch below it.
+ */
+export function buildRemixTree(rootId: string, edges: RemixEdge[], shown: ReadonlySet<string>): RemixNode[] {
+  const byParent = new Map<string, string[]>();
+  for (const e of edges) byParent.set(e.parentEntryId, [...(byParent.get(e.parentEntryId) ?? []), e.entryId]);
+  const walk = (parentId: string, seen: Set<string>): RemixNode[] =>
+    (byParent.get(parentId) ?? []).flatMap((id) => {
+      if (seen.has(id)) return [];
+      const next = new Set(seen).add(id);
+      return shown.has(id) ? [{ id, children: walk(id, next) }] : walk(id, next);
+    });
+  return walk(rootId, new Set([rootId]));
+}
+
+const TREE_DEPTH = 8;
+const TREE_ROWS = 300;
+
+export type RemixTreeItem = { id: string; title: string | null; author: MemberRef; publishedAt: Date; depth: number };
+
+/** The projects remixed from this one, any number of levels down, as a flat list in tree order with each one's depth (1 for a direct remix). */
+export async function loadRemixTree(db: DbOrTx, viewer: FeedViewer, rootId: string): Promise<RemixTreeItem[]> {
+  const result = await db.execute<{ entry_id: string; parent_entry_id: string }>(sql`
+    with recursive tree as (
+      select entry_id, parent_entry_id, created_at, 1 as depth from remixes where parent_entry_id = ${rootId}
+      union all
+      select r.entry_id, r.parent_entry_id, r.created_at, t.depth + 1 from remixes r join tree t on r.parent_entry_id = t.entry_id where t.depth < ${TREE_DEPTH}
+    )
+    select entry_id, parent_entry_id from tree order by created_at, entry_id limit ${TREE_ROWS}
+  `);
+  if (result.rows.length === 0) return [];
+  const edges = result.rows.map((r) => ({ entryId: r.entry_id, parentEntryId: r.parent_entry_id }));
+  const visible = await db.select({ id: entries.id }).from(entries).where(and(inArray(entries.id, edges.map((e) => e.entryId)), visibleEntries(viewer)));
+  const shown = new Set(visible.map((v) => v.id));
+  if (shown.size === 0) return [];
+
+  const cards = new Map((await hydrateEntryCards(db, [...shown], viewer.id)).map((c) => [c.id, c]));
+  const out: RemixTreeItem[] = [];
+  const flatten = (nodes: RemixNode[], depth: number) => {
+    for (const node of nodes) {
+      const card = cards.get(node.id);
+      if (card) out.push({ id: card.id, title: card.title, author: card.author, publishedAt: card.publishedAt, depth });
+      flatten(node.children, depth + 1);
+    }
+  };
+  flatten(buildRemixTree(rootId, edges, shown), 1);
+  return out;
+}

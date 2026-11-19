@@ -8,6 +8,7 @@ import { ArrowLeftIcon, ArrowUpRightIcon } from "@phosphor-icons/react";
 import { cancelRunAction, retryRunAction, startEditAction } from "@/app/actions/agents";
 import { Button } from "@/components/ui/button";
 import { formatCompactTokens, formatPercent } from "@/lib/agents/format";
+import type { RemixOfData } from "@/lib/agents/run-page";
 import { applyEvent, applyStoredEvent, type RunView } from "@/lib/agents/run-view";
 import type { StoredAgentEvent } from "@/lib/agents/events";
 import { useNow } from "./use-now";
@@ -41,6 +42,8 @@ export function LiveRun({
   runId,
   title,
   parent,
+  remixOf,
+  entryId,
   initialView,
   lastSeq,
   initialState,
@@ -48,6 +51,10 @@ export function LiveRun({
   runId: string;
   title: string;
   parent: { id: string; title: string; liveUrl: string | null } | null;
+  /** The project a remix copies, so the page can say so and show the original until the copy is up. */
+  remixOf: RemixOfData | null;
+  /** The project this build was published as, when it has been. */
+  entryId: string | null;
   initialView: RunView;
   lastSeq: number;
   initialState: LiveState;
@@ -79,12 +86,13 @@ export function LiveRun({
   }, [runId, initialState.status, router]);
 
   const shown = useMemo<RunView>(() => {
-    // A change starts from the app that is already live, so its preview shows that app until the new one is up.
-    const base = view.preview.url || !parent?.liveUrl ? view : { ...view, preview: { ...view.preview, url: parent.liveUrl } };
+    // A change or a remix starts from an app that is already live, so its preview shows that app until the new one is up.
+    const before = parent?.liveUrl ?? remixOf?.liveUrl ?? null;
+    const base = view.preview.url || !before ? view : { ...view, preview: { ...view.preview, url: before } };
     if ((state.status !== "failed" && state.status !== "cancelled") || view.terminal === "error") return base;
     const message = state.status === "cancelled" ? "You stopped this build." : (state.error ?? "The build stopped before it finished.");
     return applyEvent(base, { kind: "error", message, retryable: true });
-  }, [view, parent, state.status, state.error]);
+  }, [view, parent, remixOf, state.status, state.error]);
 
   const go = (result: { ok: true; data: { runId: string } } | { ok: false; error: string }) => {
     if (!result.ok) {
@@ -125,6 +133,14 @@ export function LiveRun({
               Change to{" "}
               <Link href={`/build/${parent.id}`} className="underline underline-offset-2 hover:text-ink">
                 {parent.title}
+              </Link>
+            </span>
+          ) : null}
+          {remixOf ? (
+            <span>
+              Remix of{" "}
+              <Link href={`/e/${remixOf.entryId}`} className="underline underline-offset-2 hover:text-ink">
+                {remixOf.title ?? "a project"}
               </Link>
             </span>
           ) : null}
@@ -173,8 +189,14 @@ export function LiveRun({
       {state.status === "done" ? (
         <div className="mx-4 flex flex-wrap items-center justify-between gap-4 rounded-md border border-rule p-4 sm:mx-6 sm:p-5">
           <div className="grid gap-1">
-            <p className="type-display text-[1.25rem] leading-tight text-ink">Share it with the network</p>
-            <p className="max-w-[52ch] text-[14px] leading-relaxed text-ink-2">Publish the app as a project. The title, a summary and the live link are filled in, and you can change all of it first.</p>
+            <p className="type-display text-[1.25rem] leading-tight text-ink">{entryId ? "Published as a project" : "Share it with the network"}</p>
+            <p className="max-w-[52ch] text-[14px] leading-relaxed text-ink-2">
+              {entryId
+                ? "The project page shows the live app and lets other members remix it."
+                : remixOf
+                  ? "Publish your remix as a project. It is named after the original and credits it, and you can change all of that first."
+                  : "Publish the app as a project. The title, a summary and the live link are filled in, and you can change all of it first."}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {liveUrl ? (
@@ -186,7 +208,7 @@ export function LiveRun({
               </Button>
             ) : null}
             <Button asChild variant="signal" size="sm">
-              <Link href={`/new?kind=project&fromRun=${runId}`}>Publish as a project</Link>
+              {entryId ? <Link href={`/e/${entryId}`}>View the project</Link> : <Link href={`/new?kind=project&fromRun=${runId}`}>Publish as a project</Link>}
             </Button>
           </div>
         </div>

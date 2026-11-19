@@ -63,8 +63,8 @@ Deploy (`Authorization: Bearer <deploy token>`, the token's subject must equal t
 Source (same host rules as `/_deploy`: the apex or workers.dev host only, never an app host; same bearer token rule, the token's subject must equal the slug in the URL):
 
 - `PUT /_source/<slug>`: the body is a `.tar.gz` of the project (without `node_modules`, `dist` and `.git`), at most 5 MB. Stored at R2 key `private/<slug>/source.tgz`. Answers `204`. `400` when the body is not gzip, `413` over 5 MB.
-- `GET /_source/<slug>`: answers `200` with `content-type: application/gzip`, or `404` when none is saved.
-- An edit's runner reads with `config.source.token` (a token for the source app's slug) and writes with `config.deployToken` (a token for the app it publishes). For an edit these are the same slug; for a remix they differ.
+- `GET /_source/<slug>`: answers `200` with `content-type: application/gzip`, or `404` when none is saved. It also takes a `source` token (read only, subject = slug), which `PUT` and `/_deploy` refuse.
+- An edit's runner reads with `config.source.token` (a token for the source app's slug) and writes with `config.deployToken` (a token for the app it publishes). For an edit these are the same slug and the token is a deploy token; for a remix they differ, and the source token is a `source` token, so a remix can copy the original but never write to it.
 
 Slugs are `[a-z0-9][a-z0-9-]{2,38}`; `_deploy`, `www`, `api`, `admin` and other reserved words are refused.
 

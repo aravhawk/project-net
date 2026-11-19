@@ -68,6 +68,30 @@ describe("buildRunnerConfig", () => {
     expect(row.appSlug).toBe(config.slug);
   });
 
+  it("starts a remix at an address of its own, reading the original with a source token that cannot write", async () => {
+    const owner = await makeUser(db);
+    const remixer = await makeUser(db);
+    const original = await createRun(db, owner.id, { agent: "ship_it", prompt: "a study timer" }, NOW);
+    await db.update(agentRuns).set({ appSlug: "study-timer-abc123", status: "done" }).where(eq(agentRuns.id, original.id));
+    const remix = await createRun(db, remixer.id, { agent: "remix", prompt: "make it purple", parentRunId: original.id }, NOW);
+    const config = await buildRunnerConfig(db, { ...launchInput, run: remix, slot: 0 });
+    expect(config).toMatchObject({ mode: "edit", agent: "remix", caps: { steps: 80, minutes: 15 } });
+    expect(config.slug).not.toBe("study-timer-abc123");
+    expect(config.appUrl).toBe(`https://${config.slug}.pnapps.example/`);
+    expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy")).toBe(config.slug);
+    expect(config.source?.slug).toBe("study-timer-abc123");
+    expect(await verifyToken(getAgentProxySecret(), config.source!.token, "source")).toBe("study-timer-abc123");
+    expect(await verifyToken(getAgentProxySecret(), config.source!.token, "deploy")).toBeNull();
+    const [row] = await db.select({ appSlug: agentRuns.appSlug }).from(agentRuns).where(eq(agentRuns.id, remix.id));
+    expect(row.appSlug).toBe(config.slug);
+  });
+
+  it("refuses a remix whose original is gone", async () => {
+    const user = await makeUser(db);
+    const remix = await createRun(db, user.id, { agent: "remix", prompt: "make it purple", parentRunId: "00000000-0000-4000-8000-000000000000" }, NOW);
+    await expect(buildRunnerConfig(db, { ...launchInput, run: remix, slot: 0 })).rejects.toThrow("no longer available");
+  });
+
   it("starts a change from the address and saved source of the run it continues", async () => {
     const user = await makeUser(db);
     const parent = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer" }, NOW);

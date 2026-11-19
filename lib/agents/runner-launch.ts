@@ -34,8 +34,29 @@ export function appAddress(slug: string): string {
 }
 
 /**
+ * The address of a run's app, saved on the run: a new app gets one from its request, a change reuses the address of the run it
+ * continues, and a remix gets its own. `parentSlug` is the address of the app a change or remix starts from.
+ */
+export async function resolveAppSlug(db: Db, run: AgentRun): Promise<{ slug: string; parentSlug: string | null }> {
+  const remix = run.agent === "remix";
+  let slug = run.appSlug;
+  let parentSlug: string | null = null;
+  if (run.parentRunId) {
+    const [parent] = await db.select({ appSlug: agentRuns.appSlug }).from(agentRuns).where(eq(agentRuns.id, run.parentRunId));
+    if (!parent?.appSlug) throw new Error(remix ? "The app to remix is no longer available." : "The app to change has no saved address.");
+    parentSlug = parent.appSlug;
+    if (!remix) slug = parent.appSlug;
+  }
+  slug ??= makeAppSlug(run.prompt, run.id);
+  if (run.appSlug !== slug) await db.update(agentRuns).set({ appSlug: slug }).where(eq(agentRuns.id, run.id));
+  return { slug, parentSlug };
+}
+
+/**
  * What the runner needs for one run, written to the tenant's run.json (docs/agents-protocol.md). A new app gets a new
- * address; a change reuses the address of the run it continues and a token to download that app's saved source.
+ * address; a change reuses the address of the run it continues and a token to download that app's saved source. A remix
+ * starts from another app's saved source but gets an address of its own, and reads the original with a source token that
+ * cannot write.
  */
 export async function buildRunnerConfig(
   db: Db,
@@ -47,14 +68,8 @@ export async function buildRunnerConfig(
   if (!input.proxyUrl) throw new Error("LLM_PROXY_URL must be set to run builder agents.");
   if (run.agent === "portfolio" || run.agent === "weekend_recap") throw new Error(`${run.agent} runs do not use a sandbox.`);
 
-  let slug = run.appSlug;
-  if (run.parentRunId) {
-    const [parent] = await db.select({ appSlug: agentRuns.appSlug }).from(agentRuns).where(eq(agentRuns.id, run.parentRunId));
-    if (!parent?.appSlug) throw new Error("The app to change has no saved address.");
-    slug = parent.appSlug;
-  }
-  slug ??= makeAppSlug(run.prompt, run.id);
-  if (run.appSlug !== slug) await db.update(agentRuns).set({ appSlug: slug }).where(eq(agentRuns.id, run.id));
+  const remix = run.agent === "remix";
+  const { slug, parentSlug } = await resolveAppSlug(db, run);
 
   const secret = getAgentProxySecret();
   const deployToken = await signToken(secret, "deploy", slug, RUN_TOKEN_TTL_SECONDS);
@@ -72,7 +87,7 @@ export async function buildRunnerConfig(
     slug,
     version: run.id,
     deployToken,
-    source: edit ? { token: deployToken, slug } : null,
+    source: !parentSlug ? null : remix ? { token: await signToken(secret, "source", parentSlug, RUN_TOKEN_TTL_SECONDS), slug: parentSlug } : { token: deployToken, slug: parentSlug },
     previewUrl,
     caps: run.agent === "ship_it" ? (edit ? STEP_CAPS.edit : STEP_CAPS.ship_it) : STEP_CAPS[run.agent],
     ports: { start: tenant.portStart, end: tenant.portEnd },

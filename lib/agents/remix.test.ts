@@ -1,0 +1,207 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { createTestDb } from "@/test/db";
+import type { Db } from "@/lib/db";
+import { agentRuns, blocks, entries, notifications, remixes, spaces, users } from "@/lib/db/schema";
+
+vi.mock("@/lib/identity/screening", () => ({ screenText: () => ({ severity: "clean", matches: [] }) }));
+
+import { createEntry, deleteEntry } from "@/lib/entries/service";
+import { buildRemixTree, findRemixSource, linkRunToEntry, loadRemixOrigin, loadRemixTree, startRemix } from "./remix";
+
+let db: Db;
+let spaceId: string;
+type Member = { id: string; role: "member" };
+
+async function mkUser(handle: string): Promise<Member> {
+  const [u] = await db.insert(users).values({ email: `${handle}@example.com`, handle, legalName: handle.toUpperCase(), status: "active", role: "member" }).returning({ id: users.id });
+  return { id: u.id, role: "member" };
+}
+
+async function doneRun(user: Member, over: Partial<typeof agentRuns.$inferInsert> = {}) {
+  const [run] = await db
+    .insert(agentRuns)
+    .values({ userId: user.id, agent: "ship_it", prompt: "a tide table", status: "done", appSlug: `app-${Math.random().toString(36).slice(2, 8)}`, liveUrl: "https://app.example/", finishedAt: new Date(), ...over })
+    .returning();
+  return run;
+}
+
+const project = (over: Record<string, unknown> = {}) => ({ kind: "project", spaceId, title: "Tide table", summary: "A small tide predictor.", projectStatus: "building", body: "", ...over });
+
+async function publish(user: Member, runId: string, title = "Tide table") {
+  const { id } = await createEntry(db, user, project({ title, agentRunId: runId }));
+  return id;
+}
+
+beforeAll(async () => {
+  db = await createTestDb();
+}, 120_000);
+
+beforeEach(async () => {
+  const res = await db.execute(sql`select tablename from pg_tables where schemaname = 'public'`);
+  const names = (res.rows as { tablename: string }[]).map((r) => `"${r.tablename}"`).join(", ");
+  await db.execute(sql.raw(`truncate table ${names} restart identity cascade`));
+  const [s] = await db.insert(spaces).values({ slug: "systems", name: "Systems" }).returning({ id: spaces.id });
+  spaceId = s.id;
+});
+
+describe("buildRemixTree", () => {
+  it("nests remixes under the project they came from, in the order given", () => {
+    const edges = [
+      { entryId: "a", parentEntryId: "root" },
+      { entryId: "b", parentEntryId: "root" },
+      { entryId: "c", parentEntryId: "a" },
+    ];
+    expect(buildRemixTree("root", edges, new Set(["a", "b", "c"]))).toEqual([{ id: "a", children: [{ id: "c", children: [] }] }, { id: "b", children: [] }]);
+  });
+
+  it("leaves out a remix that is not shown and moves its remixes up", () => {
+    const edges = [
+      { entryId: "a", parentEntryId: "root" },
+      { entryId: "c", parentEntryId: "a" },
+    ];
+    expect(buildRemixTree("root", edges, new Set(["c"]))).toEqual([{ id: "c", children: [] }]);
+    expect(buildRemixTree("root", edges, new Set())).toEqual([]);
+  });
+
+  it("stops on a loop in the data instead of running forever", () => {
+    const edges = [
+      { entryId: "a", parentEntryId: "root" },
+      { entryId: "b", parentEntryId: "a" },
+      { entryId: "a", parentEntryId: "b" },
+    ];
+    expect(buildRemixTree("root", edges, new Set(["a", "b"]))).toEqual([{ id: "a", children: [{ id: "b", children: [] }] }]);
+  });
+});
+
+describe("publishing a build", () => {
+  it("ties the run to the project so the project offers its app", async () => {
+    const ada = await mkUser("ada");
+    const run = await doneRun(ada);
+    const entryId = await publish(ada, run.id);
+    expect((await db.select().from(agentRuns).where(eq(agentRuns.id, run.id)))[0].entryId).toBe(entryId);
+    expect(await findRemixSource(db, { id: ada.id, staff: false }, entryId)).toMatchObject({ entryId, runId: run.id, liveUrl: "https://app.example/", builtWith: "ship_it" });
+  });
+
+  it("ignores a run that is not the member's, not finished, or already published", async () => {
+    const ada = await mkUser("ada");
+    const grace = await mkUser("grace");
+    const others = await doneRun(grace);
+    const running = await doneRun(ada, { status: "running" });
+    const first = await doneRun(ada);
+    const adaFirst = await publish(ada, first.id);
+    await publish(ada, others.id, "From someone else's run");
+    await publish(ada, running.id, "From a run that is still going");
+    const again = await publish(ada, first.id, "Same build, second project");
+    const rows = await db.select().from(agentRuns);
+    expect(rows.find((r) => r.id === others.id)?.entryId).toBeNull();
+    expect(rows.find((r) => r.id === running.id)?.entryId).toBeNull();
+    expect(rows.find((r) => r.id === first.id)?.entryId).toBe(adaFirst);
+    expect(await findRemixSource(db, { id: ada.id, staff: false }, again)).toBeNull();
+  });
+
+  it("offers no app for a project written by hand, a deleted project or one the viewer blocked", async () => {
+    const ada = await mkUser("ada");
+    const grace = await mkUser("grace");
+    const byHand = (await createEntry(db, ada, project({ title: "Written by hand" }))).id;
+    expect(await findRemixSource(db, { id: grace.id, staff: false }, byHand)).toBeNull();
+    const built = await publish(ada, (await doneRun(ada)).id);
+    expect(await findRemixSource(db, { id: grace.id, staff: false }, built)).not.toBeNull();
+    await db.insert(blocks).values({ userId: grace.id, blockedId: ada.id });
+    expect(await findRemixSource(db, { id: grace.id, staff: false }, built)).toBeNull();
+    await db.delete(blocks);
+    await deleteEntry(db, ada, built);
+    expect(await findRemixSource(db, { id: grace.id, staff: false }, built)).toBeNull();
+  });
+});
+
+describe("remixing", () => {
+  async function original() {
+    const ada = await mkUser("ada");
+    const run = await doneRun(ada);
+    return { ada, run, entryId: await publish(ada, run.id, "Tide table") };
+  }
+
+  it("starts a remix run from the app's finished run, as the remixer's own run", async () => {
+    const { run, entryId } = await original();
+    const grace = await mkUser("grace");
+    const remix = await startRemix(db, { id: grace.id, staff: false }, { entryId, prompt: "make it purple" });
+    expect(remix).toMatchObject({ userId: grace.id, agent: "remix", parentRunId: run.id, status: "queued", entryId: null });
+  });
+
+  it("refuses a project with no app", async () => {
+    const ada = await mkUser("ada");
+    const grace = await mkUser("grace");
+    const byHand = (await createEntry(db, ada, project())).id;
+    await expect(startRemix(db, { id: grace.id, staff: false }, { entryId: byHand, prompt: "make it purple" })).rejects.toThrow("no app to remix");
+  });
+
+  it("records a published remix one level deeper, credits the original and tells its author", async () => {
+    const { ada, run, entryId } = await original();
+    const grace = await mkUser("grace");
+    const remixRun = await doneRun(grace, { agent: "remix", parentRunId: run.id });
+    const remixId = await publish(grace, remixRun.id, "Purple tide table");
+    expect(await db.select().from(remixes)).toEqual([expect.objectContaining({ entryId: remixId, parentEntryId: entryId, runId: remixRun.id, depth: 1 })]);
+    const [note] = await db.select().from(notifications).where(eq(notifications.userId, ada.id));
+    expect(note).toMatchObject({ type: "remix", actorId: grace.id, entryId: remixId });
+
+    const origin = await loadRemixOrigin(db, { id: grace.id, staff: false }, remixId);
+    expect(origin?.parent).toMatchObject({ id: entryId, title: "Tide table", author: { id: ada.id } });
+    expect(await loadRemixOrigin(db, { id: grace.id, staff: false }, entryId)).toBeNull();
+
+    const linus = await mkUser("linus");
+    const second = await doneRun(linus, { agent: "remix", parentRunId: remixRun.id });
+    const secondId = await publish(linus, second.id, "Teal tide table");
+    expect((await db.select().from(remixes).where(eq(remixes.entryId, secondId)))[0]).toMatchObject({ parentEntryId: remixId, depth: 2 });
+  });
+
+  it("does not notify a member about their own remix or a member who blocked them", async () => {
+    const { ada, run } = await original();
+    const own = await doneRun(ada, { agent: "remix", parentRunId: run.id });
+    await publish(ada, own.id, "My own remix");
+    const grace = await mkUser("grace");
+    await db.insert(blocks).values({ userId: ada.id, blockedId: grace.id });
+    const theirs = await doneRun(grace, { agent: "remix", parentRunId: run.id });
+    await publish(grace, theirs.id, "Remix by someone blocked");
+    expect(await db.select().from(notifications).where(eq(notifications.userId, ada.id))).toEqual([]);
+    expect(await db.select().from(remixes)).toHaveLength(2);
+  });
+
+  it("says the original is gone once it is deleted or hidden", async () => {
+    const { ada, run, entryId } = await original();
+    const grace = await mkUser("grace");
+    const remixId = await publish(grace, (await doneRun(grace, { agent: "remix", parentRunId: run.id })).id, "Purple tide table");
+    await deleteEntry(db, ada, entryId);
+    expect(await loadRemixOrigin(db, { id: grace.id, staff: false }, remixId)).toEqual({ parent: null });
+  });
+
+  it("lists remixes of any depth in tree order and leaves out the ones the viewer cannot see", async () => {
+    const { run, entryId } = await original();
+    const grace = await mkUser("grace");
+    const linus = await mkUser("linus");
+    const hopper = await mkUser("hopper");
+    const graceRun = await doneRun(grace, { agent: "remix", parentRunId: run.id });
+    const graceId = await publish(grace, graceRun.id, "Purple tide table");
+    const linusId = await publish(linus, (await doneRun(linus, { agent: "remix", parentRunId: graceRun.id })).id, "Teal tide table");
+    const hopperId = await publish(hopper, (await doneRun(hopper, { agent: "remix", parentRunId: run.id })).id, "Tide table, big buttons");
+
+    const viewer = { id: hopper.id, staff: false };
+    const all = await loadRemixTree(db, viewer, entryId);
+    expect(all.map((i) => [i.id, i.depth])).toEqual([[graceId, 1], [linusId, 2], [hopperId, 1]]);
+    expect(all[0].author.legalName).toBe("GRACE");
+
+    await db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, graceId));
+    expect((await loadRemixTree(db, viewer, entryId)).map((i) => [i.id, i.depth])).toEqual([[linusId, 1], [hopperId, 1]]);
+    expect(await loadRemixTree(db, viewer, hopperId)).toEqual([]);
+  });
+
+  it("links a run only once even when called twice in a row", async () => {
+    const { ada, run } = await original();
+    const grace = await mkUser("grace");
+    const remixRun = await doneRun(grace, { agent: "remix", parentRunId: run.id });
+    const remixId = await publish(grace, remixRun.id, "Purple tide table");
+    await db.transaction((tx) => linkRunToEntry(tx, grace.id, remixRun.id, remixId));
+    expect(await db.select().from(remixes)).toHaveLength(1);
+    expect(await db.select().from(notifications).where(eq(notifications.userId, ada.id))).toHaveLength(1);
+  });
+});

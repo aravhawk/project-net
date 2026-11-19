@@ -96,6 +96,8 @@ Five agents that build with members (Ship It, Remix, Launch Kit, Portfolio, Buil
 
 **Scheduling.** `dispatchQueuedRuns` runs after a run is created, after one finishes and from the ten minute maintenance cron (`maintainAgentRuns`, which also fails overdue runs and frees places). It starts the oldest eligible run: not before its off-peak time, not while the pool's five hour window is over 16%. `settleRun` is idempotent and releases a run's place and its sandbox.
 
+**Remix.** `lib/agents/remix.ts` finds the app behind a visible project (`findRemixSource`: the author's newest finished Ship It or Remix run), starts a remix run with `parent_run_id` set to it (`startRemix`) and, when a run is published as a project (`createEntry` calls `linkRunToEntry`), claims the run for the entry, records the `remixes` row one level deeper and notifies the original's author (not for self remixes or blocked pairs). `buildRemixTree` and `loadRemixTree` feed `components/agents/remix-tree.tsx`. The runner gets the original's source through a read-only `source` token (`signing.ts`) that the member apps Worker accepts only on `GET /_source`; a remix gets its own slug (`resolveAppSlug` in `runner-launch.ts`). `/build/remix/[entryId]` is the prompt page.
+
 **Account deletion** removes runs, events, per-call rows and the ledger (`eraseAccount`), and the data export lists them.
 
 ## PWA
