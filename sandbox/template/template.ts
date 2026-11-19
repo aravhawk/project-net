@@ -1,3 +1,4 @@
+import path from "node:path";
 import { Template } from "e2b";
 import { shellQuote } from "../../lib/agents/sandbox/shell";
 import { NPM_CACHE_SEED, TEMPLATE_USER, stripSudoScript } from "../../lib/agents/sandbox/tenancy";
@@ -8,15 +9,22 @@ export const NODE_MAJOR = 24;
 /** Where Chromium lives, readable by every tenant user. */
 export const PLAYWRIGHT_BROWSERS_PATH = "/opt/pw-browsers";
 
+/** Where the runner's bundle lives, and the launcher in `PATH` that the scheduler starts (`pn-runner run.json`). */
+export const PN_RUNNER_BUNDLE = "/usr/local/lib/pn-runner/pn-runner.mjs";
+export const PN_RUNNER_BIN = "/usr/local/bin/pn-runner";
+
+/** The runner bundle, made by `pnpm --dir sandbox/runner build`. The template build copies it from here. */
+export const PN_RUNNER_DIST = "runner/dist/pn-runner.mjs";
+
 /** Packages a typical Ship It build installs, fetched once so a run's `npm install` is served from the cache. */
 export const WARM_PACKAGES = ["react", "react-dom", "vite", "@vitejs/plugin-react", "typescript", "eslint", "serve", "playwright"];
 
 /**
- * The sandbox every builder run starts from (docs/agents.md sections 3 and 7a): Node, pnpm, a warm npm cache and
- * Playwright with Chromium. The last step strips sudo from the template user (docs/agents.md section 7b), so it must stay
+ * The sandbox every builder run starts from (docs/agents.md sections 3 and 7a): Node, pnpm, a warm npm cache, Playwright
+ * with Chromium, and the runner (`pn-runner`, built from sandbox/runner). The last step strips sudo from the template user (docs/agents.md section 7b), so it must stay
  * last. Per-run tenant users are created at run time with `addTenantScript`, not here.
  */
-export const template = Template()
+export const template = Template({ fileContextPath: path.resolve(__dirname, "..") })
   .fromBaseImage()
   .runCmd(
     [
@@ -35,10 +43,17 @@ export const template = Template()
       `mkdir -p ${PLAYWRIGHT_BROWSERS_PATH} ${NPM_CACHE_SEED}`,
       "mkdir -p /tmp/warm && cd /tmp/warm && npm init -y",
       `cd /tmp/warm && npm install --cache ${NPM_CACHE_SEED} --no-audit --no-fund ${WARM_PACKAGES.join(" ")}`,
-      "cd /tmp/warm && npx playwright install --with-deps chromium",
+      "npm install -g playwright",
+      "playwright install --with-deps chromium",
       "rm -rf /tmp/warm",
       `chmod -R a+rX ${PLAYWRIGHT_BROWSERS_PATH} ${NPM_CACHE_SEED}`,
     ],
+    { user: "root" },
+  )
+  .runCmd(`mkdir -p ${path.posix.dirname(PN_RUNNER_BUNDLE)}`, { user: "root" })
+  .copy(PN_RUNNER_DIST, PN_RUNNER_BUNDLE, { user: "root", mode: 0o755 })
+  .runCmd(
+    `printf '%s\\n' '#!/bin/sh' 'exec node ${PN_RUNNER_BUNDLE} "$@"' > ${PN_RUNNER_BIN} && chmod 755 ${PN_RUNNER_BIN}`,
     { user: "root" },
   )
   .runCmd(`bash -c ${shellQuote(stripSudoScript(TEMPLATE_USER))}`, { user: "root" })

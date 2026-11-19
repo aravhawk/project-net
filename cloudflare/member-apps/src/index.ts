@@ -4,7 +4,7 @@
  * docs/agents-protocol.md.
  */
 
-import { handleDeploy } from "./deploy";
+import { handleDeploy, handleSource } from "./deploy";
 import { notFound, serveApp } from "./serve";
 import type { Env } from "./types";
 
@@ -12,6 +12,7 @@ export type { Env, R2BucketLike } from "./types";
 export { isValidSlug, RESERVED_SLUGS } from "./slug";
 
 const DEPLOY_PREFIX = "/_deploy/";
+const SOURCE_PREFIX = "/_source/";
 
 const worker = {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -29,10 +30,12 @@ const worker = {
         const slug = host.slice(0, -(domain.length + 1));
         return slug.includes(".") ? notFound(env) : serveApp(request, env, slug, url.pathname);
       }
-      return url.pathname.startsWith(DEPLOY_PREFIX) ? handleDeploy(request, env, url, url.pathname.slice(DEPLOY_PREFIX.length)) : notFound(env);
+      if (url.pathname.startsWith(DEPLOY_PREFIX)) return handleDeploy(request, env, url, url.pathname.slice(DEPLOY_PREFIX.length));
+      return url.pathname.startsWith(SOURCE_PREFIX) ? handleSource(request, env, url.pathname.slice(SOURCE_PREFIX.length)) : notFound(env);
     }
 
     if (url.pathname.startsWith(DEPLOY_PREFIX)) return handleDeploy(request, env, url, url.pathname.slice(DEPLOY_PREFIX.length));
+    if (url.pathname.startsWith(SOURCE_PREFIX)) return handleSource(request, env, url.pathname.slice(SOURCE_PREFIX.length));
     const [, slug, ...rest] = url.pathname.split("/");
     if (!slug) return notFound(env);
     if (rest.length === 0) return new Response(null, { status: 308, headers: { location: `/${slug}/${url.search}` } });
