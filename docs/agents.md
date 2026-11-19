@@ -114,7 +114,15 @@ Benchmark against the best agent UIs (Claude.ai/Claude Code, Cursor agent, v0, L
 6. Build Weekends (themes, rooms, voting with the Signal, winners and reserve-funded rewards).
 Not in scope: Pro billing (comes after usage data exists), DMs (separate spec), server-side member apps.
 
-## 7. Hosting for agents (decided 2026-11-18)
+## 7a. Revision 2026-11-18 7:00 PM (Arav): no Fly, no credits applications, all free tier
+- No separate worker machine. The agent loop (Pi SDK) runs INSIDE each run's E2B sandbox, started as a background process by the app's server action.
+- The Go key never enters the sandbox: the sandbox's model client points at a PN LLM proxy (a Cloudflare Worker on the free plan, streaming, so no Netlify timeout) with a short-lived per-run token. The proxy checks the run's budget, forwards to Go, records `opencode.allowance` and tokens, and posts agent events back to PN. Proxy host added to the sandbox egress allowlist.
+- E2B Hobby (free, $100 one-time credit) only: max 1 h per session, 10 concurrent sandboxes → queue the rest in Postgres. Sizing 2 vCPU / 4 GB (Ship It), 1 vCPU for Launch Kit steps. One sandbox per run (no multi-user sandboxes: E2B bills per second, so sharing saves nothing and would let one member's code read another's).
+- Portfolio, posts, themes and recaps (no code execution) run in the Cloudflare Worker too, with no sandbox.
+- Member apps: Cloudflare free (R2 + one Worker). Free URL option: path-based on workers.dev; per-app subdomains need a ~$10/yr domain (Arav decides).
+- No startup-credit applications: PN is separate from 2ALabz.
+
+## 7. Hosting for agents (original, superseded where 7a differs) (decided 2026-11-18)
 - **Sandboxes: E2B** (`e2b` TS SDK). Template: Node 24, pnpm, npm cache, Playwright + Chromium baked in. Egress allowlist: registry.npmjs.org, github.com, *.github.com, *.githubusercontent.com, codeload.github.com; DNS locked down (E2B leaves 8.8.8.8 open by default, so disable it and list the hosts). Pause/resume for edits, a snapshot for Remix forks. Preview via the per-port URL. ~$16.60/mo at 500 × 12 min; $100 signup credit, then apply to E2B for Startups ($20k). Free plan limits: 1 h sessions, 10 concurrent → queue beyond 10.
 - **Second adapter: Daytona** (key already in Arav's vault; $200 + $10k Startup Grid). Custom egress lists need a $500 top-up, so it's the fallback only.
 - **Agent worker: Fly.io**, one machine (shared 1 vCPU, 1 GB, ~$6/mo), `worker/` Dockerfile + fly.toml. Queue: pg-boss or SKIP LOCKED on Neon; checkpoint after each step; hard kill at 25 min. Holds the Go, E2B and GitHub App secrets.
