@@ -331,7 +331,7 @@ async function handleEvents(request: Request, env: Env, runId: string): Promise<
   return new Response(null, { status: 204 });
 }
 
-export default {
+const worker = {
   async fetch(request: Request, env: Env, ctx: WorkerContext): Promise<Response> {
     const { pathname } = new URL(request.url);
 
@@ -358,3 +358,5 @@ export default {
     return pathname === "/events" ? handleEvents(request, env, runId) : handleChat(request, env, ctx, runId);
   },
 };
+
+export default worker;
