@@ -1,0 +1,52 @@
+# Member apps Worker
+
+Serves the static builds that the builder agents deploy, one app per slug, from an R2 bucket. It never sets or reads cookies. The contract is [docs/agents-protocol.md](../../docs/agents-protocol.md); the code is in `src/`.
+
+## Layout in R2
+
+```
+apps/<slug>/live.json                  { version, files, bytes, deployedAt }
+apps/<slug>/<version>/<path>           one file of one version
+```
+
+A request for `/<path>` reads `live.json` for the version, then the file. A path with no extension and no file falls back to `index.html`. Committing a version rewrites `live.json` in one write, so the switch is atomic, and then deletes every version except the new one and the previous one.
+
+## Serving modes
+
+- `APPS_MODE = "path"`: `https://<worker>.<account>.workers.dev/<slug>/<path>`. Free, nothing to buy. Member apps share the workers.dev origin, so one app can read another app's browser storage. Use subdomain mode before opening this up to members.
+- `APPS_MODE = "subdomain"`: `https://<slug>.<APPS_DOMAIN>/<path>`. Each app gets its own origin. It needs a domain on Cloudflare, separate from `theprojectnet.com` and `joinpn.com`.
+
+The deploy API lives on the apex or the workers.dev host in both modes. On an app's own host `/_deploy` is not routed, so member code cannot reach it.
+
+## Deploy API
+
+`PUT /_deploy/<slug>/<version>/<path>` and `POST /_deploy/<slug>/<version>/commit` take `Authorization: Bearer <deploy token>` for that slug. `DELETE /_deploy/<slug>` takes the signed headers (`x-pn-timestamp`, `x-pn-signature`) over the body `{"slug":"<slug>"}`. Limits: 2 MB per file, 25 MB and 500 files per version.
+
+## Settings
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `AGENT_PROXY_SECRET` | secret | The same value the app and the proxy have. |
+| `APPS_MODE` | var | `path` or `subdomain`. |
+| `APPS_DOMAIN` | var | The apps domain in subdomain mode, for example `pnapps.example`. |
+| `PN_APP_URL` | var | Origin of the app, used for `frame-ancestors`. |
+| `APPS` | R2 binding | Bucket `pn-member-apps`. |
+
+## Deploy
+
+Run these from this directory. R2 asks for a payment method before it can be enabled on an account; the free allowance (10 GB stored, 1 million writes and 10 million reads a month) covers this use.
+
+```bash
+npx wrangler login
+npx wrangler r2 bucket create pn-member-apps
+npx wrangler deploy
+npx wrangler secret put AGENT_PROXY_SECRET
+```
+
+`wrangler deploy` prints the Worker address. Give it to the app as the apps deploy URL. In path mode, apps then live at `<that address>/<slug>/`.
+
+For subdomain mode, add the domain to Cloudflare, edit `wrangler.toml` (set `APPS_MODE = "subdomain"`, `APPS_DOMAIN`, and uncomment the `[[routes]]` block), run `npx wrangler deploy` again, and add a proxied DNS record `*` (an `AAAA` record for `100::` works) so the wildcard reaches the Worker. The apex of the domain does not match `*.<domain>`, so keep deploying through the workers.dev address.
+
+## Develop
+
+`pnpm vitest run cloudflare/member-apps --pool=forks --maxWorkers=1` runs the tests from the repository root. `npx wrangler deploy --dry-run --outdir /tmp/out` builds the bundle without uploading it.

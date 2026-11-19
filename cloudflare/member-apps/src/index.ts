@@ -1,0 +1,43 @@
+/**
+ * The member-apps Worker. Serves static builds that the builder agents deploy into R2, one app per slug, and accepts
+ * those deploys. It never sets or reads cookies, so member code cannot reach anything of ours. The contract is
+ * docs/agents-protocol.md.
+ */
+
+import { handleDeploy } from "./deploy";
+import { notFound, serveApp } from "./serve";
+import type { Env } from "./types";
+
+export type { Env, R2BucketLike } from "./types";
+export { isValidSlug, RESERVED_SLUGS } from "./slug";
+
+const DEPLOY_PREFIX = "/_deploy/";
+
+const worker = {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const subdomainMode = env.APPS_MODE === "subdomain";
+    if (!subdomainMode && env.APPS_MODE !== "path") return new Response("The apps Worker is not configured.", { status: 500 });
+    if (!env.AGENT_PROXY_SECRET || !env.PN_APP_URL || (subdomainMode && !env.APPS_DOMAIN)) {
+      return new Response("The apps Worker is not configured.", { status: 500 });
+    }
+
+    if (subdomainMode) {
+      const domain = env.APPS_DOMAIN!.toLowerCase();
+      const host = url.hostname.toLowerCase();
+      if (host.endsWith(`.${domain}`)) {
+        const slug = host.slice(0, -(domain.length + 1));
+        return slug.includes(".") ? notFound(env) : serveApp(request, env, slug, url.pathname);
+      }
+      return url.pathname.startsWith(DEPLOY_PREFIX) ? handleDeploy(request, env, url, url.pathname.slice(DEPLOY_PREFIX.length)) : notFound(env);
+    }
+
+    if (url.pathname.startsWith(DEPLOY_PREFIX)) return handleDeploy(request, env, url, url.pathname.slice(DEPLOY_PREFIX.length));
+    const [, slug, ...rest] = url.pathname.split("/");
+    if (!slug) return notFound(env);
+    if (rest.length === 0) return new Response(null, { status: 308, headers: { location: `/${slug}/${url.search}` } });
+    return serveApp(request, env, slug, rest.join("/"));
+  },
+};
+
+export default worker;
