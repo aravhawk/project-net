@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The runner's esbuild bundle, which is not committed.
+    "sandbox/runner/dist/**",
   ]),
 ]);
 

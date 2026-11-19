@@ -37,6 +37,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm --dir sandbox/runner install --frozen-lockfile
+      - run: pnpm --dir sandbox/runner typecheck
 
   test:
     name: test (${{ matrix.shard }}/4)
@@ -54,6 +56,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir sandbox/runner install --frozen-lockfile
       - run: pnpm vitest run --pool=forks --maxWorkers=2 --shard=${{ matrix.shard }}/4
         env:
           NODE_OPTIONS: --max-old-space-size=4096

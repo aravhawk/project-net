@@ -68,6 +68,24 @@ Source (same host rules as `/_deploy`: the apex or workers.dev host only, never 
 
 Slugs are `[a-z0-9][a-z0-9-]{2,38}`; `_deploy`, `www`, `api`, `admin` and other reserved words are refused.
 
+## Runner (`sandbox/runner`, installed in the sandbox as `pn-runner`)
+
+`pn-runner <path to run.json>` runs one Ship It run in its working directory (the tenant's `app` folder). `run.json` is a `RunnerConfig` (`lib/agents/runner-config.ts`); the run token is the `PN_RUN_TOKEN` environment variable. A relative path is looked up in the working directory first, then in `$HOME`. Exit code 0 means the app is live and `done` was sent; 1 means the run failed, after an `error` event whenever the proxy could be reached (a bad `run.json` or a missing token exits 1 with only a line on stderr).
+
+Model calls use the Pi coding agent SDK (`@earendil-works/pi-coding-agent`) with one OpenAI compatible provider at `<proxyUrl>/v1`, the run token as its key and the role names `plan`, `build` and `rescue` as model ids. Pi's `bash`, `read`, `write` and `edit` tools run in the sandbox. The flow:
+
+1. **Edit only.** Download `GET <appsUrl>/_source/<source.slug>` with `source.token`, unpack it, run `npm install`.
+2. **Plan.** One call with no tools (role `plan`; role `build` for an edit) that answers a JSON checklist of 3 to 6 steps (1 to 3 for an edit). Events: `status` "Planning", `reasoning`, then `plan` and `step` active.
+3. **Build loop.** A Pi session with role `build` and a `complete_step(stepId)` tool that emits `step` events. Tool calls become `tool` events (kind `bash`, `install`, `git`, `read`, `write`, `edit` or `search`, with label, detail, duration, error and truncated output), writes and edits also `file` events with a unified patch, command output `log` events (at most ten a second), streamed text `message` events. Caps come from `caps` (steps are tool calls, minutes are wall clock). Three identical calls in a row, or fifteen calls with no file changed, hand the work once to a fresh session with role `rescue`; a second loop, or a cap, stops the run with an `error`. A model call answered 402 means the member's usage is spent: `error` with `retryable: false`. Any other model failure is retryable.
+4. **Build.** `npm run build` (up to two fixes sent back into the loop, then the rescue if it was not used yet) must leave `dist/index.html`.
+5. **Publish.** Serve `dist` on the first free port of `ports`, emit `preview` with `previewUrl` when there is one (`reload: true` for an edit), screenshot the page at 1280 by 800 with Playwright into `dist/_pn/cover.png`, `PUT` every file of `dist` to `/_deploy/<slug>/<version>/<path>`, `POST` the commit, then emit `screenshot` with `<appUrl>_pn/cover.png` (it only resolves once the version is live, so it is sent after the commit). A failed screenshot is logged and skipped; it never fails the run.
+6. **Save the source.** `PUT <appsUrl>/_source/<slug>` with the project (without `node_modules`, `dist`, `.git`) as a `.tar.gz` of at most 5 MB. Over the limit it drops lockfiles and tries again, then fails with a plain error.
+7. `done` with `liveUrl` = `appUrl` and a one sentence summary.
+
+Events go to `POST <proxyUrl>/events` (bearer run token, `{ events }`, at most 50 and 240 KB a call) in batches every 250 ms. A 5xx, a 429 or a network error is retried with a doubling delay before anything later is sent, so order holds; text chunks of one block and consecutive log lines are joined while they wait. A batch that fails for two minutes, or that the proxy refuses with another 4xx, is dropped and logged to stderr, and the run goes on. The runner flushes before it exits and waits at most 20 seconds for that.
+
+Two variables exist only for tests: `RUNNER_BUILD_COMMAND` replaces `npm run build` and `RUNNER_INSTALL_COMMAND` replaces the install of an edit.
+
 ## Events (`lib/agents/events.ts`)
 
 The runner posts a stream of `AgentEvent` values; the app stores them in `agent_events` (`seq`, `kind`, `payload`) and the run page folds them with `lib/agents/run-view.ts`.
