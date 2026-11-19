@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { mkdir } from "node:fs/promises";
@@ -43,7 +44,7 @@ function loadPlaywright(): PlaywrightLike {
 
 /** Takes a PNG of the page with the template's Chromium. */
 export const playwrightScreenshot: ScreenshotFn = async ({ url, file, width, height }) => {
-  process.env.PLAYWRIGHT_BROWSERS_PATH ??= DEFAULT_BROWSERS_PATH;
+  if (!process.env.PLAYWRIGHT_BROWSERS_PATH && existsSync(DEFAULT_BROWSERS_PATH)) process.env.PLAYWRIGHT_BROWSERS_PATH = DEFAULT_BROWSERS_PATH;
   const playwright = loadPlaywright();
   const browser = await playwright.chromium.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage"] });
   try {

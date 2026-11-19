@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -222,13 +222,12 @@ describe("PiEventMapper", () => {
     expect(events.filter((e) => e.kind === "message" && e.done)).toHaveLength(1);
   });
 
-  it("never reads a file it cannot, and ignores unknown events", () => {
+  it("ignores unknown events and a call it never saw start", () => {
     const m = mapper();
     m.handle({ type: "queue_update" });
     m.handle({ type: "message_update" });
     m.handle({ type: "tool_execution_end", toolCallId: "ghost", toolName: "bash", result: text(""), isError: false });
     expect(events).toEqual([]);
-    expect(readFileSync).toBeDefined();
   });
 });
 

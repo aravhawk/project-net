@@ -25,7 +25,6 @@ function harness(scripts: Script[]) {
     const script = scripts[index++];
     const listeners = new Set<(e: PiEventLike) => void>();
     let aborted = false;
-    let wake: (() => void) | null = null;
     let outcome: { text: string; error?: string } = { text: "" };
     return {
       session: {
@@ -43,7 +42,6 @@ function harness(scripts: Script[]) {
         },
         abort: async () => {
           aborted = true;
-          wake?.();
         },
       },
       lastOutcome: () => outcome,

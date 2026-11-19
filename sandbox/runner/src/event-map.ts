@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Pi's event union is far wider than the few fields read here, so they are read loosely on purpose. */
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { AgentEvent, ToolKind } from "../../../lib/agents/events";
@@ -6,7 +7,7 @@ import { cleanCopy, clip } from "./copy";
 import { LogBatcher } from "./log-batcher";
 
 /** The part of a Pi session event this file reads. The real events are a wider union; unknown ones are ignored. */
-export type PiEventLike = { type: string; [key: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+export type PiEventLike = { type: string; [key: string]: any };
 
 export type ToolInfo = { kind: ToolKind; label: string; detail?: string; verb: string; path?: string };
 
@@ -29,7 +30,7 @@ export function relativePath(cwd: string, value: string): string {
 const firstLine = (text: string) => text.split("\n", 1)[0].trim();
 
 /** Chooses the row kind, label, mono detail and status verb for a Pi tool call. */
-export function classifyTool(name: string, args: Record<string, any> | undefined, cwd = process.cwd()): ToolInfo { // eslint-disable-line @typescript-eslint/no-explicit-any
+export function classifyTool(name: string, args: Record<string, any> | undefined, cwd = process.cwd()): ToolInfo {
   const input = args ?? {};
   const file = typeof input.path === "string" ? relativePath(cwd, input.path) : undefined;
   const base = file ? path.posix.basename(file) : "";
@@ -58,8 +59,8 @@ export function classifyTool(name: string, args: Record<string, any> | undefined
   }
 }
 
-function resultText(result: any): string { // eslint-disable-line @typescript-eslint/no-explicit-any
-  const parts: any[] = Array.isArray(result?.content) ? result.content : []; // eslint-disable-line @typescript-eslint/no-explicit-any
+function resultText(result: any): string {
+  const parts: any[] = Array.isArray(result?.content) ? result.content : [];
   return parts
     .filter((p) => p?.type === "text" && typeof p.text === "string")
     .map((p) => p.text)
@@ -85,7 +86,7 @@ export type MapperOptions = {
   hidden?: readonly string[];
 };
 
-type OpenCall = { name: string; args: any; info: ToolInfo; before: string | null; startedAt: number; logged: string; logChars: number }; // eslint-disable-line @typescript-eslint/no-explicit-any
+type OpenCall = { name: string; args: any; info: ToolInfo; before: string | null; startedAt: number; logged: string; logChars: number };
 
 function readText(file: string): string | null {
   try {
@@ -210,7 +211,7 @@ export class PiEventMapper {
     return block;
   }
 
-  private onToolStart(callId: string, name: string, args: any): void { // eslint-disable-line @typescript-eslint/no-explicit-any
+  private onToolStart(callId: string, name: string, args: any): void {
     this.o.onToolStart?.({ name, args });
     if (this.o.hidden?.includes(name)) return;
     const info = classifyTool(name, args, this.o.cwd);
@@ -220,7 +221,7 @@ export class PiEventMapper {
     this.o.emit({ kind: "tool", callId, tool: info.kind, label: cleanCopy(info.label), detail: info.detail, state: "running" });
   }
 
-  private onToolUpdate(callId: string, partial: any): void { // eslint-disable-line @typescript-eslint/no-explicit-any
+  private onToolUpdate(callId: string, partial: any): void {
     const call = this.calls.get(callId);
     if (!call || (call.info.kind !== "bash" && call.info.kind !== "install" && call.info.kind !== "git")) return;
     const text = resultText(partial);
@@ -242,7 +243,7 @@ export class PiEventMapper {
     this.logs.add(delta, callId);
   }
 
-  private onToolEnd(callId: string, name: string, result: any, isError: boolean, durationMs: number | undefined): void { // eslint-disable-line @typescript-eslint/no-explicit-any
+  private onToolEnd(callId: string, name: string, result: any, isError: boolean, durationMs: number | undefined): void {
     const call = this.calls.get(callId);
     if (!call) {
       this.o.onToolEnd?.({ name, args: undefined, isError, changed: false });

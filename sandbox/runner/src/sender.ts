@@ -27,13 +27,14 @@ const size = (event: AgentEvent) => Buffer.byteLength(JSON.stringify(event));
 /** Joins an event to the one before it when both continue the same text block or the same stream of output. */
 function merge(previous: AgentEvent | undefined, next: AgentEvent): AgentEvent | null {
   if (!previous || previous.kind !== next.kind) return null;
-  if ((next.kind === "reasoning" || next.kind === "message") && (previous as typeof next).id === next.id) {
-    const before = previous as typeof next;
-    if (before.done) return null;
-    return { ...next, text: before.text + next.text, ...(next.kind === "reasoning" ? { ms: next.ms ?? (before as typeof next).ms } : {}) } as AgentEvent;
+  if (next.kind === "reasoning" && previous.kind === "reasoning" && previous.id === next.id && !previous.done) {
+    return { ...next, text: previous.text + next.text, ms: next.ms ?? previous.ms };
   }
-  if (next.kind === "log" && (previous as typeof next).stream === next.stream) {
-    return { ...next, text: (previous as typeof next).text + next.text };
+  if (next.kind === "message" && previous.kind === "message" && previous.id === next.id && !previous.done) {
+    return { ...next, text: previous.text + next.text };
+  }
+  if (next.kind === "log" && previous.kind === "log" && previous.stream === next.stream) {
+    return { ...next, text: previous.text + next.text };
   }
   return null;
 }
@@ -151,8 +152,24 @@ export class EventSender {
     }
   }
 
-  /** Sends everything queued, then resolves. Gives up on a dead proxy after the give up time rather than hanging. */
-  async flush(): Promise<void> {
+  /**
+   * Sends everything queued, then resolves. A dead proxy cannot hold it past `timeoutMs` (when given) or past the give up
+   * time of the batch being sent.
+   */
+  async flush(timeoutMs?: number): Promise<void> {
+    if (timeoutMs === undefined) return this.drainAll();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        this.o.log(`pn-runner: gave up sending ${this.queue.length} queued events`);
+        resolve();
+      }, timeoutMs);
+    });
+    await Promise.race([this.drainAll(), expired]);
+    clearTimeout(timer);
+  }
+
+  private async drainAll(): Promise<void> {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;

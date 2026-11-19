@@ -6,6 +6,9 @@ import { makeCreateSession } from "./pi";
 import { runShipIt } from "./run";
 import { EventSender } from "./sender";
 
+/** The most the run waits at its end for queued events to reach the proxy. */
+const FLUSH_TIMEOUT_MS = 20_000;
+
 /** Reads run.json from the path given, or from the home directory when the path is relative and not in the working directory. */
 async function readConfig(file: string): Promise<unknown> {
   const candidates = path.isAbsolute(file) ? [file] : [path.resolve(file), path.join(os.homedir(), file)];
@@ -51,7 +54,7 @@ async function main(): Promise<number> {
   const cwd = process.cwd();
   const stop = async () => {
     sender.push({ kind: "error", message: "The build was stopped before it finished.", retryable: true });
-    await sender.flush();
+    await sender.flush(FLUSH_TIMEOUT_MS);
     process.exit(1);
   };
   process.once("SIGTERM", stop);
@@ -65,7 +68,7 @@ async function main(): Promise<number> {
     buildCommand: process.env.RUNNER_BUILD_COMMAND || undefined,
     installCommand: process.env.RUNNER_INSTALL_COMMAND || undefined,
   });
-  await sender.flush();
+  await sender.flush(FLUSH_TIMEOUT_MS);
   return ok ? 0 : 1;
 }
 

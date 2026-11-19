@@ -23,11 +23,11 @@ export type FakeLlm = {
   close(): Promise<void>;
 };
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(req: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
 }
@@ -66,12 +66,12 @@ async function streamTurn(res: ServerResponse, model: string, turn: FakeTurn) {
  * A stand-in for the LLM proxy's `POST /v1/chat/completions`: streams scripted turns for each role (the request's
  * `model`) and answers 500 for a role with nothing left, so a runaway loop ends the test instead of hanging it.
  */
-export async function startFakeLlm(handlers: { events?: (req: IncomingMessage, body: string, res: ServerResponse) => boolean } = {}): Promise<FakeLlm> {
+export async function startFakeLlm(handlers: { extra?: (req: IncomingMessage, body: Buffer, res: ServerResponse) => boolean | Promise<boolean> } = {}): Promise<FakeLlm> {
   const fake: FakeLlm = { url: "", requests: [], script: {}, close: async () => undefined };
   const server: Server = createServer(async (req, res) => {
     const body = await readBody(req);
     if (req.url === "/v1/chat/completions" && req.method === "POST") {
-      const parsed = JSON.parse(body);
+      const parsed = JSON.parse(body.toString("utf8"));
       const request: RecordedRequest = { role: parsed.model, authorization: req.headers.authorization, body: parsed };
       fake.requests.push(request);
       const next = fake.script[parsed.model]?.shift();
@@ -87,7 +87,7 @@ export async function startFakeLlm(handlers: { events?: (req: IncomingMessage, b
       await streamTurn(res, parsed.model, turn);
       return;
     }
-    if (handlers.events?.(req, body, res)) return;
+    if (await handlers.extra?.(req, body, res)) return;
     res.writeHead(404).end();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
