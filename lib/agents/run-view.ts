@@ -4,7 +4,7 @@
  * events on load and takes one event at a time from the SSE stream. No React, no clock: callers pass the time an
  * event happened (the stored event's `at`), and a view built without times simply has no durations to show.
  */
-import type { AgentEvent, PlanStep, StoredAgentEvent, ToolKind } from "./events";
+import type { AgentEvent, ArtifactType, PlanStep, StoredAgentEvent, ToolKind } from "./events";
 
 export type StepState = "pending" | "active" | "done" | "failed";
 export type PlanStepView = PlanStep & { state: StepState };
@@ -52,6 +52,9 @@ export type TimelineEntry = ReasoningItem | ToolItem | ReadGroupItem | MessageIt
 export type LogLine = { stream: "stdout" | "stderr"; text: string };
 export type ScreenshotView = { url: string; width?: number; height?: number };
 
+/** A finished piece of Launch Kit work. The latest artifact of a name replaces the earlier one. */
+export type ArtifactView = { type: ArtifactType; name: string; label?: string; text?: string; bytes?: number; width?: number; height?: number };
+
 export type RunStatus = "idle" | "running" | "needs_input" | "done" | "error";
 export type RunTerminal = "done" | "error" | "needs_input";
 
@@ -67,6 +70,7 @@ export type RunView = {
   totals: { additions: number; deletions: number };
   preview: { url: string | null; reloads: number };
   screenshots: ScreenshotView[];
+  artifacts: ArtifactView[];
   logs: LogLine[];
   question: string | null;
   result: { liveUrl?: string; repoUrl?: string; summary?: string } | null;
@@ -88,6 +92,7 @@ export const EMPTY_RUN_VIEW: RunView = {
   totals: { additions: 0, deletions: 0 },
   preview: { url: null, reloads: 0 },
   screenshots: [],
+  artifacts: [],
   logs: [],
   question: null,
   result: null,
@@ -294,6 +299,11 @@ export function applyEvent(view: RunView, event: AgentEvent, at?: number): RunVi
       return { ...next, preview: { url: event.url, reloads: view.preview.reloads + (event.reload ? 1 : 0) } };
     case "screenshot":
       return { ...next, screenshots: [...view.screenshots, { url: event.url, width: event.width, height: event.height }] };
+    case "artifact": {
+      const { kind: _kind, ...artifact } = event;
+      const others = view.artifacts.filter((a) => a.name !== event.name);
+      return { ...next, artifacts: [...others, artifact] };
+    }
     case "message": {
       const timeline = upsertText<MessageItem>(next.timeline, "message", event.id, (prev) => ({
         type: "message",

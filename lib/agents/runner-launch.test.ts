@@ -56,6 +56,7 @@ describe("buildRunnerConfig", () => {
       agent: "ship_it",
       version: run.id,
       source: null,
+      launchKit: null,
       caps: { steps: 120, minutes: 20 },
       ports: { start: 3100, end: 3199 },
       previewUrl: "https://3100-sbx1.e2b.app",

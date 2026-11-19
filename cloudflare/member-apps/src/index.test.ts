@@ -520,3 +520,52 @@ describe("saved source", () => {
     expect(bucket.keys()).toEqual(["private/my-appx/source.tgz"]);
   });
 });
+
+describe("artifacts", () => {
+  const putArtifact = async (slug: string, name: string, body: BodyInit | null, token?: string | null) => {
+    const bearer = token === undefined ? await deployToken(slug) : token;
+    return run(new Request(`${PATH_HOST}/_artifact/${slug}/${name}`, { method: "PUT", headers: bearer ? { authorization: `Bearer ${bearer}` } : {}, body }));
+  };
+  const getArtifact = async (slug: string, name: string, token?: string | null) => {
+    const bearer = token === undefined ? await deployToken(slug) : token;
+    return run(new Request(`${PATH_HOST}/_artifact/${slug}/${name}`, { headers: bearer ? { authorization: `Bearer ${bearer}` } : {} }));
+  };
+
+  it("stores a file privately and reads it back with its content type", async () => {
+    expect((await putArtifact("lk-abc123", "demo.gif", "GIF89a-bytes")).status).toBe(204);
+    expect(bucket.keys()).toEqual(["private/lk-abc123/artifacts/demo.gif"]);
+    const res = await getArtifact("lk-abc123", "demo.gif");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/gif");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.text()).toBe("GIF89a-bytes");
+  });
+
+  it("needs the deploy token of the same slug, and answers 404 for a missing file", async () => {
+    expect((await putArtifact("lk-abc123", "demo.gif", "x", null)).status).toBe(401);
+    expect((await putArtifact("lk-abc123", "demo.gif", "x", await deployToken("other-app"))).status).toBe(403);
+    expect((await getArtifact("lk-abc123", "demo.gif", await deployToken("other-app"))).status).toBe(403);
+    const missing = await getArtifact("lk-abc123", "cover.png");
+    expect(missing.status).toBe(404);
+    expect((await jsonOf(missing)).error?.code).toBe("no_artifact");
+  });
+
+  it("refuses odd names, nested paths, other methods and files over 8 MB", async () => {
+    for (const name of ["..", "a%2Fb.png", "Demo.gif", ".hidden", "a/b.png"]) {
+      expect((await putArtifact("lk-abc123", name, "x")).status).toBe(400);
+    }
+    const wrong = await run(new Request(`${PATH_HOST}/_artifact/lk-abc123/demo.gif`, { method: "DELETE", headers: { authorization: `Bearer ${await deployToken("lk-abc123")}` } }));
+    expect(wrong.status).toBe(405);
+    const big = await putArtifact("lk-abc123", "demo.gif", new Uint8Array(8 * 1024 * 1024 + 1));
+    expect(big.status).toBe(413);
+    expect((await putArtifact("lk-abc123", "demo.gif", new Uint8Array(8 * 1024 * 1024))).status).toBe(204);
+  });
+
+  it("is never served as part of an app and goes with the app's signed delete", async () => {
+    await putArtifact("lk-abc123", "demo.gif", "x");
+    await putArtifact("lk-abc1234", "demo.gif", "y");
+    expect((await get(`${PATH_HOST}/lk-abc123/demo.gif`)).status).toBe(404);
+    expect((await signedDelete("lk-abc123")).status).toBe(200);
+    expect(bucket.keys()).toEqual(["private/lk-abc1234/artifacts/demo.gif"]);
+  });
+});

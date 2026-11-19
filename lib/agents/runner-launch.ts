@@ -89,6 +89,7 @@ export async function buildRunnerConfig(
     deployToken,
     source: !parentSlug ? null : remix ? { token: await signToken(secret, "source", parentSlug, RUN_TOKEN_TTL_SECONDS), slug: parentSlug } : { token: deployToken, slug: parentSlug },
     previewUrl,
+    launchKit: null,
     caps: run.agent === "ship_it" ? (edit ? STEP_CAPS.edit : STEP_CAPS.ship_it) : STEP_CAPS[run.agent],
     ports: { start: tenant.portStart, end: tenant.portEnd },
   };

@@ -66,6 +66,10 @@ Source (same host rules as `/_deploy`: the apex or workers.dev host only, never 
 - `GET /_source/<slug>`: answers `200` with `content-type: application/gzip`, or `404` when none is saved. It also takes a `source` token (read only, subject = slug), which `PUT` and `/_deploy` refuse.
 - An edit's runner reads with `config.source.token` (a token for the source app's slug) and writes with `config.deployToken` (a token for the app it publishes). For an edit these are the same slug and the token is a deploy token; for a remix they differ, and the source token is a `source` token, so a remix can copy the original but never write to it.
 
+Artifacts (files a run makes for its member, which are not part of an app):
+
+- `PUT /_artifact/<slug>/<name>` stores the body (8 MB at most) at R2 key `private/<slug>/artifacts/<name>` and answers `204`. `GET /_artifact/<slug>/<name>` answers `200` with the stored bytes, a content type from the extension and `cache-control: no-store`, or `404`. Both take the deploy token whose subject is the slug (the runner writes with its own; the app mints one to read for a member). `<name>` is `[a-z0-9][a-z0-9._-]{0,59}`. Same host rules as `/_deploy`. The signed delete of the app removes them too.
+
 Slugs are `[a-z0-9][a-z0-9-]{2,38}`; `_deploy`, `www`, `api`, `admin` and other reserved words are refused.
 
 ## Runner (`sandbox/runner`, installed in the sandbox as `pn-runner`)
@@ -85,6 +89,12 @@ Model calls use the Pi coding agent SDK (`@earendil-works/pi-coding-agent`) with
 Events go to `POST <proxyUrl>/events` (bearer run token, `{ events }`, at most 50 and 240 KB a call) in batches every 250 ms. A 5xx, a 429 or a network error is retried with a doubling delay before anything later is sent, so order holds; text chunks of one block and consecutive log lines are joined while they wait. A batch that fails for two minutes, or that the proxy refuses with another 4xx, is dropped and logged to stderr, and the run goes on. The runner flushes before it exits and waits at most 20 seconds for that.
 
 Two variables exist only for tests: `RUNNER_BUILD_COMMAND` replaces `npm run build` and `RUNNER_INSTALL_COMMAND` replaces the install of an edit.
+
+## Launch Kit run (`agent: "launch_kit"`)
+
+A Launch Kit run reads a public GitHub repository the member owns and makes up to four things: a new README, a demo GIF, covers and launch posts. It gets `config.launchKit` (`lib/agents/runner-config.ts`): the repo, its default branch, a clone URL and a GitHub App installation token that can only **read this one repository** (`contents: read`, an hour long). The sandbox never holds a token that can write and never holds the app key. The run's `slug` is `lk-<six characters of the run id>` and is used only for artifacts; nothing is deployed and `appUrl` is unused.
+
+Results leave as `artifact` events (`lib/agents/events.ts`). Text ones carry the text: `readme` (the whole new README.md, at most 100 KB) and `posts` (JSON `{ "pn": string, "x": string, "linkedin": string }`). File ones (`gif`, `cover`, `chart`) are uploaded first with `PUT <appsUrl>/_artifact/<slug>/<name>` and the event names the file (`demo.gif`, `cover-1.png`, `chart.png`) with its size. The app shows them on the run page and, when the member clicks "Open pull request", reads the README and GIF back and commits them with its own installation token (the sandbox never pushes). `done` closes the run with a one sentence summary and no `liveUrl`.
 
 ## Events (`lib/agents/events.ts`)
 

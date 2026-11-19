@@ -48,12 +48,16 @@ export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 export const MAX_FILES = 500;
 export const MAX_SOURCE_BYTES = 5 * 1024 * 1024;
+export const MAX_ARTIFACT_BYTES = 8 * 1024 * 1024;
+export const ARTIFACT_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,59}$/;
 export const VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export const appPrefix = (slug: string) => `apps/${slug}/`;
 export const liveKey = (slug: string) => `apps/${slug}/live.json`;
 /** The saved source of an app: a .tar.gz of the project, outside the `apps/` prefix so nothing that serves an app can reach it. */
 export const sourceKey = (slug: string) => `private/${slug}/source.tgz`;
+/** A file a run made for its member (Launch Kit's demo GIF and covers), private like the source. */
+export const artifactPrefix = (slug: string) => `private/${slug}/artifacts/`;
 
 /** Lists every object under a prefix, following R2's pages. */
 export async function listAll(bucket: R2BucketLike, prefix: string): Promise<R2ObjectLike[]> {

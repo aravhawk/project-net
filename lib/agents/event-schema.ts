@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TOOL_KINDS, type AgentEvent } from "./events";
+import { ARTIFACT_TYPES, TOOL_KINDS, type AgentEvent } from "./events";
 
 const text = (max: number) => z.string().max(max);
 
@@ -36,6 +36,16 @@ export const agentEventSchema: z.ZodType<AgentEvent> = z.discriminatedUnion("kin
   z.object({ kind: z.literal("log"), stream: z.enum(["stdout", "stderr"]), text: text(4000) }),
   z.object({ kind: z.literal("preview"), url: z.url().max(500), reload: z.boolean().optional() }),
   z.object({ kind: z.literal("screenshot"), url: text(500), width: z.number().int().optional(), height: z.number().int().optional() }),
+  z.object({
+    kind: z.literal("artifact"),
+    type: z.enum(ARTIFACT_TYPES),
+    name: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,59}$/),
+    label: text(120).optional(),
+    text: text(100_000).optional(),
+    bytes: z.number().int().min(0).optional(),
+    width: z.number().int().min(0).optional(),
+    height: z.number().int().min(0).optional(),
+  }),
   z.object({ kind: z.literal("message"), id: text(60), text: text(8000), done: z.boolean().optional() }),
   z.object({ kind: z.literal("needs_input"), question: text(600) }),
   z.object({ kind: z.literal("done"), liveUrl: z.url().max(500).optional(), repoUrl: z.url().max(500).optional(), summary: text(1000).optional() }),

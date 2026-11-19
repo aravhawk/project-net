@@ -43,6 +43,8 @@ function validEvent(event: AgentEvent): boolean {
     case "preview":
     case "screenshot":
       return str(event.url);
+    case "artifact":
+      return str(event.name) && str(event.type);
     case "message":
       return str(event.id) && typeof event.text === "string";
     case "needs_input":

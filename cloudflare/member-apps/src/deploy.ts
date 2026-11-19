@@ -3,9 +3,12 @@ import { appUrl, contentTypeFor } from "./serve";
 import { isValidSlug } from "./slug";
 import {
   appPrefix,
+  ARTIFACT_NAME_PATTERN,
+  artifactPrefix,
   json,
   listAll,
   liveKey,
+  MAX_ARTIFACT_BYTES,
   MAX_FILE_BYTES,
   MAX_FILES,
   MAX_SOURCE_BYTES,
@@ -115,7 +118,8 @@ async function unpublish(request: Request, env: Env, slug: string): Promise<Resp
   if (named !== slug) return problem(400, "invalid_body", "The signed body must be JSON naming the same slug.");
 
   const keys = (await listAll(env.APPS, appPrefix(slug))).map((o) => o.key);
-  await deleteKeys(env, [liveKey(slug), ...keys.filter((k) => k !== liveKey(slug)), sourceKey(slug)]);
+  const artifacts = (await listAll(env.APPS, artifactPrefix(slug))).map((o) => o.key);
+  await deleteKeys(env, [liveKey(slug), ...keys.filter((k) => k !== liveKey(slug)), sourceKey(slug), ...artifacts]);
   return json(200, { ok: true, deleted: keys.length });
 }
 
@@ -167,5 +171,31 @@ export async function handleSource(request: Request, env: Env, rest: string): Pr
   if (!bytes) return problem(413, "source_too_large", `The source is at most ${MAX_SOURCE_BYTES / 1024 / 1024} MB.`);
   if (bytes.byteLength < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return problem(400, "invalid_body", "The body must be a .tar.gz file.");
   await env.APPS.put(sourceKey(slug), bytes.buffer as ArrayBuffer, { httpMetadata: { contentType: "application/gzip" } });
+  return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+}
+
+/**
+ * A file a run made for its member. `rest` is "<slug>/<name>". PUT and GET both take the deploy token of that slug: the
+ * runner writes with its own, and the app reads with one it mints for the member's request. Stored privately, so nothing
+ * that serves an app can reach it, and removed with the app.
+ */
+export async function handleArtifact(request: Request, env: Env, rest: string): Promise<Response> {
+  const [slug, name, ...extra] = rest.split("/");
+  if (!isValidSlug(slug)) return problem(400, "invalid_slug", "The slug is not allowed.");
+  if (!name || extra.length > 0 || !ARTIFACT_NAME_PATTERN.test(name)) return problem(400, "invalid_name", "The file name is not allowed.");
+  if (request.method !== "PUT" && request.method !== "GET") return problem(405, "method_not_allowed", "Use GET or PUT.", { allow: "GET, PUT" });
+  const denied = await checkDeployToken(request, env, slug);
+  if (denied) return denied;
+
+  const key = `${artifactPrefix(slug)}${name}`;
+  if (request.method === "GET") {
+    const object = await env.APPS.get(key);
+    if (!object) return problem(404, "no_artifact", "This file does not exist.");
+    return new Response(object.body, { headers: { "content-type": contentTypeFor(name), "content-length": String(object.size), "cache-control": "no-store" } });
+  }
+
+  const bytes = await readLimited(request, MAX_ARTIFACT_BYTES);
+  if (!bytes) return problem(413, "artifact_too_large", `A file is at most ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB.`);
+  await env.APPS.put(key, bytes.buffer as ArrayBuffer, { httpMetadata: { contentType: contentTypeFor(name) } });
   return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
 }
