@@ -122,6 +122,15 @@ Not in scope: Pro billing (comes after usage data exists), DMs (separate spec), 
 - Member apps: Cloudflare free (R2 + one Worker). Free URL option: path-based on workers.dev; per-app subdomains need a ~$10/yr domain (Arav decides).
 - No startup-credit applications: PN is separate from 2ALabz.
 
+### 7b. Overflow sharing (Arav, 2026-11-18 7:04 PM)
+When all 10 E2B sandboxes are busy (or E2B returns a CPU/RAM/rate limit), a new run joins an existing sandbox instead of queuing:
+- Each tenant runs as its own unprivileged Linux user (useradd per run, home chmod 700, no sudo: strip the template user's sudo rights), its own working dir, its own port range, and an env with only its run token.
+- Per-tenant limits: cgroup or `prlimit`/`systemd-run --scope` with CPU quota and memory max (e.g. 2 GB each), process count cap, and disk quota where possible.
+- Max 2 tenants per sandbox (4 GB RAM), so max 20 concurrent runs. Past that, queue, and the UI says so plainly: a "High load" status on /build and the run page, with the member's queue position and an estimated start time (from the median run length). Queued runs cost nothing until they start, and the member can cancel.
+- Only join a sandbox with at least 25 min of its 1 h life left. Snapshot/pause can't be per-tenant, so shared runs skip pause-to-resume edits and rebuild from the repo on the next edit.
+- Shared tenants are torn down (userdel -r, kill processes) the moment their run ends.
+- Isolation is weaker than separate VMs (shared kernel). Acceptable for the friends test phase. Revisit before opening wider.
+
 ## 7. Hosting for agents (original, superseded where 7a differs) (decided 2026-11-18)
 - **Sandboxes: E2B** (`e2b` TS SDK). Template: Node 24, pnpm, npm cache, Playwright + Chromium baked in. Egress allowlist: registry.npmjs.org, github.com, *.github.com, *.githubusercontent.com, codeload.github.com; DNS locked down (E2B leaves 8.8.8.8 open by default, so disable it and list the hosts). Pause/resume for edits, a snapshot for Remix forks. Preview via the per-port URL. ~$16.60/mo at 500 × 12 min; $100 signup credit, then apply to E2B for Startups ($20k). Free plan limits: 1 h sessions, 10 concurrent → queue beyond 10.
 - **Second adapter: Daytona** (key already in Arav's vault; $200 + $10k Startup Grid). Custom egress lists need a $500 top-up, so it's the fallback only.
