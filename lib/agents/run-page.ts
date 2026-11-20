@@ -7,7 +7,7 @@ import { and, desc, eq, isNull, max } from "drizzle-orm";
 import { agentEvents, entries } from "@/lib/db/schema";
 import { LIMITS } from "@/lib/entries/limits";
 import { findRemixOrigin, findRemixRoot } from "./remix";
-import { getQueueInfo, getRun, readEvents, type QueueInfo } from "./runs";
+import { chosenRunTitle, getQueueInfo, getRun, readEvents, type QueueInfo } from "./runs";
 
 const PAGE = 500;
 const MAX_EVENTS = 5000;
@@ -65,7 +65,7 @@ const clip = (text: string, max: number) => {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max / 2))}...`;
 };
 
-/** What the project composer starts with for a finished build: the request as the title (a remix is named after its original), the agent's own summary, and the live link. */
+/** What the project composer starts with for a finished build: the name the member gave it, else the request as the title (a remix is named after its original), the agent's own summary, and the live link. */
 export async function getPublishDraft(db: DbOrTx, userId: string, runId: string) {
   const run = await getRun(db, userId, runId);
   if (!run || run.status !== "done") return null;
@@ -76,8 +76,9 @@ export async function getPublishDraft(db: DbOrTx, userId: string, runId: string)
     .orderBy(desc(agentEvents.seq))
     .limit(1);
   const summary = typeof done?.payload.summary === "string" ? done.payload.summary : run.prompt;
-  let title = clip(run.prompt, LIMITS.title);
-  const root = await findRemixRoot(db, run);
+  const chosen = chosenRunTitle(run);
+  let title = clip(chosen ?? run.prompt, LIMITS.title);
+  const root = chosen ? null : await findRemixRoot(db, run);
   if (root?.parentRunId) {
     const origin = await findRemixOrigin(db, userId, root.parentRunId);
     if (origin?.title) title = clip(`${origin.title}, remixed`, LIMITS.title);

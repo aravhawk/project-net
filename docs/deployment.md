@@ -142,9 +142,10 @@ A member's app lives at `https://<slug>.joinpn.com`. The slug comes from the nam
 1. **Cloudflare DNS** (`joinpn.com`): add a record of type `AAAA`, name `*`, content `100::`, **Proxied**. Your existing records (`media`, `www`, the apex, mail) are more specific and keep winning.
 2. **Worker route and vars.** Both are in `cloudflare/member-apps/wrangler.toml`: the route `*.joinpn.com/*` on zone `joinpn.com`, `APPS_MODE=subdomain` and `APPS_DOMAIN=joinpn.com`. Run `npx wrangler deploy` from `cloudflare/member-apps` to apply them. (To do it in the dashboard instead: Workers & Pages > pn-member-apps > Settings > Domains & Routes > add route `*.joinpn.com/*`, zone `joinpn.com`; then Variables > `APPS_MODE=subdomain`, `APPS_DOMAIN=joinpn.com`. Keep `wrangler.toml` identical, or the next `wrangler deploy` undoes it.)
 3. **Netlify** (Site configuration > Environment variables, all contexts, Functions scope): `APPS_MODE=subdomain` and `APPS_DOMAIN=joinpn.com`. Redeploy so the new values and migration 0016 are live.
-4. **Check:** build an app and open `https://<slug>.joinpn.com/`; images at `https://media.joinpn.com` still load; `https://send.joinpn.com` is untouched (DNS only, never reaches the Worker); `https://joinpn.com/` still redirects to the app.
+4. **Tombstones.** In the member-apps bucket add a lifecycle rule that deletes objects under `deleted/` after 31 days (`cloudflare/member-apps/README.md`); the privacy page says the address name is kept for 30 days, and the maintenance job already deletes the database row.
+5. **Check:** build an app and open `https://<slug>.joinpn.com/`; images at `https://media.joinpn.com` still load; `https://send.joinpn.com` is untouched (DNS only, never reaches the Worker); `https://joinpn.com/` still redirects to the app.
 
-Apps built before this change keep their old `<word>-<hex>` addresses, and the migration records their owners.
+Apps built before this change keep their old `<word>-<hex>` addresses, and the migration records their owners (a claim also registers any older run's address that has no row yet, for the minutes while the old deployment still serves). Addresses shared in path mode (`https://<worker>.workers.dev/<slug>/`) redirect to the new address once the Worker is deployed. The preview of a run that finished in path mode still frames its old workers.dev address, which the new content security policy does not allow, so such a preview stays blank until the build is run again.
 
 ### Limits to know
 

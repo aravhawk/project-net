@@ -5,7 +5,7 @@ import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
 import { agentEvents, agentRuns } from "@/lib/db/schema";
 import { getPublishDraft, loadRunPage } from "./run-page";
-import { createRun, ingestEvents } from "./runs";
+import { chosenRunTitle, createRun, ingestEvents } from "./runs";
 
 let db: Db;
 beforeEach(async () => {
@@ -82,6 +82,23 @@ describe("getPublishDraft", () => {
       links: [{ label: "Live app", url: "https://study.pnapps.example/" }],
       postedAs: null,
     });
+  });
+
+  it("keeps the name the member gave the build, also after a change, and falls back to the request when there was none", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a timer that tracks breaks", title: "My chosen name", appSlug: "my-chosen-name" }, NOW);
+    await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, run.id));
+    expect((await getPublishDraft(db, user.id, run.id))?.title).toBe("My chosen name");
+
+    const edit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: run.id, title: chosenRunTitle(run) ?? undefined }, NOW);
+    await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, edit.id));
+    expect((await getPublishDraft(db, user.id, edit.id))?.title).toBe("My chosen name");
+
+    const unnamed = await finishedRun(user.id, "a habit tracker");
+    expect(chosenRunTitle(unnamed)).toBeNull();
+    const unnamedEdit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it blue", parentRunId: unnamed.id, title: chosenRunTitle(unnamed) ?? undefined }, NOW);
+    await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, unnamedEdit.id));
+    expect((await getPublishDraft(db, user.id, unnamedEdit.id))?.title).toBe("make it blue");
   });
 
   it("leaves out links that are not https, cuts long titles and refuses unfinished or foreign runs", async () => {

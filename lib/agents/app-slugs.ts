@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, isNull, lte, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, ne } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db";
 import { agentRuns, appSlugs } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
@@ -13,6 +13,21 @@ const LIVE_STATUSES = ["queued", "running", "needs_input", "done"] as const;
 /** When a freed address can be claimed by someone else. */
 export const holdEndsAt = (releasedAt: Date): Date => new Date(releasedAt.getTime() + SLUG_HOLD_DAYS * DAY_MS);
 
+/**
+ * The first run of another kind of build that already uses `slug` without a registry row: an app assigned by the code that ran
+ * before addresses had owners, which can still be serving requests while a deployment builds and so keeps writing
+ * `agent_runs.app_slug` after migration 0016 copied what it saw. `app_slugs` is the authority once a row exists.
+ */
+async function unregisteredOwner(tx: DbOrTx, slug: string, excludeRunId?: string) {
+  const [run] = await tx
+    .select({ id: agentRuns.id, userId: agentRuns.userId, createdAt: agentRuns.createdAt })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.appSlug, slug), ne(agentRuns.agent, "launch_kit"), excludeRunId ? ne(agentRuns.id, excludeRunId) : undefined))
+    .orderBy(asc(agentRuns.createdAt))
+    .limit(1);
+  return run ?? null;
+}
+
 const takenError = () => new UserError("That address is taken. Pick another.", "slug_taken");
 const heldError = (until: Date) =>
   new UserError(`That address was used by an app that was deleted recently. It is held until ${until.toISOString().slice(0, 10)}. Pick another.`, "slug_taken");
@@ -24,13 +39,17 @@ export type SlugAvailability = { state: "free" } | { state: "invalid" | "taken" 
  * two members claiming the same name at once resolve to one winner, and a row that was released and whose hold has run out is
  * taken over in that same statement. The only other way in is an address the member already owns that no build of theirs
  * uses (a failed or stopped build that is tried again, or a name they chose earlier and never deployed to). Call it inside
- * the transaction that creates or starts the run, with the owner's row locked, so a retry cannot race itself.
+ * the transaction that creates or starts the run, with the owner's row locked, so a retry cannot race itself. An address that an
+ * older run uses but that has no row yet is registered to that run's owner first, so it is never given to anyone else.
  */
 export async function claimAppSlug(tx: DbOrTx, input: { slug: string; userId: string; runId: string; now?: Date }): Promise<void> {
   const { slug, userId, runId } = input;
   const now = input.now ?? new Date();
   const problem = slugProblem(slug);
   if (problem) throw new UserError(SLUG_PROBLEM_MESSAGES[problem], problem === "reserved" ? "slug_taken" : "invalid");
+
+  const legacy = await unregisteredOwner(tx, slug, runId);
+  if (legacy) await tx.insert(appSlugs).values({ slug, userId: legacy.userId, runId: legacy.id, createdAt: legacy.createdAt }).onConflictDoNothing();
 
   const claimed = await tx
     .insert(appSlugs)
@@ -85,7 +104,11 @@ export async function checkAppSlug(db: DbOrTx, userId: string, slug: string, now
   const problem = slugProblem(slug);
   if (problem) return { state: "invalid", message: SLUG_PROBLEM_MESSAGES[problem], suggestion: null };
   const [row] = await db.select().from(appSlugs).where(eq(appSlugs.slug, slug));
-  if (!row) return { state: "free" };
+  if (!row) {
+    const legacy = await unregisteredOwner(db, slug);
+    if (!legacy || legacy.userId === userId) return { state: "free" };
+    return { state: "taken", message: "That address is taken. Pick another.", suggestion: await suggestFree(db, slug, now) };
+  }
   if (row.releasedAt) {
     const until = holdEndsAt(row.releasedAt);
     if (until <= now) return { state: "free" };
@@ -120,4 +143,16 @@ export async function releaseAppSlugs(tx: DbOrTx, userId: string, now = new Date
     .update(appSlugs)
     .set({ releasedAt: now, userId: null, runId: null })
     .where(and(eq(appSlugs.userId, userId), isNull(appSlugs.releasedAt)));
+}
+
+/**
+ * Deletes the rows of addresses whose hold has ended, so nothing about a deleted app's name is kept longer than the 30 days the
+ * privacy page states. Run by the maintenance job; a name with no row is free to claim, exactly as one whose hold ran out.
+ */
+export async function purgeExpiredAppSlugs(db: DbOrTx, now = new Date()): Promise<number> {
+  const rows = await db
+    .delete(appSlugs)
+    .where(and(isNotNull(appSlugs.releasedAt), lte(appSlugs.releasedAt, new Date(now.getTime() - SLUG_HOLD_DAYS * DAY_MS))))
+    .returning({ slug: appSlugs.slug });
+  return rows.length;
 }
