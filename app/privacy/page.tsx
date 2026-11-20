@@ -93,7 +93,10 @@ export default function PrivacyPage() {
             see the weekend&rsquo;s rooms with their members&rsquo; names, and the entries with their teams. Signal
             counts are shown only after voting ends; the Signals themselves are the ones members give to projects
             anyway. When voting ends the top three teams get extra usage for the month, and each member of a winning team
-            gets a notification. The winners and their teams stay listed in the archive of past weekends. Leaving a
+            gets a notification. The winners and their teams stay listed in the archive of past weekends, for members who
+            can see the winning project. Withdrawing a Signal after voting ends does not change the result, which is
+            recorded when voting ends. We also keep one running total per month of the extra usage handed out, with no
+            names, so the monthly cap holds even after an account is deleted. Leaving a
             weekend before building ends removes your place and your entry. When you delete your account your places,
             entries and rooms you were the last member of are deleted, and a weekend you scheduled stays without your
             name.

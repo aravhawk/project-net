@@ -731,6 +731,15 @@ export const weekendAwards = pgTable(
 );
 
 /**
+ * Extra usage handed out of the reserve in one month (yyyy-mm in UTC), in percent of the whole pool. It holds no member's
+ * id and is never erased with an account, so deleting a winner cannot make spent reserve available again.
+ */
+export const reserveGrants = pgTable("reserve_grants", {
+  period: text("period").primaryKey(),
+  grantedPct: pct("granted_pct").notNull().default(0),
+});
+
+/**
  * A member's connection to the PN GitHub App: the installation they made on their own account. Only the id and the account
  * name are stored; installation tokens are made on demand and never kept.
  */

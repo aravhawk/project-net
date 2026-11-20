@@ -4,6 +4,7 @@ import type { Db, DbOrTx } from "@/lib/db";
 import { bookmarks, entries, notifications, signals } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { notify } from "@/lib/notify";
+import { settleBeforeWithdrawal } from "@/lib/agents/weekends";
 
 async function visibleEntry(db: Db, entryId: string) {
   const [e] = await db
@@ -30,7 +31,7 @@ async function withdrawSignalNotice(tx: DbOrTx, authorId: string, actorId: strin
 }
 
 /** Idempotent set of the viewer's signal. Returns the new count. */
-export async function setSignal(db: Db, userId: string, entryId: string, on: boolean) {
+export async function setSignal(db: Db, userId: string, entryId: string, on: boolean, now = new Date()) {
   const entry = await visibleEntry(db, entryId);
   return db.transaction(async (tx) => {
     if (on) {
@@ -41,6 +42,7 @@ export async function setSignal(db: Db, userId: string, entryId: string, on: boo
         await notify(tx, { userId: entry.authorId, type: "signal", actorId: userId, entryId });
       }
     } else {
+      await settleBeforeWithdrawal(tx, entryId, now);
       const removed = await tx
         .delete(signals)
         .where(and(eq(signals.entryId, entryId), eq(signals.userId, userId)))

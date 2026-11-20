@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, notInArray, sql } from "drizzle-orm";
-import type { Db, DbOrTx } from "@/lib/db";
-import { buildWeekends, entries, signals, usageLedger, users, verifications, weekendAwards, weekendEntries, weekendMembers, weekendRooms, type BuildWeekend } from "@/lib/db/schema";
+import type { Db, DbOrTx, Tx } from "@/lib/db";
+import { buildWeekends, entries, reserveGrants, signals, usageLedger, users, verifications, weekendAwards, weekendEntries, weekendMembers, weekendRooms, type BuildWeekend } from "@/lib/db/schema";
+import { visibleEntries, type FeedViewer } from "@/lib/feed/queries";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { notify } from "@/lib/notify";
@@ -21,6 +22,8 @@ import {
 } from "./weekend-rules";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Who a weekend is judged as: nobody, so no block or private hiding bends the global result. */
+const NO_VIEWER: FeedViewer = { id: "00000000-0000-0000-0000-000000000000", staff: false };
 const VERIFIED = sql<boolean>`exists (select 1 from ${verifications} v where v.user_id = ${users.id})`;
 
 export type WeekendInput = { theme: string; brief: string; startsAt: Date; endsAt: Date; votingEndsAt: Date };
@@ -37,15 +40,18 @@ export async function createWeekend(db: Db, actorId: string, input: WeekendInput
   if (votingEndsAt <= endsAt) throw new UserError("Voting has to end after building ends.", "invalid");
   if (votingEndsAt.getTime() - endsAt.getTime() > MAX_VOTING_DAYS * DAY_MS) throw new UserError("Voting can stay open for at most " + MAX_VOTING_DAYS + " days.", "invalid");
   if (votingEndsAt <= now) throw new UserError("That weekend would already be over.", "invalid");
-  const [clash] = await db
-    .select({ theme: buildWeekends.theme })
-    .from(buildWeekends)
-    .where(and(lt(buildWeekends.startsAt, votingEndsAt), gt(buildWeekends.votingEndsAt, startsAt)))
-    .limit(1);
-  if (clash) throw new UserError("That overlaps the weekend " + JSON.stringify(clash.theme) + ".", "conflict");
-  const [row] = await db.insert(buildWeekends).values({ theme, brief, startsAt, endsAt, votingEndsAt, createdBy: actorId }).returning();
-  await audit(db, actorId, "weekend.create", { type: "weekend", id: row.id }, { theme });
-  return row;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('build_weekends:schedule'))`);
+    const [clash] = await tx
+      .select({ theme: buildWeekends.theme })
+      .from(buildWeekends)
+      .where(and(lt(buildWeekends.startsAt, votingEndsAt), gt(buildWeekends.votingEndsAt, startsAt)))
+      .limit(1);
+    if (clash) throw new UserError("That overlaps the weekend " + JSON.stringify(clash.theme) + ".", "conflict");
+    const [row] = await tx.insert(buildWeekends).values({ theme, brief, startsAt, endsAt, votingEndsAt, createdBy: actorId }).returning();
+    await audit(tx, actorId, "weekend.create", { type: "weekend", id: row.id }, { theme });
+    return row;
+  });
 }
 
 /** A weekend nobody has joined yet can be removed. */
@@ -78,6 +84,11 @@ async function activeMember(db: DbOrTx, userId: string) {
   if (row?.status !== "active") throw new UserError("Only active members can take part.", "forbidden");
 }
 
+/** Joins, departures, entries and account erasure take this first, so none of them reads a room or a place another is changing. */
+export async function lockWeekend(tx: DbOrTx, weekendId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${weekendId}))`);
+}
+
 async function openWeekend(db: DbOrTx, weekendId: string, now: Date, phases: WeekendPhase[], what: string): Promise<BuildWeekend> {
   const [w] = await db.select().from(buildWeekends).where(eq(buildWeekends.id, weekendId));
   if (!w) throw new UserError("That weekend was not found.", "not_found");
@@ -89,8 +100,8 @@ async function openWeekend(db: DbOrTx, weekendId: string, now: Date, phases: Wee
 export async function joinWeekend(db: Db, userId: string, weekendId: string, roomId: string | null = null, now = new Date()): Promise<void> {
   await activeMember(db, userId);
   await db.transaction(async (tx) => {
+    await lockWeekend(tx, weekendId);
     await openWeekend(tx, weekendId, now, ["upcoming", "building"], "You can join until building ends.");
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${weekendId}))`);
     const [existing] = await tx.select().from(weekendMembers).where(and(eq(weekendMembers.weekendId, weekendId), eq(weekendMembers.userId, userId)));
     if (existing) throw new UserError("You are already in this weekend. Leave it first to change how you take part.", "conflict");
     if (roomId) {
@@ -108,8 +119,8 @@ export async function createRoom(db: Db, userId: string, weekendId: string, name
   if (name.length < ROOM_NAME_MIN_CHARS || name.length > ROOM_NAME_MAX_CHARS) throw new UserError("Name the room with " + ROOM_NAME_MIN_CHARS + " to " + ROOM_NAME_MAX_CHARS + " characters.", "invalid");
   await activeMember(db, userId);
   return db.transaction(async (tx) => {
+    await lockWeekend(tx, weekendId);
     await openWeekend(tx, weekendId, now, ["upcoming", "building"], "You can start a room until building ends.");
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${weekendId}))`);
     const [existing] = await tx.select().from(weekendMembers).where(and(eq(weekendMembers.weekendId, weekendId), eq(weekendMembers.userId, userId)));
     if (existing) throw new UserError("You are already in this weekend. Leave it first to start a room.", "conflict");
     const [room] = await tx.insert(weekendRooms).values({ weekendId, name, createdBy: userId }).returning({ id: weekendRooms.id });
@@ -121,6 +132,7 @@ export async function createRoom(db: Db, userId: string, weekendId: string, name
 /** Steps out of a weekend before building ends. The member's entry is withdrawn, and an empty room is removed. */
 export async function leaveWeekend(db: Db, userId: string, weekendId: string, now = new Date()): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockWeekend(tx, weekendId);
     await openWeekend(tx, weekendId, now, ["upcoming", "building"], "You can leave until building ends.");
     const [member] = await tx.delete(weekendMembers).where(and(eq(weekendMembers.weekendId, weekendId), eq(weekendMembers.userId, userId))).returning();
     if (!member) return;
@@ -149,6 +161,7 @@ export async function enterableProjects(db: DbOrTx, userId: string, weekend: Bui
 /** Enters one of the member's projects, made during building, for the member or their room. Replaces an earlier entry from the same place. */
 export async function submitEntry(db: Db, userId: string, weekendId: string, entryId: string, now = new Date()): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockWeekend(tx, weekendId);
     const w = await openWeekend(tx, weekendId, now, ["building"], "Entries are open while building runs.");
     const [member] = await tx.select().from(weekendMembers).where(and(eq(weekendMembers.weekendId, weekendId), eq(weekendMembers.userId, userId)));
     if (!member) throw new UserError("Join the weekend first.", "forbidden");
@@ -194,9 +207,18 @@ export type WeekendView = {
 
 const memberView = (u: { id: string; handle: string | null; legalName: string | null; verified?: boolean | null }): WeekendMemberView => ({ id: u.id, handle: u.handle ?? "", legalName: u.legalName ?? "Former member", verified: Boolean(u.verified) });
 
-/** Signals each entry got from members who are not on its team, between the start of building and the end of voting. */
+/**
+ * Signals each entry got from members who are not on its team, between the start of building and the end of voting. Only
+ * projects that are still published by an active author compete; this is the same for everyone, so a viewer's blocks
+ * never change who wins. The count reads live Signals, which is why a withdrawal after the deadline settles the weekend
+ * first (settleBeforeWithdrawal).
+ */
 export async function countVotes(db: DbOrTx, w: BuildWeekend): Promise<Map<string, { signals: number; submittedAt: Date }>> {
-  const rows = await db.select().from(weekendEntries).where(eq(weekendEntries.weekendId, w.id));
+  const rows = await db
+    .select({ entryId: weekendEntries.entryId, roomId: weekendEntries.roomId, userId: weekendEntries.userId, createdAt: weekendEntries.createdAt })
+    .from(weekendEntries)
+    .innerJoin(entries, and(eq(entries.id, weekendEntries.entryId), visibleEntries(NO_VIEWER)))
+    .where(eq(weekendEntries.weekendId, w.id));
   const out = new Map<string, { signals: number; submittedAt: Date }>();
   if (rows.length === 0) return out;
   const teams = await db.select({ roomId: weekendMembers.roomId, userId: weekendMembers.userId }).from(weekendMembers).where(eq(weekendMembers.weekendId, w.id));
@@ -211,7 +233,8 @@ export async function countVotes(db: DbOrTx, w: BuildWeekend): Promise<Map<strin
   return out;
 }
 
-export async function loadWeekend(db: DbOrTx, weekendId: string, viewerId: string | null, now = new Date()): Promise<WeekendView | null> {
+export async function loadWeekend(db: DbOrTx, weekendId: string, viewer: FeedViewer | null, now = new Date()): Promise<WeekendView | null> {
+  const viewerId = viewer?.id ?? null;
   const [weekend] = await db.select().from(buildWeekends).where(eq(buildWeekends.id, weekendId));
   if (!weekend) return null;
   const phase = phaseOf(timesOf(weekend), now);
@@ -226,11 +249,17 @@ export async function loadWeekend(db: DbOrTx, weekendId: string, viewerId: strin
   const entryRows = await db
     .select({ entryId: weekendEntries.entryId, roomId: weekendEntries.roomId, userId: weekendEntries.userId, title: entries.title, summary: entries.summary, submittedAt: weekendEntries.createdAt })
     .from(weekendEntries)
-    .innerJoin(entries, and(eq(entries.id, weekendEntries.entryId), isNull(entries.deletedAt), isNull(entries.hiddenAt)))
+    .innerJoin(entries, and(eq(entries.id, weekendEntries.entryId), visibleEntries(viewer ?? NO_VIEWER)))
     .where(eq(weekendEntries.weekendId, weekendId))
     .orderBy(asc(weekendEntries.createdAt));
   const votes = phase === "closed" ? await countVotes(db, weekend) : null;
-  const ranked = votes ? rankEntries([...votes].map(([entryId, v]) => ({ entryId, ...v }))) : [];
+  let ranked: { entryId: string; rank: number }[] = votes ? rankEntries([...votes].map(([entryId, v]) => ({ entryId, ...v }))) : [];
+  if (votes && weekend.rewardedAt) {
+    // A settled weekend shows what was awarded, not a recount of Signals that may have changed since.
+    const awards = await db.select().from(weekendAwards).where(eq(weekendAwards.weekendId, weekendId));
+    ranked = awards.map((a) => ({ entryId: a.entryId, rank: a.rank }));
+    for (const a of awards) votes.set(a.entryId, { signals: a.signals, submittedAt: weekend.votingEndsAt });
+  }
   const views: WeekendEntryView[] = entryRows.map((e) => ({
     entryId: e.entryId,
     title: e.title,
@@ -262,7 +291,7 @@ export async function loadWeekend(db: DbOrTx, weekendId: string, viewerId: strin
  * from the reserve within the month's cap, records the awards and tells the winners. Safe to call again; only the first call
  * after voting ends does anything. Called by the maintenance job.
  */
-export async function settleWeekend(db: Db, weekendId: string, now = new Date()): Promise<{ awarded: number } | null> {
+export async function settleWeekend(db: DbOrTx, weekendId: string, now = new Date()): Promise<{ awarded: number } | null> {
   return db.transaction(async (tx) => {
     const [w] = await tx.select().from(buildWeekends).where(eq(buildWeekends.id, weekendId)).for("update");
     if (!w || w.rewardedAt || phaseOf(timesOf(w), now) !== "closed") return null;
@@ -278,11 +307,11 @@ export async function settleWeekend(db: Db, weekendId: string, now = new Date())
       }),
     );
     const period = periodOf(now);
-    const [{ granted }] = await tx
-      .select({ granted: sql<number>`coalesce(sum(${usageLedger.bonusPct}), 0)`.mapWith(Number) })
-      .from(usageLedger)
-      .where(eq(usageLedger.period, period));
+    await tx.insert(reserveGrants).values({ period }).onConflictDoNothing();
+    const [{ granted }] = await tx.select({ granted: reserveGrants.grantedPct }).from(reserveGrants).where(eq(reserveGrants.period, period)).for("update");
     const bonuses = allocateBonuses(teams.map((t) => Math.max(1, t.length)), granted);
+    const paid = Math.round(bonuses.reduce((sum, b, i) => sum + b * teams[i].length, 0) * 1e6) / 1e6;
+    if (paid > 0) await tx.update(reserveGrants).set({ grantedPct: sql`${reserveGrants.grantedPct} + ${paid}` }).where(eq(reserveGrants.period, period));
     for (const [i, r] of ranked.entries()) {
       await tx.insert(weekendAwards).values({ weekendId, rank: r.rank, entryId: r.entryId, signals: r.signals, bonusPct: bonuses[i] });
       for (const userId of teams[i]) {
@@ -302,6 +331,33 @@ export async function settleWeekend(db: Db, weekendId: string, now = new Date())
   });
 }
 
+/**
+ * Signals are deleted when withdrawn, so the tally at the deadline can only be read while they still exist. A withdrawal
+ * after voting ends therefore settles the entry's weekend first, in the same transaction, and the award keeps the result.
+ */
+export async function settleBeforeWithdrawal(tx: Tx, entryId: string, now = new Date()): Promise<void> {
+  const [w] = await tx.select({ id: buildWeekends.id }).from(weekendEntries).innerJoin(buildWeekends, eq(buildWeekends.id, weekendEntries.weekendId)).where(and(eq(weekendEntries.entryId, entryId), isNull(buildWeekends.rewardedAt), lte(buildWeekends.votingEndsAt, now)));
+  if (w) await settleWeekend(tx, w.id, now);
+}
+
+/** Erasing a voter deletes their Signals, so every closed weekend they voted in is settled first. */
+export async function settleBeforeErasure(tx: Tx, userId: string, now = new Date()): Promise<void> {
+  const due = await tx
+    .selectDistinct({ id: buildWeekends.id })
+    .from(signals)
+    .innerJoin(weekendEntries, eq(weekendEntries.entryId, signals.entryId))
+    .innerJoin(buildWeekends, eq(buildWeekends.id, weekendEntries.weekendId))
+    .where(and(eq(signals.userId, userId), isNull(buildWeekends.rewardedAt), lte(buildWeekends.votingEndsAt, now)))
+    .orderBy(buildWeekends.id);
+  for (const { id } of due) await settleWeekend(tx, id, now);
+}
+
+/** Takes the weekend lock for every weekend the member has a place in, in a fixed order, before their places are erased. */
+export async function lockWeekendsOf(tx: Tx, userId: string): Promise<void> {
+  const mine = await tx.selectDistinct({ id: weekendMembers.weekendId }).from(weekendMembers).where(eq(weekendMembers.userId, userId)).orderBy(weekendMembers.weekendId);
+  for (const { id } of mine) await lockWeekend(tx, id);
+}
+
 /** Settles every weekend whose voting has ended and was not settled yet. */
 export async function settleDueWeekends(db: Db, now = new Date()): Promise<{ settled: number }> {
   const due = await db.select({ id: buildWeekends.id }).from(buildWeekends).where(and(lte(buildWeekends.votingEndsAt, now), isNull(buildWeekends.rewardedAt)));
@@ -313,14 +369,14 @@ export async function settleDueWeekends(db: Db, now = new Date()): Promise<{ set
 export type PastWeekend = { weekend: BuildWeekend; winners: { rank: number; entryId: string; title: string | null; signals: number; team: WeekendMemberView[] }[] };
 
 /** Closed weekends with their winners, newest first. */
-export async function loadArchive(db: DbOrTx, limit = 10, now = new Date()): Promise<PastWeekend[]> {
+export async function loadArchive(db: DbOrTx, viewer: FeedViewer | null, limit = 10, now = new Date()): Promise<PastWeekend[]> {
   const past = await listWeekends(db, { past: true, limit }, now);
   const out: PastWeekend[] = [];
   for (const weekend of past) {
     const awards = await db
       .select({ rank: weekendAwards.rank, entryId: weekendAwards.entryId, signals: weekendAwards.signals, title: entries.title, roomId: weekendEntries.roomId, userId: weekendEntries.userId })
       .from(weekendAwards)
-      .leftJoin(entries, eq(entries.id, weekendAwards.entryId))
+      .innerJoin(entries, and(eq(entries.id, weekendAwards.entryId), visibleEntries(viewer ?? NO_VIEWER)))
       .leftJoin(weekendEntries, eq(weekendEntries.entryId, weekendAwards.entryId))
       .where(eq(weekendAwards.weekendId, weekend.id))
       .orderBy(asc(weekendAwards.rank));

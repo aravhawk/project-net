@@ -1,6 +1,7 @@
 import "server-only";
 import { and, count, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
+import { lockWeekendsOf, settleBeforeErasure } from "@/lib/agents/weekends";
 import {
   agentEvents,
   agentRequests,
@@ -149,6 +150,9 @@ const tombstoneHandle = (memberNo: number) => `former_${memberNo}`;
  */
 async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string[]> {
   const userId = user.id;
+  // ---- Build Weekends first: take the weekend locks and settle weekends this member voted in, since their Signals are about to go
+  await lockWeekendsOf(tx, userId);
+  await settleBeforeErasure(tx, userId);
   // ---- what is being removed
   const mine = tx.select({ id: entries.id }).from(entries).where(eq(entries.authorId, userId));
   // The member's entries, plus updates other members posted under the member's projects (they belong to those timelines).

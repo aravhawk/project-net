@@ -113,7 +113,8 @@ export default function TermsPage() {
             In a Build Weekend you build a project during the window and enter it, alone or in a team room of up to four.
             Only a project you posted since building started, and made by you or your room, can be entered, and one
             project can be entered in one weekend. Members vote with the Signal, and a team&rsquo;s own Signals do not
-            count. The top three teams that got at least one Signal from another member receive extra usage for that month
+            count, and Signals count as they stood when voting ended. Projects that were hidden or deleted, or whose author is
+            no longer an active member, do not compete. The top three teams that got at least one Signal from another member receive extra usage for that month
             from a reserve that is capped each month, so the amount can be smaller than announced or none. We may remove
             an entry, or the Signals behind it, if the rules were broken, and the result of a weekend can be corrected
             after it is announced.

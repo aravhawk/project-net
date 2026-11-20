@@ -7,7 +7,7 @@ import { EmptyState, Page, PageHeader } from "@/components/shell/page";
 import { agentsMode } from "@/lib/agents/env";
 import { currentWeekend, enterableProjects, loadArchive, loadWeekend } from "@/lib/agents/weekends";
 import { PHASE_LABEL, nextBoundary, ordinal } from "@/lib/agents/weekend-rules";
-import { isAdministrator, requireActiveMember } from "@/lib/auth/viewer";
+import { isAdministrator, isStaff, requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 
 export const metadata: Metadata = { title: "Build Weekends" };
@@ -27,10 +27,11 @@ export default async function WeekendsPage() {
 
   const db = await getDb();
   const now = new Date();
+  const feedViewer = { id: viewer.id, staff: isStaff(viewer) };
   const current = await currentWeekend(db, now);
-  const view = current ? await loadWeekend(db, current.id, viewer.id, now) : null;
+  const view = current ? await loadWeekend(db, current.id, feedViewer, now) : null;
   const projects = view?.mine && view.phase === "building" ? await enterableProjects(db, viewer.id, view.weekend) : [];
-  const archive = await loadArchive(db, 10, now);
+  const archive = await loadArchive(db, feedViewer, 10, now);
   const boundary = view ? nextBoundary(view.weekend, now) : null;
 
   return (
