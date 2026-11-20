@@ -89,8 +89,12 @@ export type GithubClient = {
   getRepo(installationId: number, repo: string): Promise<GithubRepo | null>;
   /** The README of the default branch: its path and text, or null when the repository has none. */
   getReadme(installationId: number, repo: string, ref: string): Promise<{ path: string; text: string } | null>;
-  /** The latest commits on the default branch, newest first: first line of the message, date and address. */
-  listCommits(installationId: number, repo: string, limit: number): Promise<GithubCommit[]>;
+  /**
+   * The latest commits on the default branch, newest first: first line of the message, date and address. Given `author`
+   * (a GitHub login), only that account's own commits, and only while the repository is still public, still under that
+   * name and still owned by that account: otherwise nothing.
+   */
+  listCommits(installationId: number, repo: string, limit: number, author?: string): Promise<GithubCommit[]>;
   /** A token that can read the contents of this one repository, for the sandbox. */
   readToken(installationId: number, repo: string): Promise<{ token: string; expiresAt: string }>;
   openPullRequest(input: PullRequestInput): Promise<{ url: string; number: number }>;
@@ -120,7 +124,7 @@ export function appJwt(appId: string, privateKey: string, nowSeconds = Math.floo
 export type GithubAppConfig = { appId: string; slug: string; privateKey: string; clientId: string; clientSecret: string };
 
 export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fetch): GithubClient {
-  const call = async (path: string, auth: string, init: { method?: string; body?: unknown } = {}, what = "that request"): Promise<Response> => {
+  const call = async (path: string, auth: string, init: { method?: string; body?: unknown; redirect?: RequestRedirect } = {}, what = "that request"): Promise<Response> => {
     const res = await doFetch(path.startsWith("http") ? path : `${API}${path}`, {
       method: init.method ?? "GET",
       headers: {
@@ -131,11 +135,12 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
         ...(init.body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      redirect: init.redirect,
     });
     if (!res.ok && res.status !== 404) throw problem(res.status, what);
     return res;
   };
-  const json = async <T>(path: string, auth: string, init?: { method?: string; body?: unknown }, what?: string): Promise<T> => {
+  const json = async <T>(path: string, auth: string, init?: { method?: string; body?: unknown; redirect?: RequestRedirect }, what?: string): Promise<T> => {
     const res = await call(path, auth, init, what);
     if (!res.ok) throw problem(res.status, what ?? "that request");
     return (await res.json()) as T;
@@ -208,15 +213,23 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
       return { path: file.path, text: file.encoding === "base64" ? Buffer.from(file.content, "base64").toString("utf8") : file.content };
     },
 
-    async listCommits(installationId, repo, limit) {
+    async listCommits(installationId, repo, limit, author) {
       const { token } = await installationToken(installationId, { repositories: [repo.split("/")[1]], permissions: { contents: "read" } });
-      const commits = await json<{ sha: string; html_url: string; commit: { message: string; author: { date: string } | null } }[]>(
-        `/repos/${repo}/commits?per_page=${Math.min(Math.max(limit, 1), 100)}`,
+      const current = await call(`/repos/${repo}`, token, { redirect: "manual" }, "the repository");
+      if (!current.ok) return [];
+      const now = (await current.json()) as ApiRepo;
+      const same = now.full_name.toLowerCase() === repo.toLowerCase() && (!author || now.owner.login.toLowerCase() === author.toLowerCase());
+      if (now.private || !same) return [];
+      const query = `per_page=${Math.min(Math.max(limit, 1), 100)}${author ? `&author=${encodeURIComponent(author)}` : ""}`;
+      const commits = await json<{ sha: string; html_url: string; author: { login: string } | null; commit: { message: string; author: { date: string } | null } }[]>(
+        `/repos/${repo}/commits?${query}`,
         token,
-        undefined,
+        { redirect: "manual" },
         "the commits",
       );
-      return commits.map((c) => ({ sha: c.sha, message: c.commit.message.split("\n")[0], date: c.commit.author?.date ?? "", url: c.html_url }));
+      return commits
+        .filter((c) => !author || c.author?.login.toLowerCase() === author.toLowerCase())
+        .map((c) => ({ sha: c.sha, message: c.commit.message.split("\n")[0], date: c.commit.author?.date ?? "", url: c.html_url }));
     },
 
     async readToken(installationId, repo) {

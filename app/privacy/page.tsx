@@ -82,8 +82,9 @@ export default function PrivacyPage() {
           <p>
             <strong className="font-medium text-ink">If you use Portfolio.</strong> When you ask for a draft we send the
             model gateway and the makers behind it (see below) the text of the projects you chose, their updates, and,
-            when you connected GitHub and linked a public repository you own from a project, the first line of its latest
-            commit messages. The draft, the list of what it came from and your note about what it is for stay in the
+            when you connected GitHub and linked a public repository you own from a project, the first line of the latest
+            commit messages that your own GitHub account made in it (we check again, when the draft starts, that the
+            repository is still public and still yours, and send nothing if it is not). The draft, the list of what it came from and your note about what it is for stay in the
             run&rsquo;s record on your account until you delete your account; there is no way to delete a single run. We do not send other members&rsquo;
             projects, private repositories or anything you did not choose.
           </p>

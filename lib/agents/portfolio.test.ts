@@ -19,6 +19,16 @@ const sources: PortfolioSource[] = [
 const job = (format: PortfolioFormat, over: Partial<PortfolioJob> = {}): PortfolioJob => ({ format, target: null, sources, maxLines: 3, ...over });
 const answer = (lines: { text: string; sources: string[] }[]) => JSON.stringify({ lines });
 
+describe("parsePortfolioJob project links", () => {
+  it("keeps a project link that names a source id and refuses one that does not", () => {
+    const withProject = (project: unknown) => parsePortfolioJob({ format: "resume", target: null, maxLines: 3, sources: [{ ...sources[0], project }] });
+    expect(withProject("S1")?.sources[0].project).toBe("S1");
+    expect(withProject(undefined)?.sources[0]).not.toHaveProperty("project");
+    expect(withProject("nope")).toBeNull();
+    expect(withProject(3)).toBeNull();
+  });
+});
+
 describe("parsePortfolioJob", () => {
   const valid = { format: "resume", target: null, sources, maxLines: 3 };
 
@@ -96,6 +106,37 @@ describe("checkAnswer", () => {
     expect(check("Built a timer for 3 students.").join(" ")).toContain("3");
     expect(check("Cut study time by 3.5 hours.")).toEqual([]);
     expect(check("Shipped in 2026.")).toEqual([]);
+  });
+
+  it("compares quantities, so another notation or a number word cannot make a source's number bigger", () => {
+    const one: PortfolioSource[] = [{ id: "S1", kind: "project", label: "Study timer", text: "Body: Tested with 1 student. Built in three weeks. Used by 1.2k students, 2,000,000 seconds, a dozen times.", url: null }];
+    const check = (text: string) => {
+      const checked = checkAnswer(job("common_app", { sources: one }), answer([{ text, sources: ["S1"] }]));
+      return checked.ok ? [] : checked.violations;
+    };
+    for (const lie of ["Reached 1M students.", "Reached a million students.", "Reached one million students.", "Reached 1 million students.", "Reached twenty students.", "Reached 1,000 students.", "Reached two students.", "Reached 5k students.", "Reached 3 billion students."]) {
+      expect(check(lie).join(" "), lie).toContain("which the sources it cites do not contain");
+    }
+    for (const fine of ["Tested with one student.", "Tested with 1 student.", "Built in 3 weeks.", "Built in three weeks.", "Used by 1200 students.", "Used by 1.2k students.", "Ran 2 million seconds.", "Used 12 times.", "Used a dozen times.", "No one else did it."]) {
+      expect(check(fine), fine).toEqual([]);
+    }
+  });
+
+  it("asks a Common App draft to describe every selected project, crediting an update or commit to its project", () => {
+    const projects: PortfolioSource[] = [
+      { id: "S1", kind: "project", label: "Study timer", text: "Summary: A timer.", url: null },
+      { id: "S2", kind: "commit", label: "Commit abc", text: "Commit: Add the start button", url: null, project: "S1" },
+      { id: "S3", kind: "project", label: "Robot arm", text: "Summary: An arm.", url: null },
+      { id: "S4", kind: "update", label: "Update on Robot arm", text: "Update: Added a joint.", url: null, project: "S3" },
+    ];
+    const check = (lines: { text: string; sources: string[] }[]) => {
+      const checked = checkAnswer(job("common_app", { sources: projects, maxLines: 2 }), answer(lines));
+      return checked.ok ? [] : checked.violations;
+    };
+    expect(check([{ text: "Built a timer.", sources: ["S1"] }, { text: "Built a timer.", sources: ["S2"] }]).join(" ")).toContain("S3 (Robot arm)");
+    expect(check([{ text: "Built a timer.", sources: ["S1"] }]).join(" ")).toContain("S3 (Robot arm)");
+    expect(check([{ text: "Built a timer.", sources: ["S2"] }, { text: "Added a joint.", sources: ["S4"] }])).toEqual([]);
+    expect(check([{ text: "Built a timer and an arm.", sources: ["S1", "S3"] }])).toEqual([]);
   });
 
   it("holds each Common App line to 150 characters", () => {

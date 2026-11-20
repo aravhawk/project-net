@@ -77,7 +77,7 @@ export function PortfolioResults({ artifacts, target }: { artifacts: ArtifactVie
           {draft.lines.map((l, i) => (
             <span key={i}>
               {l.text}
-              <sup className="pn-no-print ml-0.5 font-mono text-[11px] text-ink-3">{l.sources.join(" ")}</sup>{" "}
+              <sup className="ml-0.5 font-mono text-[11px] text-ink-3">{l.sources.join(" ")}</sup>{" "}
             </span>
           ))}
         </p>
