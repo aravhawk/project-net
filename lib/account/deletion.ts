@@ -7,6 +7,7 @@ import {
   agentRequests,
   agentRuns,
   remixes,
+  agentSandboxes,
   appeals,
   auditLog,
   blocks,
@@ -165,7 +166,8 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   for (const batch of chunks(keys, 8)) await Promise.all(batch.map((key) => deps.deleteObject(key)));
 
   // ---- the member's builder apps and their saved source, named by the slugs of their runs (edits of one app share a slug).
-  // This runs before the runs are deleted below, because the rows are the only record of which apps exist.
+  // This runs before the runs are deleted below, because the rows are the only record of which apps exist. The Worker
+  // keeps a tombstone for each deleted slug, so a build that is still publishing cannot bring the app back.
   const appSlugs = await tx
     .selectDistinct({ slug: agentRuns.appSlug })
     .from(agentRuns)
@@ -278,6 +280,18 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   await tx.update(invites).set({ boundEmail: null, reservedEmail: null }).where(eq(invites.redeemedById, userId));
 
   // ---- builder agents: runs, their events, the per-call audit rows and the usage ledger (the apps themselves went above)
+  // A run still holding a place in a sandbox gives it back, and the sandbox starts closing when that was its last tenant
+  // (the maintenance pass destroys it). Once the run rows are gone nothing else could release them. The publisher inside
+  // is fenced by the Worker's tombstone for its app, and the proxy refuses calls of a run that no longer exists.
+  const held = await tx
+    .select({ boxId: agentRuns.sandboxRowId, runs: count() })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.userId, userId), isNotNull(agentRuns.sandboxRowId)))
+    .groupBy(agentRuns.sandboxRowId);
+  for (const { boxId, runs } of held) {
+    await tx.update(agentSandboxes).set({ tenants: sql`greatest(${agentSandboxes.tenants} - ${runs}, 0)` }).where(eq(agentSandboxes.id, boxId!));
+    await tx.update(agentSandboxes).set({ status: "closing" }).where(and(eq(agentSandboxes.id, boxId!), eq(agentSandboxes.status, "active"), eq(agentSandboxes.tenants, 0)));
+  }
   const runIds = tx.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.userId, userId));
   await tx.delete(agentEvents).where(inArray(agentEvents.runId, runIds));
   await tx.delete(agentEventBatches).where(inArray(agentEventBatches.runId, runIds));

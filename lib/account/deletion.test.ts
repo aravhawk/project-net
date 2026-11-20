@@ -6,6 +6,7 @@ import type { Db } from "@/lib/db/core";
 import {
   agentEvents,
   agentRuns,
+  agentSandboxes,
   appeals,
   auditLog,
   bookmarks,
@@ -584,5 +585,24 @@ describe("builder apps and their saved source", () => {
     await deleteAccountNow(db, founder.id, member.id, d);
     expect(d.apps).toEqual(["study-timer-aaaaaa"]);
     expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, member.id))).toEqual([]);
+  });
+
+  it("gives back the sandbox places of runs that are still going, and closes a sandbox that was theirs alone", async () => {
+    const member = await makeUser(db, { deletionRequestedAt: daysAgo(31) });
+    const neighbour = await makeUser(db);
+    const expiresAt = new Date(Date.now() + 3_600_000);
+    const [shared] = await db.insert(agentSandboxes).values({ provider: "e2b", providerId: "sbx-shared", tenants: 2, expiresAt }).returning();
+    const [alone] = await db.insert(agentSandboxes).values({ provider: "e2b", providerId: "sbx-alone", tenants: 1, expiresAt }).returning();
+    await db.insert(agentRuns).values([
+      { userId: member.id, agent: "ship_it", prompt: "a study timer", status: "running", appSlug: "study-timer-aaaaaa", sandboxRowId: shared.id, tenantSlot: 0 },
+      { userId: neighbour.id, agent: "ship_it", prompt: "other", status: "running", appSlug: "other-bbbbbb", sandboxRowId: shared.id, tenantSlot: 1 },
+      { userId: member.id, agent: "ship_it", prompt: "a second", status: "running", appSlug: "second-cccccc", sandboxRowId: alone.id },
+    ]);
+    expect(await purgeAccount(db, member.id, deps())).toBe("purged");
+    const [after] = await db.select().from(agentSandboxes).where(eq(agentSandboxes.id, shared.id));
+    expect(after).toMatchObject({ tenants: 1, status: "active" });
+    const [closed] = await db.select().from(agentSandboxes).where(eq(agentSandboxes.id, alone.id));
+    expect(closed).toMatchObject({ tenants: 0, status: "closing" });
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, neighbour.id))).toHaveLength(1);
   });
 });
