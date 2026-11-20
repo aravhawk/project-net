@@ -5,10 +5,11 @@
 [build]
   command = "pnpm build"
   publish = ".next"
-  # Every production deploy costs credits, so skip the build when a push only changes docs, screenshots or GitHub files. Exit code 0
+  # Every production deploy costs credits, so skip the build when a push only changes docs, screenshots, GitHub files, .env.example
+# or the Cloudflare Workers (nothing in the app imports them; they are deployed by hand with Wrangler). Exit code 0
   # skips. A first build, a retry of the same commit or a deploy triggered without a new commit (empty or identical
   # CACHED_COMMIT_REF) always builds.
-  ignore = "[ -n \"$CACHED_COMMIT_REF\" ] && [ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet \"$CACHED_COMMIT_REF\" \"$COMMIT_REF\" -- . ':(exclude)*.md' ':(exclude)docs/' ':(exclude).github/' ':(exclude)*.png'"
+  ignore = "[ -n \"$CACHED_COMMIT_REF\" ] && [ \"$CACHED_COMMIT_REF\" != \"$COMMIT_REF\" ] && git diff --quiet \"$CACHED_COMMIT_REF\" \"$COMMIT_REF\" -- . ':(exclude)*.md' ':(exclude)docs/' ':(exclude).github/' ':(exclude)*.png' ':(exclude).env.example' ':(exclude)cloudflare/'"
 
 # Production builds apply pending database migrations first (DATABASE_URL is a production-only secret, so previews
 # never touch the database). If a migration fails the build fails and the live site stays on the previous deploy.
