@@ -603,4 +603,99 @@ describe("saved source", () => {
     expect(bucket.keys("apps/my-app/")).toEqual([]);
     expect(bucket.keys("private/my-appx/")).toEqual(["private/my-appx/v1/source.tgz"]);
   });
+
+  it("keeps the source and files of a version that went live while an older commit was still pruning", async () => {
+    await release("my-app", "v1", gzip(30));
+    expect((await put("my-app", "v2", "index.html", "v2")).status).toBe(200);
+    expect((await putSource("my-app", "v2", gzip(31))).status).toBe(204);
+
+    // v2 is committing: its live.json is written and it is about to list the private prefix when v3 goes live in full
+    const real = bucket.list.bind(bucket);
+    let armed = true;
+    bucket.list = async (options) => {
+      if (armed && options?.prefix === "private/my-app/") {
+        armed = false;
+        expect((await release("my-app", "v3", gzip(32))).status).toBe(200);
+      }
+      return real(options);
+    };
+    const res = await run(
+      new Request(`${PATH_HOST}/_deploy/my-app/v2/commit`, { method: "POST", headers: { authorization: `Bearer ${await deployToken("my-app")}` }, body: JSON.stringify({ files: 1, source: true }) }),
+    );
+    bucket.list = real;
+    expect(res.status).toBe(200);
+
+    expect(await (await get(`${PATH_HOST}/my-app/`)).text()).toBe("v3");
+    expect(new Uint8Array(await (await getSource("my-app")).arrayBuffer())).toEqual(gzip(32));
+    expect(bucket.keys("private/my-app/")).toContain("private/my-app/v3/source.tgz");
+  });
+
+  describe("after the app is deleted", () => {
+    const commitSource = async () =>
+      run(new Request(`${PATH_HOST}/_deploy/my-app/v2/commit`, { method: "POST", headers: { authorization: `Bearer ${await deployToken("my-app")}` }, body: JSON.stringify({ files: 1, source: true }) }));
+
+    it("refuses files, source and commits from a publisher that still holds a deploy token, and stores nothing", async () => {
+      await release("my-app", "v1", gzip());
+      expect((await signedDelete("my-app")).status).toBe(200);
+      const upload = await put("my-app", "v2", "index.html", "v2");
+      expect(upload.status).toBe(410);
+      expect((await jsonOf(upload)).error?.code).toBe("app_deleted");
+      expect((await putSource("my-app", "v2", gzip())).status).toBe(410);
+      expect((await commitSource()).status).toBe(410);
+      expect(bucket.keys()).toEqual(["deleted/my-app"]);
+      expect((await get(`${PATH_HOST}/my-app/`)).status).toBe(404);
+      expect((await getSource("my-app")).status).toBe(404);
+    });
+
+    it("can be deleted again, and leaves other apps alone", async () => {
+      await release("my-appx", "v1", gzip());
+      expect((await signedDelete("my-app")).status).toBe(200);
+      expect((await signedDelete("my-app")).status).toBe(200);
+      expect((await put("my-appx", "v2", "index.html", "x")).status).toBe(200);
+    });
+
+    it("removes a file that lands while the delete is running", async () => {
+      await release("my-app", "v1", gzip());
+      const real = bucket.put.bind(bucket);
+      let armed = true;
+      bucket.put = async (key, value, options) => {
+        if (armed && key.startsWith("apps/my-app/v2/")) {
+          armed = false;
+          expect((await signedDelete("my-app")).status).toBe(200);
+        }
+        return real(key, value, options);
+      };
+      const res = await put("my-app", "v2", "index.html", "v2");
+      bucket.put = real;
+      expect(res.status).toBe(410);
+      expect(bucket.keys()).toEqual(["deleted/my-app"]);
+    });
+
+    it("removes a source and a live.json that land while the delete is running", async () => {
+      await release("my-app", "v1", gzip());
+      await put("my-app", "v2", "index.html", "v2");
+      await putSource("my-app", "v2", gzip());
+      const real = bucket.put.bind(bucket);
+      let armed = true;
+      bucket.put = async (key, value, options) => {
+        if (armed && key === "apps/my-app/live.json") {
+          armed = false;
+          expect((await signedDelete("my-app")).status).toBe(200);
+        }
+        return real(key, value, options);
+      };
+      expect((await commitSource()).status).toBe(410);
+      bucket.put = real;
+      expect(bucket.keys()).toEqual(["deleted/my-app"]);
+
+      const lateSource = bucket.put.bind(bucket);
+      bucket.put = async (key, value, options) => {
+        if (key.startsWith("private/my-app/")) await signedDelete("my-app");
+        return lateSource(key, value, options);
+      };
+      expect((await putSource("my-app", "v9", gzip())).status).toBe(410);
+      bucket.put = lateSource;
+      expect(bucket.keys()).toEqual(["deleted/my-app"]);
+    });
+  });
 });

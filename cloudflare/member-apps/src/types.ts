@@ -58,6 +58,11 @@ export const liveKey = (slug: string) => `apps/${slug}/live.json`;
  * Everything private to an app, outside the `apps/` prefix so nothing that serves an app can reach it. The saved source is
  * kept per version (`private/<slug>/<version>/source.tgz`), so the one `live.json` names a version's files and its source together.
  */
+/**
+ * Written when an app is deleted and never removed: the slug takes no more uploads, commits or sources, so a runner that
+ * still holds a deploy token cannot bring the app back. Outside `apps/` and `private/`, so no prune or delete touches it.
+ */
+export const tombstoneKey = (slug: string) => `deleted/${slug}`;
 export const privatePrefix = (slug: string) => `private/${slug}/`;
 export const sourceKey = (slug: string, version: string) => `private/${slug}/${version}/source.tgz`;
 
