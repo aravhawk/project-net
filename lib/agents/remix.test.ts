@@ -228,6 +228,17 @@ describe("remix credit through changes", () => {
     expect((await db.select().from(agentRuns).where(eq(agentRuns.id, secondEdit.id)))[0].entryId).toBe(posted);
   });
 
+  it("keeps the credit however long the chain of changes grows", async () => {
+    const ada = await mkUser("ada");
+    const grace = await mkUser("grace");
+    const run = await doneRun(ada);
+    const entryId = await publish(ada, run.id, "Tide table");
+    let last = await doneRun(grace, { agent: "remix", parentRunId: run.id, appSlug: "purple-abc123" });
+    for (let i = 0; i < 60; i++) last = await doneRun(grace, { agent: "ship_it", parentRunId: last.id, appSlug: "purple-abc123" });
+    const posted = await publish(grace, last.id, "Purple tide table");
+    expect(await db.select().from(remixes)).toEqual([expect.objectContaining({ entryId: posted, parentEntryId: entryId, depth: 1 })]);
+  });
+
   it("does not credit anyone for a change to an app the member built from scratch", async () => {
     const ada = await mkUser("ada");
     const first = await doneRun(ada);

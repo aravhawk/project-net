@@ -11,6 +11,7 @@ import { recordRequest } from "./metering";
 import { createRun, ingestEvents } from "./runs";
 import { dispatchQueuedRuns, maintainAgentRuns, runDeadlineMinutes, settleRun, type SchedulerDeps } from "./scheduler";
 import { FakeSandboxProvider } from "./sandbox/fake";
+import { describeTenant } from "./sandbox/tenancy";
 import type { ExecOptions, ExecResult, SandboxProvider } from "./sandbox/types";
 
 const NOW = new Date("2026-11-18T15:00:00Z");
@@ -325,6 +326,35 @@ describe("teardown that fails", () => {
     expect(await statusOf(third.id)).toMatchObject({ status: "running", sandboxRowId: box.id, tenantSlot: 1 });
     expect((await statusOf(first.id)).sandboxRowId).toBe(box.id);
     expect((await db.select().from(agentSandboxes))[0]).toMatchObject({ status: "active", tenants: 2 });
+  });
+});
+
+describe("settlement that overlaps placement", () => {
+  it("removes the tenant even when its sandbox looked empty, because another run can join before the release", async () => {
+    let dispatchB: (() => Promise<unknown>) | null = null;
+    const world = scriptedProvider({
+      capacity: true,
+      exec: async ({ command }) => {
+        if (command.includes("userdel") && dispatchB) await dispatchB();
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+    const d = { ...deps, provider: world.provider };
+    const [a, b] = [await makeUser(db), await makeUser(db)];
+    const first = await createRun(db, a.id, { agent: "ship_it", prompt: "first" }, NOW);
+    await dispatchQueuedRuns(db, d);
+    await db.update(agentRuns).set({ status: "cancelled" }).where(eq(agentRuns.id, first.id));
+    const second = await createRun(db, b.id, { agent: "ship_it", prompt: "second" }, new Date(NOW.getTime() + 1000));
+    dispatchB = () => dispatchQueuedRuns(db, d);
+
+    await settleRun(db, first.id, d);
+    const removals = world.execs.filter((e) => e.command.includes("userdel"));
+    expect(removals).toHaveLength(1);
+    expect(removals[0].command).toContain(describeTenant(first.id, 0).user);
+    expect(await statusOf(first.id)).toMatchObject({ sandboxRowId: null, tenantSlot: null });
+    expect(await statusOf(second.id)).toMatchObject({ status: "running", tenantSlot: 1 });
+    expect(world.destroyed).toHaveLength(0);
+    expect((await db.select().from(agentSandboxes))[0]).toMatchObject({ status: "active" });
   });
 });
 
