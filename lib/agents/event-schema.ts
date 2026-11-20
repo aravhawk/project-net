@@ -53,4 +53,12 @@ export const agentEventSchema: z.ZodType<AgentEvent> = z.discriminatedUnion("kin
 ]);
 
 export const MAX_EVENTS_PER_BATCH = 50;
-export const eventBatchSchema = z.object({ events: z.array(agentEventSchema).min(1).max(MAX_EVENTS_PER_BATCH) });
+
+/** Letters, digits, hyphens and underscores: a UUID fits. Shared with the LLM proxy Worker, which checks the same shape. */
+export const DELIVERY_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+
+export const eventBatchSchema = z.object({
+  /** The runner's id for this batch, sent again unchanged when it resends the batch; see ingestEvents. */
+  batchId: z.string().regex(DELIVERY_ID_PATTERN).optional(),
+  events: z.array(agentEventSchema).min(1).max(MAX_EVENTS_PER_BATCH),
+});

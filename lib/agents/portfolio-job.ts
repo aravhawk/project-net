@@ -33,7 +33,7 @@ export async function runPortfolioJob(job: PortfolioJob, { complete, emit }: Por
   const steps = STEPS.map((s) => (s.id === "draft" ? { ...s, title: "Draft the " + label } : s));
   const fail = (err: unknown) => {
     if (err instanceof ModelError) {
-      return emit([{ kind: "error", message: err.status === 402 ? err.message : "The model did not answer. Nothing was charged for the failed part. Try again.", retryable: err.status !== 402 }]);
+      return emit([{ kind: "error", message: err.status === 402 ? err.message : "The model did not answer. Try again.", retryable: err.status !== 402 }]);
     }
     return emit([{ kind: "error", message: "The draft could not be made. Try again.", retryable: true }]);
   };
@@ -57,7 +57,7 @@ export async function runPortfolioJob(job: PortfolioJob, { complete, emit }: Por
     if (!checked.ok) {
       await emit([
         { kind: "step", stepId: "check", state: "failed" },
-        { kind: "error", message: "The draft kept breaking the rules for " + label + ", so none of it was kept. Nothing was charged for the failed part. Try again, or choose fewer projects.", retryable: true },
+        { kind: "error", message: "The draft kept breaking the rules for " + label + ", so none of it was kept. The model's answers still count toward your usage. Try again, or choose fewer projects.", retryable: true },
       ]);
       return;
     }

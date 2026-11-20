@@ -59,17 +59,18 @@ export type PostsInput = {
 };
 
 /**
- * One plain completion, and one retry that sends the violations back. A failure of the model call itself throws (a 402
+ * One plain completion, and one retry that sends the violations back, both inside the run's remaining time (a call that
+ * would start after it throws a `cap` failure). A failure of the model call itself throws (a 402
  * must reach the run); a second answer that still breaks the rules answers null, so the posts are skipped.
  */
-export async function writePosts(o: PostsInput & Pick<CompleteOptions, "proxyUrl" | "token" | "fetch" | "sleep">): Promise<{ posts: Posts | null; violations: string[] }> {
+export async function writePosts(o: PostsInput & Pick<CompleteOptions, "proxyUrl" | "token" | "fetch" | "sleep" | "remainingMs">): Promise<{ posts: Posts | null; violations: string[] }> {
   const messages: ChatMessage[] = [
     { role: "system", content: postsSystemPrompt() },
     { role: "user", content: postsUserPrompt(o) },
   ];
   let violations: string[] = [];
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const answer = await chatComplete({ proxyUrl: o.proxyUrl, token: o.token, role: "write", messages, fetch: o.fetch, sleep: o.sleep });
+    const answer = await chatComplete({ proxyUrl: o.proxyUrl, token: o.token, role: "write", messages, remainingMs: o.remainingMs, fetch: o.fetch, sleep: o.sleep });
     const result = validatePosts(answer, o.repoUrl);
     if (result.posts) return { posts: result.posts, violations: [] };
     violations = result.violations;

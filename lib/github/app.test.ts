@@ -135,6 +135,8 @@ describe("openPullRequest", () => {
     const puts: { path: string; body: Record<string, unknown> }[] = [];
     const api = mockFetch({
       "POST /app/installations/5/access_tokens": (call) => ({ status: 201, body: { token: "ghs_write", expires_at: "2026-11-19T10:00:00Z", requested: call.body } }),
+      "GET /repos/priya/a/pulls": () => ({ body: [] }),
+      "GET /repos/priya/a/git/ref/heads/pn/launch-kit-abcd1234": () => ({ status: 404 }),
       "GET /repos/priya/a/git/ref/heads/main": () => ({ body: { object: { sha: "abc" } } }),
       "POST /repos/priya/a/git/refs": () => ({ status: 201 }),
       "GET /repos/priya/a/contents/README.md": () => ({ body: { sha: "old-sha" } }),
@@ -163,5 +165,102 @@ describe("openPullRequest", () => {
     expect(puts[1].body.sha).toBeUndefined();
     expect(puts[1].body.content).toBe(Buffer.from([1, 2, 3]).toString("base64"));
     expect(api.calls.at(-1)?.body).toMatchObject({ head: "pn/launch-kit-abcd1234", base: "main", title: "Rewrite the README" });
+  });
+
+  describe("when an earlier attempt got partway", () => {
+    const input = {
+      installationId: 5,
+      repo: "priya/a",
+      baseBranch: "main",
+      branch: "pn/launch-kit-abcd1234",
+      title: "Rewrite the README",
+      body: "body",
+      commitMessage: "msg",
+      files: [
+        { path: "README.md", content: "# new" },
+        { path: "docs/demo.gif", content: Buffer.from([1, 2, 3]) },
+      ],
+    };
+
+    /** A small stateful GitHub: refs, files on the branch and pull requests persist between calls, and a chosen request fails once. */
+    function stateful(failOnce: string[]) {
+      const refs = new Set<string>(["main"]);
+      const files = new Map<string, string>();
+      const pulls: { html_url: string; number: number; head: string }[] = [];
+      const failures = new Set(failOnce);
+      const fail = (key: string) => (failures.delete(key) ? { status: 500 } : null);
+      const routes: Parameters<typeof mockFetch>[0] = {
+        "POST /app/installations/5/access_tokens": () => ({ status: 201, body: { token: "write-token", expires_at: "2026-11-19T10:00:00Z" } }),
+        "GET /repos/priya/a/pulls": (call) => {
+          const head = new URL(call.url).searchParams.get("head");
+          return { body: pulls.filter((p) => head === `priya:${p.head}`) };
+        },
+        "GET /repos/priya/a/git/ref/heads/main": () => ({ body: { object: { sha: "abc" } } }),
+        "GET /repos/priya/a/git/ref/heads/pn/launch-kit-abcd1234": () => (refs.has("pn/launch-kit-abcd1234") ? { body: { object: { sha: "abc" } } } : { status: 404 }),
+        "POST /repos/priya/a/git/refs": (call) => {
+          const ref = (call.body as { ref: string }).ref.replace("refs/heads/", "");
+          if (refs.has(ref)) return { status: 422, body: { message: "Reference already exists" } };
+          refs.add(ref);
+          return { status: 201 };
+        },
+        "GET /repos/priya/a/contents/README.md": () => (files.has("README.md") ? { body: { sha: "s1", encoding: "base64", content: Buffer.from(files.get("README.md")!).toString("base64") } } : { status: 404 }),
+        "GET /repos/priya/a/contents/docs/demo.gif": () => (files.has("docs/demo.gif") ? { body: { sha: "s2", encoding: "base64", content: Buffer.from(files.get("docs/demo.gif")!, "latin1").toString("base64") } } : { status: 404 }),
+        "PUT /repos/priya/a/contents/README.md": (call) => fail("PUT README.md") ?? (files.set("README.md", Buffer.from((call.body as { content: string }).content, "base64").toString()), { status: 201 }),
+        "PUT /repos/priya/a/contents/docs/demo.gif": (call) => fail("PUT demo.gif") ?? (files.set("docs/demo.gif", Buffer.from((call.body as { content: string }).content, "base64").toString("latin1")), { status: 201 }),
+        "POST /repos/priya/a/pulls": (call) => {
+          const lost = failures.delete("POST pulls response lost");
+          const pull = { html_url: "https://github.com/priya/a/pull/9", number: 9, head: (call.body as { head: string }).head };
+          pulls.push(pull);
+          return lost ? { status: 500 } : { status: 201, body: pull };
+        },
+      };
+      return { api: mockFetch(routes), refs, files, pulls };
+    }
+
+    it("goes on from the branch it already made when a file write failed", async () => {
+      const world = stateful(["PUT README.md"]);
+      const client = createGithubClient(config, world.api.fetch);
+      await expect(client.openPullRequest(input)).rejects.toThrow("right now");
+      expect(world.refs.has("pn/launch-kit-abcd1234")).toBe(true);
+      expect(world.pulls).toEqual([]);
+
+      expect(await client.openPullRequest(input)).toEqual({ url: "https://github.com/priya/a/pull/9", number: 9 });
+      expect([...world.files.keys()].sort()).toEqual(["README.md", "docs/demo.gif"]);
+      expect(world.api.calls.filter((c) => c.method === "POST" && c.url.endsWith("/git/refs"))).toHaveLength(1);
+    });
+
+    it("finds the pull request an earlier attempt opened when its answer was lost, and opens no second one", async () => {
+      const world = stateful(["POST pulls response lost"]);
+      const client = createGithubClient(config, world.api.fetch);
+      await expect(client.openPullRequest(input)).rejects.toThrow("right now");
+      expect(world.pulls).toHaveLength(1);
+
+      expect(await client.openPullRequest(input)).toEqual({ url: "https://github.com/priya/a/pull/9", number: 9 });
+      expect(world.pulls).toHaveLength(1);
+      expect(world.api.calls.filter((c) => c.method === "PUT")).toHaveLength(2);
+    });
+
+    it("does not commit again a file the branch already holds with the same content", async () => {
+      const world = stateful(["PUT demo.gif"]);
+      const client = createGithubClient(config, world.api.fetch);
+      await expect(client.openPullRequest(input)).rejects.toThrow();
+      await client.openPullRequest(input);
+      const puts = world.api.calls.filter((c) => c.method === "PUT").map((c) => c.url.split("/contents/")[1]);
+      expect(puts).toEqual(["README.md", "docs/demo.gif", "docs/demo.gif"]);
+    });
+  });
+});
+
+describe("getRepo", () => {
+  it("reads one repository with a token for that repository, and answers null when it is gone", async () => {
+    const api = mockFetch({
+      "POST /app/installations/5/access_tokens": () => ({ status: 201, body: { token: "read-token", expires_at: "2026-11-19T10:00:00Z" } }),
+      "GET /repos/priya/a": () => ({ body: { full_name: "priya/a", name: "a", owner: { login: "priya" }, description: null, private: true, fork: false, archived: false, default_branch: "trunk", pushed_at: null, html_url: "https://github.com/priya/a" } }),
+      "GET /repos/priya/gone": () => ({ status: 404 }),
+    });
+    const client = createGithubClient(config, api.fetch);
+    expect(await client.getRepo(5, "priya/a")).toMatchObject({ fullName: "priya/a", isPrivate: true, defaultBranch: "trunk", owner: "priya" });
+    expect(api.calls[0].body).toEqual({ repositories: ["a"], permissions: { contents: "read" } });
+    expect(await client.getRepo(5, "priya/gone")).toBeNull();
   });
 });

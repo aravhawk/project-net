@@ -378,7 +378,7 @@ describe("the tally at the deadline", () => {
     await db.insert(weekendEntries).values({ entryId: eAda, weekendId: w.id, userId: ada.id });
     for (const u of [voter, other]) await db.insert(signals).values({ entryId: eAda, userId: u.id, createdAt: new Date(now - 5 * HOUR) });
     const founder = await makeUser(db, { role: "founder" });
-    await deleteAccountNow(db, founder.id, voter.id, { deleteObject: async () => {}, deleteIdentity: async () => {} });
+    await deleteAccountNow(db, founder.id, voter.id, { deleteObject: async () => {}, deleteIdentity: async () => {}, deleteApp: async () => {} });
     expect((await db.select().from(buildWeekends))[0].rewardedAt).not.toBeNull();
     expect((await db.select().from(weekendAwards)).map((a) => [a.entryId, a.signals])).toEqual([[eAda, 2]]);
   });
@@ -499,7 +499,7 @@ describe("the monthly reserve", () => {
     expect((await db.select().from(weekendAwards))[0].bonusPct).toBe(0.5);
 
     const founder = await makeUser(db, { role: "founder" });
-    await deleteAccountNow(db, founder.id, ada.id, { deleteObject: async () => {}, deleteIdentity: async () => {} });
+    await deleteAccountNow(db, founder.id, ada.id, { deleteObject: async () => {}, deleteIdentity: async () => {}, deleteApp: async () => {} });
     expect(await db.select().from(weekendAwards)).toHaveLength(0);
 
     const [w2] = await db

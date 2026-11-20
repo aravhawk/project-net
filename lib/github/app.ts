@@ -33,6 +33,41 @@ export type GithubRepo = {
 
 export type GithubCommit = { sha: string; message: string; date: string; url: string };
 
+/** Why Launch Kit cannot use a repository, in a sentence for the member, or null when it can: public, owned by the account, not a fork, not archived. */
+export function repoProblem(repo: GithubRepo, account: string): string | null {
+  if (repo.owner.toLowerCase() !== account.toLowerCase()) return "It belongs to someone else.";
+  if (repo.isPrivate) return "It is private. Launch Kit sends code to the model makers, so it only reads public repositories.";
+  if (repo.fork) return "It is a fork.";
+  if (repo.archived) return "It is archived.";
+  return null;
+}
+
+type ApiRepo = {
+  full_name: string;
+  name: string;
+  owner: { login: string };
+  description: string | null;
+  private: boolean;
+  fork: boolean;
+  archived: boolean;
+  default_branch: string;
+  pushed_at: string | null;
+  html_url: string;
+};
+
+const toRepo = (r: ApiRepo): GithubRepo => ({
+  fullName: r.full_name,
+  owner: r.owner.login,
+  name: r.name,
+  description: r.description,
+  isPrivate: r.private,
+  fork: r.fork,
+  archived: r.archived,
+  defaultBranch: r.default_branch,
+  pushedAt: r.pushed_at,
+  htmlUrl: r.html_url,
+});
+
 export type PullRequestInput = {
   installationId: number;
   repo: string;
@@ -50,6 +85,8 @@ export type GithubClient = {
   /** Checks that the person who came back from GitHub owns `installationId`, and returns the account it is installed on. */
   completeInstall(input: { code: string; installationId: number }): Promise<{ accountLogin: string }>;
   listRepos(installationId: number): Promise<GithubRepo[]>;
+  /** One repository as GitHub describes it now, or null when the installation can no longer see it. */
+  getRepo(installationId: number, repo: string): Promise<GithubRepo | null>;
   /** The README of the default branch: its path and text, or null when the repository has none. */
   getReadme(installationId: number, repo: string, ref: string): Promise<{ path: string; text: string } | null>;
   /** The latest commits on the default branch, newest first: first line of the message, date and address. */
@@ -150,37 +187,17 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
       const { token } = await installationToken(installationId, { permissions: { contents: "read" } });
       const repos: GithubRepo[] = [];
       for (let page = 1; page <= 5; page += 1) {
-        const batch = await json<{
-          repositories: {
-            full_name: string;
-            name: string;
-            owner: { login: string };
-            description: string | null;
-            private: boolean;
-            fork: boolean;
-            archived: boolean;
-            default_branch: string;
-            pushed_at: string | null;
-            html_url: string;
-          }[];
-        }>(`/installation/repositories?per_page=100&page=${page}`, token, undefined, "your repositories");
-        for (const r of batch.repositories) {
-          repos.push({
-            fullName: r.full_name,
-            owner: r.owner.login,
-            name: r.name,
-            description: r.description,
-            isPrivate: r.private,
-            fork: r.fork,
-            archived: r.archived,
-            defaultBranch: r.default_branch,
-            pushedAt: r.pushed_at,
-            htmlUrl: r.html_url,
-          });
-        }
+        const batch = await json<{ repositories: ApiRepo[] }>(`/installation/repositories?per_page=100&page=${page}`, token, undefined, "your repositories");
+        repos.push(...batch.repositories.map(toRepo));
         if (batch.repositories.length < 100) break;
       }
       return repos.sort((a, b) => (b.pushedAt ?? "").localeCompare(a.pushedAt ?? ""));
+    },
+
+    async getRepo(installationId, repo) {
+      const { token } = await installationToken(installationId, { repositories: [repo.split("/")[1]], permissions: { contents: "read" } });
+      const res = await call(`/repos/${repo}`, token, undefined, "the repository");
+      return res.status === 404 ? null : toRepo((await res.json()) as ApiRepo);
     },
 
     async getReadme(installationId, repo, ref) {
@@ -207,15 +224,33 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
       return { token, expiresAt: expires_at };
     },
 
+    /**
+     * Safe to run again after a partial failure, since the branch name is fixed per run: it opens the pull request that is
+     * already there, reuses the branch when it exists (adding commits only, never rewriting it) and skips files already
+     * committed with the same content.
+     */
     async openPullRequest(input) {
-      const name = input.repo.split("/")[1];
+      const [owner, name] = input.repo.split("/");
       const { token } = await installationToken(input.installationId, { repositories: [name], permissions: { contents: "write", pull_requests: "write" } });
-      const base = await json<{ object: { sha: string } }>(`/repos/${input.repo}/git/ref/heads/${encodeURIComponent(input.baseBranch)}`, token, undefined, "the default branch");
-      await json(`/repos/${input.repo}/git/refs`, token, { method: "POST", body: { ref: `refs/heads/${input.branch}`, sha: base.object.sha } }, "a branch");
+      const segments = (value: string) => value.split("/").map(encodeURIComponent).join("/");
+      const open = await json<{ html_url: string; number: number }[]>(
+        `/repos/${input.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${input.branch}`)}&base=${encodeURIComponent(input.baseBranch)}`,
+        token,
+        undefined,
+        "the pull request",
+      );
+      if (open[0]) return { url: open[0].html_url, number: open[0].number };
+      const branch = await call(`/repos/${input.repo}/git/ref/heads/${segments(input.branch)}`, token, undefined, "the branch");
+      if (branch.status === 404) {
+        const base = await json<{ object: { sha: string } }>(`/repos/${input.repo}/git/ref/heads/${segments(input.baseBranch)}`, token, undefined, "the default branch");
+        await json(`/repos/${input.repo}/git/refs`, token, { method: "POST", body: { ref: `refs/heads/${input.branch}`, sha: base.object.sha } }, "a branch");
+      }
       for (const file of input.files) {
-        const path = file.path.split("/").map(encodeURIComponent).join("/");
+        const path = segments(file.path);
         const existing = await call(`/repos/${input.repo}/contents/${path}?ref=${encodeURIComponent(input.branch)}`, token, undefined, "a file");
-        const sha = existing.ok ? ((await existing.json()) as { sha?: string }).sha : undefined;
+        const current = existing.ok ? ((await existing.json()) as { sha?: string; content?: string; encoding?: string }) : null;
+        if (current?.encoding === "base64" && Buffer.from(current.content ?? "", "base64").equals(Buffer.from(file.content))) continue;
+        const sha = current?.sha;
         await json(
           `/repos/${input.repo}/contents/${path}`,
           token,

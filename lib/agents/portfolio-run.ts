@@ -1,11 +1,12 @@
 import "server-only";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
 import { agentRuns, entries, type AgentRun } from "@/lib/db/schema";
+import { APP_URL } from "@/lib/env";
 import { UserError } from "@/lib/errors";
 import type { GithubClient } from "@/lib/github/app";
 import { agentsMode, getAgentProxySecret } from "./env";
-import { recordRequest } from "./metering";
+import { poolIsBusy, recordRequest } from "./metering";
 import {
   FORMAT_INFO,
   MAX_PORTFOLIO_ENTRIES,
@@ -26,6 +27,8 @@ const UPDATES_PER_PROJECT = 4;
 const COMMITS_PER_REPO = 10;
 const REPOS_PER_RUN = 3;
 const RUN_TOKEN_SECONDS = 20 * 60;
+const RELAY_ACCEPT_TIMEOUT_MS = 15_000;
+const RESUMED_PER_PASS = 5;
 const GITHUB_REPO = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/;
 
 export type PortfolioEntryChoice = { id: string; kind: "project" | "research"; title: string; summary: string | null; publishedAt: Date };
@@ -103,7 +106,7 @@ export async function gatherSources(db: DbOrTx, client: GithubClient | null, use
         sources.push({
           kind: "commit",
           label: "Commit " + c.sha.slice(0, 7) + " in " + repo.fullName,
-          text: "Commit to " + repo.fullName + " on " + day(c.date || entry.publishedAt) + ": " + c.message,
+          text: clip("Commit to " + repo.fullName + " on " + day(c.date || entry.publishedAt) + ": " + c.message, MAX_SOURCE_TEXT_CHARS),
           url: c.url,
         });
       }
@@ -119,17 +122,22 @@ export function maxLinesFor(format: PortfolioFormat, projects: number): number {
 
 export type PortfolioDispatch = (run: AgentRun, job: PortfolioJob) => Promise<void>;
 
-/** Hands the job to the LLM proxy Worker and stays on the line until it ends, so the Worker's invocation lives that long. */
-export const dispatchToWorker: PortfolioDispatch = async (run, job) => {
+/**
+ * Hands the job to the Netlify background function (netlify/functions/portfolio-background.mts), which answers 202 at once
+ * and then stays on the line to the LLM proxy Worker for up to fifteen minutes. A server action or its `after()` cannot do
+ * that itself: Netlify stops them at 60 seconds, and the Worker only keeps working about 30 seconds past a hang up.
+ */
+export const dispatchToRelay: PortfolioDispatch = async (run, job) => {
   const token = await signToken(getAgentProxySecret(), "run", run.id, RUN_TOKEN_SECONDS);
-  const res = await fetch(process.env.LLM_PROXY_URL!.trim().replace(/\/$/, "") + "/portfolio", {
+  const base = (process.env.URL?.trim() || APP_URL).replace(/\/$/, "");
+  const res = await fetch(base + "/.netlify/functions/portfolio-background", {
     method: "POST",
     headers: { authorization: "Bearer " + token, "content-type": "application/json" },
     body: JSON.stringify(job),
-    signal: AbortSignal.timeout(170_000),
+    signal: AbortSignal.timeout(RELAY_ACCEPT_TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error("The proxy answered " + res.status);
-  await res.text();
+  await res.body?.cancel();
+  if (res.status !== 202) throw new Error("The background function answered " + res.status);
 };
 
 /** Development: drafts from the sources themselves, through the same job, checks and event ingestion the Worker feeds. */
@@ -157,17 +165,36 @@ export function fakeDispatch(db: Db): PortfolioDispatch {
 
 export type StartedPortfolio = { run: AgentRun; launch: () => Promise<void> };
 
+/** Moves a queued Portfolio run to running. Null when something else (another pass, a cancel) got to it first. */
+async function claimPortfolio(db: Db, runId: string): Promise<AgentRun | null> {
+  const [run] = await db.update(agentRuns).set({ status: "running", startedAt: new Date() }).where(and(eq(agentRuns.id, runId), eq(agentRuns.status, "queued"))).returning();
+  return run ?? null;
+}
+
+async function launchPortfolio(db: Db, dispatch: PortfolioDispatch, run: AgentRun, job: PortfolioJob) {
+  try {
+    await dispatch(run, job);
+  } catch (err) {
+    console.error("portfolio run failed to start", run.id, err);
+    await ingestEvents(db, run.id, [{ kind: "error", message: "The draft could not start. Try again.", retryable: true }]);
+  }
+}
+
+const defaultDispatch = (db: Db) => (agentsMode() === "live" ? dispatchToRelay : fakeDispatch(db));
+
 /**
  * Creates a Portfolio run for the member and returns it with the function that runs it. A draft needs no sandbox, so it
- * starts at once instead of waiting in the queue; the caller runs `launch` after the response (the page follows the
- * run's events). Counts against the member's usage like any other run.
+ * starts at once instead of waiting for a place; the caller runs `launch` after the response (the page follows the run's
+ * events). It still obeys the shared pool guard: while the pool's five hour window is over its limit the run stays
+ * queued, and `resumeQueuedPortfolios` (the maintenance pass) starts it once the pool clears. Counts against the
+ * member's usage like any other run.
  */
 export async function startPortfolio(
   db: Db,
   client: GithubClient | null,
   userId: string,
   input: { format: string; entryIds: string[]; target?: string | null },
-  dispatch: PortfolioDispatch = agentsMode() === "live" ? dispatchToWorker : fakeDispatch(db),
+  dispatch: PortfolioDispatch = defaultDispatch(db),
 ): Promise<StartedPortfolio> {
   if (!isFormat(input.format)) throw new UserError("Choose a format.", "invalid");
   const entryIds = [...new Set(input.entryIds)];
@@ -184,16 +211,42 @@ export async function startPortfolio(
     title: label,
     options: { portfolio: { format: input.format, entryIds, target } },
   });
-  const [run] = await db.update(agentRuns).set({ status: "running", startedAt: new Date() }).where(and(eq(agentRuns.id, queued.id), eq(agentRuns.status, "queued"))).returning();
+  if (await poolIsBusy(db)) return { run: queued, launch: async () => undefined };
+  const run = await claimPortfolio(db, queued.id);
+  if (!run) return { run: queued, launch: async () => undefined };
   const job: PortfolioJob = { format: input.format, target, sources, maxLines: maxLinesFor(input.format, entryIds.length) };
+  return { run, launch: () => launchPortfolio(db, dispatch, run, job) };
+}
 
-  const launch = async () => {
+/**
+ * Starts the Portfolio runs that waited for the shared pool, oldest first, while the pool has room. The sources are
+ * gathered again now, so a draft sees the member's projects as they are when it starts; a project deleted in the
+ * meantime fails the run with a plain message. Dispatching only hands the job to the background function, so this is
+ * quick enough for the maintenance pass.
+ */
+export async function resumeQueuedPortfolios(db: Db, client: GithubClient | null, dispatch: PortfolioDispatch = defaultDispatch(db), now = new Date()): Promise<{ started: number }> {
+  const waiting = await db
+    .select()
+    .from(agentRuns)
+    .where(and(eq(agentRuns.agent, "portfolio"), eq(agentRuns.status, "queued")))
+    .orderBy(asc(agentRuns.queuedAt))
+    .limit(RESUMED_PER_PASS);
+  let started = 0;
+  for (const queued of waiting) {
+    if (await poolIsBusy(db, now)) break;
+    const run = await claimPortfolio(db, queued.id);
+    if (!run) continue;
+    started += 1;
+    const options = run.options?.portfolio;
     try {
-      await dispatch(run, job);
+      if (!options || !isFormat(options.format)) throw new UserError("This run has no projects.", "invalid");
+      const sources = await gatherSources(db, client, run.userId, options.entryIds);
+      await launchPortfolio(db, dispatch, run, { format: options.format, target: options.target ?? null, sources, maxLines: maxLinesFor(options.format, options.entryIds.length) });
     } catch (err) {
-      console.error("portfolio run failed to start", run.id, err);
-      await ingestEvents(db, run.id, [{ kind: "error", message: "The draft could not start. Nothing was charged. Try again.", retryable: true }]);
+      const message = err instanceof UserError ? err.message : "The draft could not start. Try again.";
+      if (!(err instanceof UserError)) console.error("portfolio run failed to resume", run.id, err);
+      await ingestEvents(db, run.id, [{ kind: "error", message, retryable: !(err instanceof UserError) }]);
     }
-  };
-  return { run, launch };
+  }
+  return { started };
 }

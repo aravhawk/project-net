@@ -73,6 +73,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "call_id": {
+          "name": "call_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -97,12 +103,18 @@
           "primaryKey": false,
           "notNull": true
         },
-        "estimated": {
-          "name": "estimated",
+        "unreported": {
+          "name": "unreported",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "status": {
+          "name": "status",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "tokens_in": {
           "name": "tokens_in",
@@ -147,6 +159,27 @@
         }
       },
       "indexes": {
+        "agent_requests_call_idx": {
+          "name": "agent_requests_call_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "call_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "agent_requests_run_idx": {
           "name": "agent_requests_run_idx",
           "columns": [
@@ -3771,6 +3804,46 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
+    },
+    "public.agent_event_batches": {
+      "name": "agent_event_batches",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "batch_id": {
+          "name": "batch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "agent_event_batches_run_id_batch_id_pk": {
+          "name": "agent_event_batches_run_id_batch_id_pk",
+          "columns": [
+            "run_id",
+            "batch_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -3802,6 +3875,7 @@
       "schema": "public",
       "values": [
         "active",
+        "closing",
         "closed"
       ]
     },

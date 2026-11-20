@@ -53,7 +53,7 @@ describe("runPortfolioJob", () => {
     expect(kinds(r.events)).not.toContain("artifact");
     const last = r.events.at(-1);
     expect(last).toMatchObject({ kind: "error", retryable: true });
-    expect(last && last.kind === "error" && last.message).toContain("Nothing was charged for the failed part");
+    expect(last && last.kind === "error" && last.message).toContain("still count toward your usage");
   });
 
   it("ends with a final error when the member's usage is spent", async () => {

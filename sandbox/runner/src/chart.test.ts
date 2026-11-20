@@ -2,8 +2,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { bucketCommits, chartSvg, CHART_SIZE, CHART_WEEKS, drawChart, hasEnoughHistory, isoWeekStart, readCommitDates } from "./chart";
-import type { CommandRunner } from "./exec";
+import { execFileSync } from "node:child_process";
+import { bucketCommits, chartSvg, CHART_SIZE, CHART_WEEKS, chartWindowStart, drawChart, hasEnoughHistory, isoWeekStart, readCommitDates } from "./chart";
+import { runCommand, type CommandRunner } from "./exec";
 
 const day = (iso: string) => new Date(`${iso}T12:00:00Z`);
 const NOW = day("2026-11-18");
@@ -106,14 +107,30 @@ describe("readCommitDates and drawChart", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   const log = (lines: string[]): CommandRunner => async (command) => {
-    expect(command).toBe("git log --format=%aI");
-    return { code: 0, output: lines.join("\n"), timedOut: false };
+    expect(command).toContain("git log --since=2026-05-25T00:00:00.000Z");
+    const counts = new Map<string, number>();
+    for (const line of lines) counts.set(line.slice(0, 10), (counts.get(line.slice(0, 10)) ?? 0) + 1);
+    return { code: 0, output: [...counts].map(([d, n]) => `${String(n).padStart(7)} ${d}`).join("\n"), timedOut: false };
   };
   const lines = [...Array(4).fill("2026-11-17T10:00:00+00:00"), ...Array(3).fill("2026-11-10T10:00:00-05:00"), ...Array(3).fill("2026-11-03T10:00:00Z")];
 
-  it("reads author dates and skips anything that is not a date", async () => {
-    expect(await readCommitDates(log(["2026-11-17T10:00:00+00:00", "", "not a date"]), dir)).toHaveLength(1);
-    expect(await readCommitDates(async () => ({ code: 128, output: "fatal", timedOut: false }), dir)).toEqual([]);
+  it("reads one date per commit from per-day counts and skips anything that is not a count", async () => {
+    expect(await readCommitDates(log(["2026-11-17T10:00:00+00:00", "2026-11-17T11:00:00+00:00", "2026-11-16T10:00:00Z"]), dir, chartWindowStart(NOW))).toHaveLength(3);
+    expect(await readCommitDates(async () => ({ code: 0, output: "warning\n  2 2026-11-17\nnot a date", timedOut: false }), dir, NOW)).toHaveLength(2);
+    expect(await readCommitDates(async () => ({ code: 128, output: "fatal", timedOut: false }), dir, NOW)).toEqual([]);
+  });
+
+  it("counts every commit of a real repository with more than a screenful of history, bucketed by author day in UTC", async () => {
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+    const total = 1500;
+    const stream = Array.from({ length: total }, (_, i) => {
+      const when = `${Math.floor((NOW.getTime() - (i % 70) * 24 * 3600_000 - 3600_000 * (i % 5)) / 1000)} +0000`;
+      return `commit refs/heads/main\nauthor t <t@t> ${when}\ncommitter t <t@t> ${when}\ndata 2\nc\n\n`;
+    }).join("");
+    execFileSync("git", ["fast-import", "--quiet", "--date-format=raw"], { cwd: dir, input: stream });
+    const dates = await readCommitDates(runCommand, dir, chartWindowStart(NOW));
+    expect(dates).toHaveLength(total);
+    expect(bucketCommits(dates, NOW).reduce((sum, b) => sum + b.count, 0)).toBe(total);
   });
 
   it("draws the chart to chart.png through the screenshot function when the history is long enough", async () => {

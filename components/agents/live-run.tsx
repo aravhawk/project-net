@@ -9,6 +9,7 @@ import { cancelRunAction, retryRunAction, startEditAction } from "@/app/actions/
 import { Button } from "@/components/ui/button";
 import { formatCompactTokens, formatPercent } from "@/lib/agents/format";
 import type { RemixOfData } from "@/lib/agents/run-page";
+import { withPreviewUrl } from "@/lib/agents/preview-url";
 import { applyEvent, applyStoredEvent, type RunView } from "@/lib/agents/run-view";
 import type { StoredAgentEvent } from "@/lib/agents/events";
 import { useNow } from "./use-now";
@@ -95,9 +96,8 @@ export function LiveRun({
   }, [runId, initialState.status, router]);
 
   const shown = useMemo<RunView>(() => {
-    // A change or a remix starts from an app that is already live, so its preview shows that app until the new one is up.
-    const before = parent?.liveUrl ?? remixOf?.liveUrl ?? null;
-    const base = view.preview.url || !before ? view : { ...view, preview: { ...view.preview, url: before } };
+    // A change or a remix starts from an app that is already live, so its preview shows that app until the new one is up, and a finished run shows its own live address.
+    const base = withPreviewUrl(view, parent?.liveUrl ?? remixOf?.liveUrl ?? null);
     if ((state.status !== "failed" && state.status !== "cancelled") || view.terminal === "error") return base;
     const message = state.status === "cancelled" ? "You stopped this build." : (state.error ?? "The build stopped before it finished.");
     return applyEvent(base, { kind: "error", message, retryable: true });

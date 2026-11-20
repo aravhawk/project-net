@@ -141,6 +141,7 @@ describe("purge on status change", () => {
     const purged: string[][] = [];
     const deps: PurgeDeps = {
       deleteObject: async () => {},
+      deleteApp: async () => {},
       deleteIdentity: async () => {},
       purgeMedia: async (ids) => void purged.push(ids),
     };
@@ -155,6 +156,7 @@ describe("purge on status change", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const deps: PurgeDeps = {
       deleteObject: async () => {},
+      deleteApp: async () => {},
       deleteIdentity: async () => {},
       purgeMedia: async () => {
         throw new Error("cloudflare down");
@@ -167,7 +169,7 @@ describe("purge on status change", () => {
     const owner = await makeUser(db);
     await makeUpload(owner.id, "approved");
     const purgeMedia = vi.fn();
-    expect(await purgeAccount(db, owner.id, { deleteObject: async () => {}, deleteIdentity: async () => {}, purgeMedia })).toBe("skipped");
+    expect(await purgeAccount(db, owner.id, { deleteObject: async () => {}, deleteApp: async () => {}, deleteIdentity: async () => {}, purgeMedia })).toBe("skipped");
     expect(purgeMedia).not.toHaveBeenCalled();
   });
 });

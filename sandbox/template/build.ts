@@ -1,14 +1,13 @@
 import { existsSync } from "node:fs";
-import path from "node:path";
 import { Template, defaultBuildLogger } from "e2b";
 import { DEFAULT_E2B_TEMPLATE } from "../../lib/agents/sandbox/e2b";
-import { PN_RUNNER_DIST, template } from "./template";
+import { PN_RUNNER_DIST_FILE, template } from "./template";
 
 async function main() {
   const apiKey = process.env.E2B_API_KEY;
   if (!apiKey) throw new Error("Set E2B_API_KEY to build the template.");
 
-  if (!existsSync(path.resolve(__dirname, "..", PN_RUNNER_DIST))) {
+  if (!existsSync(PN_RUNNER_DIST_FILE)) {
     throw new Error("The runner is not built. Run: pnpm --dir sandbox/runner install --frozen-lockfile && pnpm --dir sandbox/runner build");
   }
 

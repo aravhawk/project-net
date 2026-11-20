@@ -129,6 +129,39 @@ describe("writePosts", () => {
     expect(err.retryable).toBe(true);
   });
 
+  it("starts no call, and no retry, after the run's time is spent", async () => {
+    let clock = 599_000;
+    const remainingMs = () => Math.max(0, 600_000 - clock);
+    const calls: Call[] = [];
+    const bad = JSON.stringify({ ...good, pn: "One sentence." });
+    const slow = (async (_url: string, init: RequestInit) => {
+      calls.push({ body: JSON.parse(String(init.body)) });
+      clock += 180_000;
+      return new Response(JSON.stringify({ choices: [{ message: { content: bad } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const err = (await writePosts({ ...input, remainingMs, fetch: slow }).catch((e: unknown) => e)) as RunFailure;
+    expect(err).toBeInstanceOf(RunFailure);
+    expect(err.reason).toBe("cap");
+    expect(calls).toHaveLength(1);
+
+    clock = 600_000;
+    await expect(writePosts({ ...input, remainingMs, fetch: slow })).rejects.toMatchObject({ reason: "cap" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("cuts a call off when the run's time runs out and says so as a cap, not as a model problem", async () => {
+    let left = 30;
+    const hang = ((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        if (init.signal?.aborted) return reject(new Error("aborted"));
+        init.signal?.addEventListener("abort", () => {
+          left = 0;
+          reject(new Error("aborted"));
+        });
+      })) as unknown as typeof fetch;
+    await expect(writePosts({ ...input, remainingMs: () => left, fetch: hang })).rejects.toMatchObject({ reason: "cap" });
+  });
+
   it("sends the run token as the bearer key", async () => {
     let auth = "";
     const fetchStub = (async (_url: string, init: RequestInit) => {

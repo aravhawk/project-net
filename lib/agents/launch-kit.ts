@@ -1,9 +1,10 @@
 import "server-only";
+import { posix } from "node:path";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
 import { agentRuns, githubInstallations, type AgentRun, type GithubInstallation } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
-import { getGithubClient, type GithubClient, type GithubRepo } from "@/lib/github/app";
+import { getGithubClient, repoProblem, type GithubClient, type GithubRepo } from "@/lib/github/app";
 import { agentsMode, getAgentProxySecret } from "./env";
 import { getSandboxProvider } from "./sandbox";
 import type { FakeSandboxProvider } from "./sandbox/fake";
@@ -40,15 +41,7 @@ export async function disconnectGithub(db: Db, userId: string, client: GithubCli
 }
 
 function choose(repo: GithubRepo, account: string): RepoChoice {
-  const reason = repo.owner.toLowerCase() !== account.toLowerCase()
-    ? "It belongs to someone else."
-    : repo.isPrivate
-      ? "It is private. Launch Kit sends code to the model makers, so it only reads public repositories."
-      : repo.fork
-        ? "It is a fork."
-        : repo.archived
-          ? "It is archived."
-          : null;
+  const reason = repoProblem(repo, account);
   return { ...repo, eligible: reason === null, reason };
 }
 
@@ -126,10 +119,24 @@ export async function loadReadmeComparison(db: DbOrTx, client: GithubClient | nu
   const options = run.options?.launchKit;
   if (!after || !options || !client) return null;
   const current = await client.getReadme(options.installationId, options.repo, options.branch).catch(() => null);
-  return { path: readmeTarget(current?.path), before: current?.text ?? null, after };
+  const path = readmeTarget(current?.path);
+  return { path, before: current?.text ?? null, after: placeDemoLink(after, path) };
 }
 
 const readmeTarget = (existing: string | undefined) => (existing && /\.(md|markdown)$/i.test(existing) ? existing : "README.md");
+
+/** The demo GIF is always committed here, from the root of the repository. The runner writes the README for a README at the root. */
+const DEMO_GIF_PATH = "docs/demo.gif";
+
+/**
+ * The README as it will be committed at `readmePath`: a link to the GIF is relative to the README, so a README in `docs/` or
+ * `.github/` gets `demo.gif` or `../docs/demo.gif` and still points to the file committed at the root's `docs/demo.gif`.
+ */
+export function placeDemoLink(readme: string, readmePath: string): string {
+  const target = posix.relative(posix.dirname(readmePath), DEMO_GIF_PATH);
+  if (target === DEMO_GIF_PATH) return readme;
+  return readme.replace(/(?<![\w/.-])(?:\.\/)?docs\/demo\.gif/g, target);
+}
 
 /**
  * Opens the pull request for a finished Launch Kit run, once, after the member asks: a branch with the new README (and the
@@ -160,11 +167,12 @@ export async function openLaunchKitPullRequest(
   if (!claimed) throw new UserError("The pull request is already being opened.", "conflict");
   try {
     const current = await client.getReadme(options.installationId, options.repo, options.branch);
-    const files: { path: string; content: Buffer | string }[] = [{ path: readmeTarget(current?.path), content: readme }];
-    if (readme.includes("docs/demo.gif")) {
+    const readmePath = readmeTarget(current?.path);
+    const files: { path: string; content: Buffer | string }[] = [{ path: readmePath, content: placeDemoLink(readme, readmePath) }];
+    if (readme.includes(DEMO_GIF_PATH)) {
       const gif = artifacts.find((a) => a.type === "gif");
       const file = gif ? await fetchFile(run, gif.name) : null;
-      if (file) files.push({ path: "docs/demo.gif", content: file.bytes });
+      if (file) files.push({ path: DEMO_GIF_PATH, content: file.bytes });
     }
     const pull = await client.openPullRequest({
       installationId: options.installationId,

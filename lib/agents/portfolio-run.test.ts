@@ -1,14 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { agentEvents, agentRuns, entries, spaces } from "@/lib/db/schema";
+import { agentEvents, agentRuns, entries, spaces, type AgentRun } from "@/lib/db/schema";
 import { fakeGithubClient, FAKE_ACCOUNT } from "@/lib/github/fake";
 import { saveConnection } from "./launch-kit";
-import { parseDraft } from "./portfolio";
-import { fakeDispatch, gatherSources, listPortfolioEntries, maxLinesFor, startPortfolio } from "./portfolio-run";
-import { readEvents } from "./runs";
+import { recordRequest } from "./metering";
+import { parseDraft, parsePortfolioJob } from "./portfolio";
+import { runPortfolioJob } from "./portfolio-job";
+import { dispatchToRelay, fakeDispatch, gatherSources, listPortfolioEntries, maxLinesFor, resumeQueuedPortfolios, startPortfolio } from "./portfolio-run";
+import { createRun, getRun, ingestEvents, readEvents } from "./runs";
 
 let db: Db;
 let spaceId: string;
@@ -131,7 +133,80 @@ describe("startPortfolio", () => {
     await launch();
     const [failed] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
     expect(failed.status).toBe("failed");
-    expect(failed.error).toContain("Nothing was charged");
+    expect(failed.error).toBe("The draft could not start. Try again.");
+  });
+
+  it("keeps the usage of two rejected drafts on the run and does not say nothing was charged", async () => {
+    const me = await makeUser(db);
+    const a = await entry(me.id);
+    const { run } = await startPortfolio(db, null, me.id, { format: "common_app", entryIds: [a.id] }, async () => undefined);
+    const sources = await gatherSources(db, null, me.id, [a.id]);
+    const invalid = JSON.stringify({ lines: [{ text: "Built a timer used by 900 people.", sources: ["S1"] }] });
+    await runPortfolioJob(
+      { format: "common_app", target: null, sources, maxLines: 1 },
+      {
+        complete: async () => {
+          await recordRequest(db, { runId: run.id, role: "write_formal", model: "m", usagePct: 0.02, tokens: { in: 1000, out: 100, cacheRead: 0, cacheWrite: 0 } });
+          return invalid;
+        },
+        emit: async (events) => void (await ingestEvents(db, run.id, events)),
+      },
+    );
+    const [failed] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+    expect(failed.status).toBe("failed");
+    expect(failed.usagePct).toBeCloseTo(0.04);
+    expect(failed.error).not.toContain("Nothing was charged");
+    expect(failed.error).toContain("still count toward your usage");
+  });
+
+  it("clips a long commit message so the whole job still passes the Worker's parser", async () => {
+    const me = await makeUser(db);
+    await saveConnection(db, me.id, { installationId: 1, accountLogin: FAKE_ACCOUNT });
+    const project = await entry(me.id, { links: [{ label: "Code", url: "https://github.com/" + FAKE_ACCOUNT + "/study-timer" }] });
+    const client = { ...fakeGithubClient(), listCommits: async () => [{ sha: "abcdef123456", message: "x".repeat(3000), date: "2026-11-03T10:00:00Z", url: "https://github.com/" + FAKE_ACCOUNT + "/study-timer/commit/abcdef1" }] };
+    const sources = await gatherSources(db, client, me.id, [project.id]);
+    const commit = sources.find((s) => s.kind === "commit")!;
+    expect(commit.text.length).toBeLessThanOrEqual(3000);
+    expect(parsePortfolioJob({ format: "resume", target: null, maxLines: 3, sources })).not.toBeNull();
+  });
+
+  it("waits in the queue while another member has used the shared pool, then starts when it clears", async () => {
+    const other = await makeUser(db);
+    const busy = await createRun(db, other.id, { agent: "ship_it", prompt: "a study timer that roasts you" });
+    await db.update(agentRuns).set({ status: "running", startedAt: new Date() }).where(eq(agentRuns.id, busy.id));
+    await recordRequest(db, { runId: busy.id, role: "build", model: "m", usagePct: 16.5, tokens: { in: 1, out: 1, cacheRead: 0, cacheWrite: 0 } });
+
+    const me = await makeUser(db);
+    const a = await entry(me.id);
+    const dispatch = vi.fn(fakeDispatch(db));
+    const { run, launch } = await startPortfolio(db, null, me.id, { format: "common_app", entryIds: [a.id] }, dispatch);
+    expect(run.status).toBe("queued");
+    await launch();
+    expect(dispatch).not.toHaveBeenCalled();
+
+    expect(await resumeQueuedPortfolios(db, null, dispatch)).toEqual({ started: 0 });
+    expect((await getRun(db, me.id, run.id))?.status).toBe("queued");
+
+    const later = new Date(Date.now() + 6 * 60 * 60 * 1000);
+    expect(await resumeQueuedPortfolios(db, null, dispatch, later)).toEqual({ started: 1 });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect((await getRun(db, me.id, run.id))?.status).toBe("done");
+    expect(await resumeQueuedPortfolios(db, null, dispatch, later)).toEqual({ started: 0 });
+  });
+
+  it("fails a resumed run with a plain message when its project is gone, and skips runs that were stopped", async () => {
+    const me = await makeUser(db);
+    const a = await entry(me.id);
+    const other = await entry(me.id, { title: "Other" });
+    const first = await createRun(db, me.id, { agent: "portfolio", prompt: "Resume bullets", options: { portfolio: { format: "resume", entryIds: [a.id], target: null } } });
+    const second = await createRun(db, me.id, { agent: "portfolio", prompt: "Resume bullets", options: { portfolio: { format: "resume", entryIds: [other.id], target: null } } });
+    await db.update(agentRuns).set({ status: "cancelled" }).where(eq(agentRuns.id, second.id));
+    await db.update(entries).set({ deletedAt: new Date() }).where(eq(entries.id, a.id));
+    const dispatch = vi.fn();
+    expect(await resumeQueuedPortfolios(db, null, dispatch)).toEqual({ started: 1 });
+    expect(dispatch).not.toHaveBeenCalled();
+    const [failed] = await db.select().from(agentRuns).where(eq(agentRuns.id, first.id));
+    expect(failed).toMatchObject({ status: "failed", error: expect.stringContaining("not found") });
   });
 
   it("refuses a bad format, no projects, too many projects, a long target and other people's projects, without creating a run", async () => {
@@ -149,5 +224,31 @@ describe("startPortfolio", () => {
     expect(await db.select().from(agentRuns)).toEqual([]);
     expect(never).not.toHaveBeenCalled();
     expect(await db.select().from(agentEvents)).toEqual([]);
+  });
+});
+
+describe("dispatchToRelay", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("only waits for the background function's 202, so the action can end while the draft runs", async () => {
+    vi.stubEnv("URL", "https://app.example/");
+    const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const run = { id: "11111111-1111-4111-8111-111111111111" } as AgentRun;
+    const job = { format: "resume" as const, target: null, maxLines: 3, sources: [] };
+    await dispatchToRelay(run, job);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://app.example/.netlify/functions/portfolio-background");
+    expect(init.method).toBe("POST");
+    expect(String((init.headers as Record<string, string>).authorization)).toMatch(/^Bearer v1\.run\.1111/);
+    expect(JSON.parse(String(init.body))).toEqual(job);
+  });
+
+  it("fails when the background function does not accept the job", async () => {
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
+    await expect(dispatchToRelay({ id: "r" } as AgentRun, { format: "resume", target: null, maxLines: 3, sources: [] })).rejects.toThrow("500");
   });
 });
