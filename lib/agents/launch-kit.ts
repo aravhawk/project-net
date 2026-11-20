@@ -1,10 +1,13 @@
 import "server-only";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { posix } from "node:path";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
-import { agentRuns, githubInstallations, type AgentRun, type GithubInstallation } from "@/lib/db/schema";
+import { agentRuns, githubInstallations, githubRevocations, users, type AgentRun, type GithubInstallation } from "@/lib/db/schema";
+import { getSessionSecret } from "@/lib/env";
 import { UserError } from "@/lib/errors";
 import { getGithubClient, repoProblem, type GithubClient, type GithubRepo } from "@/lib/github/app";
+import { lockMemberInstallation, queueRevocation, settleRevocation } from "@/lib/github/revocations";
 import { agentsMode, getAgentProxySecret } from "./env";
 import { getSandboxProvider } from "./sandbox";
 import type { FakeSandboxProvider } from "./sandbox/fake";
@@ -18,26 +21,73 @@ export const OUTPUT_KEYS = ["readme", "gif", "cover", "posts"] as const;
 export type RepoChoice = GithubRepo & { eligible: boolean; reason: string | null };
 
 export async function getConnection(db: DbOrTx, userId: string): Promise<GithubInstallation | null> {
-  const [row] = await db.select().from(githubInstallations).where(eq(githubInstallations.userId, userId));
-  return row ?? null;
+  const [row] = await db.select({ installation: githubInstallations })
+    .from(githubInstallations)
+    .innerJoin(users, eq(users.id, githubInstallations.userId))
+    .leftJoin(githubRevocations, eq(githubRevocations.installationId, githubInstallations.installationId))
+    .where(and(eq(users.id, userId), eq(users.status, "active"), isNull(users.deletionRequestedAt), isNull(githubRevocations.installationId)));
+  return row?.installation ?? null;
 }
 
-/** Records the installation a member made. One installation belongs to one member; a member has one. */
-export async function saveConnection(db: Db, userId: string, input: { installationId: number; accountLogin: string }): Promise<void> {
-  const [taken] = await db.select({ userId: githubInstallations.userId }).from(githubInstallations).where(eq(githubInstallations.installationId, input.installationId));
-  if (taken && taken.userId !== userId) throw new UserError("That GitHub installation is connected to another member.", "forbidden");
-  await db
-    .insert(githubInstallations)
-    .values({ userId, ...input })
-    .onConflictDoUpdate({ target: githubInstallations.userId, set: { installationId: input.installationId, accountLogin: input.accountLogin } });
+type ConnectionInput = { installationId: number } & ({ accountLogin: string } | { code: string; attach: boolean });
+
+/**
+ * Records an installation already proved by the caller, or verifies an OAuth code while holding the installation lock
+ * so the proof cannot race an uninstall. The member row lock serializes attachment with account deletion and suspension.
+ * Verified installations that cannot be attached, and installations replaced here, are queued for removal.
+ */
+export async function saveConnection(db: Db, userId: string, input: ConnectionInput, client: GithubClient | null = getGithubClient()): Promise<void> {
+  const { installationId } = input;
+  const outcome = await db.transaction(async (tx) => {
+    const [user] = await tx.select({ status: users.status, deletionRequestedAt: users.deletionRequestedAt }).from(users).where(eq(users.id, userId)).for("update");
+    const previous = await lockMemberInstallation(tx, userId, installationId);
+    let accountLogin: string;
+    if ("code" in input) {
+      if (!client) throw new UserError("GitHub is not configured.", "unavailable");
+      ({ accountLogin } = await client.completeInstall({ code: input.code, installationId }));
+    } else {
+      accountLogin = input.accountLogin;
+    }
+
+    const [taken] = await tx.select({ userId: githubInstallations.userId }).from(githubInstallations).where(eq(githubInstallations.installationId, installationId));
+    if (taken && taken.userId !== userId) return { kind: "taken" as const };
+    const pending = await tx.select({ id: githubRevocations.installationId })
+      .from(githubRevocations)
+      .where(inArray(githubRevocations.installationId, previous === null ? [installationId] : [installationId, previous]));
+    if (pending.some(({ id }) => id === installationId)) return { kind: "pending" as const };
+    if (!user || user.status !== "active" || user.deletionRequestedAt || ("attach" in input && !input.attach) || pending.length > 0) {
+      if (!taken) await queueRevocation(tx, installationId);
+      return { kind: "refused" as const, queued: !taken };
+    }
+    const replaced = previous !== installationId ? previous : null;
+    if (replaced !== null) await queueRevocation(tx, replaced);
+    await tx
+      .insert(githubInstallations)
+      .values({ userId, installationId, accountLogin })
+      .onConflictDoUpdate({ target: githubInstallations.userId, set: { installationId, accountLogin } });
+    return { kind: "saved" as const, replaced };
+  });
+  if (outcome.kind === "taken") throw new UserError("That GitHub installation is connected to another member.", "forbidden");
+  if (outcome.kind === "pending") throw new UserError("That GitHub installation is still being removed.", "forbidden");
+  if (outcome.kind === "refused") {
+    if (outcome.queued && client) await settleRevocation(db, installationId, (id) => client.uninstall(id));
+    throw new UserError("Your account cannot connect GitHub right now.", "forbidden");
+  }
+  if (outcome.replaced !== null && client) await settleRevocation(db, outcome.replaced, (id) => client.uninstall(id));
 }
 
-/** Forgets the connection and removes the installation from the member's GitHub account. */
+/**
+ * Makes the connection unusable immediately, then removes it from GitHub. The queue and associated connection stay
+ * until GitHub confirms the removal, so an account purge also waits if a disconnect is still pending.
+ */
 export async function disconnectGithub(db: Db, userId: string, client: GithubClient | null = getGithubClient()): Promise<void> {
-  const connection = await getConnection(db, userId);
-  if (!connection) return;
-  await db.delete(githubInstallations).where(eq(githubInstallations.userId, userId));
-  await client?.uninstall(connection.installationId).catch(() => undefined);
+  const installationId = await db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+    const id = await lockMemberInstallation(tx, userId);
+    if (id !== null) await queueRevocation(tx, id);
+    return id;
+  });
+  if (installationId !== null && client) await settleRevocation(db, installationId, (id) => client.uninstall(id));
 }
 
 function choose(repo: GithubRepo, account: string): RepoChoice {
@@ -63,9 +113,10 @@ export async function startLaunchKit(
   if (!OUTPUT_KEYS.some((k) => input.outputs[k])) throw new UserError("Choose at least one thing to make.", "invalid");
   const connection = await getConnection(db, userId);
   if (!connection) throw new UserError("Connect GitHub first.", "invalid");
-  const choice = (await listRepoChoices(db, userId, client))?.repos.find((r) => r.fullName === input.repo);
-  if (!choice) throw new UserError("Project Network cannot see that repository. Choose one you shared with it.", "invalid");
-  if (!choice.eligible) throw new UserError(choice.reason ?? "That repository cannot be used.", "invalid");
+  const choice = (await client.listRepos(connection.installationId)).find((r) => r.fullName === input.repo);
+  if (!choice || !Number.isSafeInteger(choice.id) || choice.id <= 0) throw new UserError("Project Network cannot see that repository. Choose one you shared with it.", "invalid");
+  const problem = repoProblem(choice, connection.accountLogin);
+  if (problem) throw new UserError(problem, "invalid");
   return createRun(db, userId, {
     agent: "launch_kit",
     prompt: `Launch Kit for ${choice.fullName}`,
@@ -75,6 +126,7 @@ export async function startLaunchKit(
     options: {
       launchKit: {
         repo: choice.fullName,
+        repoId: choice.id,
         branch: choice.defaultBranch,
         installationId: connection.installationId,
         outputs: { readme: input.outputs.readme, gif: input.outputs.gif, cover: input.outputs.cover, posts: input.outputs.posts },
@@ -85,18 +137,29 @@ export async function startLaunchKit(
 
 export type FetchArtifact = (run: AgentRun, name: string) => Promise<{ bytes: Buffer; contentType: string } | null>;
 
-/** A file the run made, read from where the runner put it: the apps Worker, or the fake sandbox's folder in development. */
+/**
+ * A file the run made, read from where the runner put it: the apps Worker, or the fake sandbox's folder in development.
+ * Null means the file is not there (a 404: it expired after 30 days or was never made). A Worker that cannot be reached or
+ * answers an error throws a `UserError`, so a caller never mistakes an outage for a missing file.
+ */
 export const fetchArtifact: FetchArtifact = async (run, name) => {
   if (agentsMode() !== "live") {
     const provider = await getSandboxProvider();
     return provider.name === "fake" ? (provider as FakeSandboxProvider).readArtifact(run.id, name) : null;
   }
   if (!run.appSlug) return null;
-  const worker = process.env.APPS_WORKER_URL!.trim();
-  const token = await signToken(getAgentProxySecret(), "deploy", run.appSlug, 300);
-  const res = await fetch(`${worker.replace(/\/$/, "")}/_artifact/${run.appSlug}/${name}`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" });
-  if (!res.ok) return null;
-  return { bytes: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get("content-type") ?? "application/octet-stream" };
+  const unavailable = () => new UserError("The run's files could not be read right now. Try again in a moment.", "unavailable");
+  const worker = process.env.APPS_WORKER_URL?.trim();
+  if (!worker) throw unavailable();
+  const token = await signToken(getAgentProxySecret(), "artifact", run.appSlug, 300);
+  try {
+    const res = await fetch(`${worker.replace(/\/$/, "")}/_artifact/${run.appSlug}/${name}`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (res.status === 404) return null;
+    if (res.ok) return { bytes: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get("content-type") ?? "application/octet-stream" };
+  } catch {
+    throw unavailable();
+  }
+  throw unavailable();
 };
 
 export async function loadArtifacts(db: DbOrTx, runId: string): Promise<ArtifactView[]> {
@@ -111,16 +174,61 @@ export async function loadArtifacts(db: DbOrTx, runId: string): Promise<Artifact
   return foldStoredEvents(events).artifacts;
 }
 
-export type ReadmeComparison = { path: string; before: string | null; after: string };
+type LaunchKitOptions = NonNullable<NonNullable<AgentRun["options"]>["launchKit"]>;
 
-/** The README the run wrote beside the one in the repository now, for the diff on the run page. Null when there is none or GitHub cannot be reached. */
+/**
+ * Asks GitHub, right now, whether the run's repository is still one Launch Kit may touch: the member's connection is the
+ * one the run used, the repository is still visible to the installation under the same name, and it is still public, the
+ * member's own, not a fork and not archived. Answers the reason when it is not, null when it is. A GitHub outage throws a
+ * `UserError`: no answer is not a yes. A repository can change after the run was queued or finished, and an installation can
+ * still reach it after it went private, so every read of the repository and every write waits for this.
+ */
+export async function checkRepoAccess(db: DbOrTx, client: GithubClient, userId: string, options: LaunchKitOptions): Promise<string | null> {
+  const connection = await getConnection(db, userId);
+  if (!connection || connection.installationId !== options.installationId) return "Connect GitHub again.";
+  if (!Number.isSafeInteger(options.repoId) || !options.repoId) return "Start a new run to verify the repository.";
+  const current = await client.getRepo(options.installationId, options.repo);
+  if (!current || current.id !== options.repoId || current.fullName.toLowerCase() !== options.repo.toLowerCase()) {
+    return "Project Network can no longer see that repository.";
+  }
+  return repoProblem(current, connection.accountLogin);
+}
+
+export type ReadmeComparison = {
+  path: string;
+  before: string | null;
+  after: string;
+  /** Why the repository's current README could not be compared (a sentence for the member). The draft in `after` is still the stored one. */
+  unavailable?: string;
+};
+
+export function signReadmePreview(runId: string, preview: ReadmeComparison): string {
+  return createHmac("sha256", getSessionSecret())
+    .update(JSON.stringify(["launch-kit-readme", runId, preview.path, preview.before, preview.after]))
+    .digest("hex");
+}
+
+/**
+ * The README the run wrote beside the one in the repository now, for the diff on the run page. Null when there is no draft.
+ * The repository is checked first; when it is no longer usable, or GitHub cannot be reached, only the
+ * stored draft comes back with the reason in `unavailable`, and `before: null` then does not mean a new file. Only a
+ * confirmed 404 from GitHub means the repository has no README.
+ */
 export async function loadReadmeComparison(db: DbOrTx, client: GithubClient | null, run: AgentRun, artifacts: ArtifactView[]): Promise<ReadmeComparison | null> {
   const after = artifacts.find((a) => a.type === "readme")?.text;
   const options = run.options?.launchKit;
-  if (!after || !options || !client) return null;
-  const current = await client.getReadme(options.installationId, options.repo, options.branch).catch(() => null);
-  const path = readmeTarget(current?.path);
-  return { path, before: current?.text ?? null, after: placeDemoLink(after, path) };
+  if (!after || !options) return null;
+  const draft = (unavailable: string): ReadmeComparison => ({ path: "README.md", before: null, after, unavailable });
+  if (!client) return draft("GitHub is unavailable. You can still review the stored draft.");
+  try {
+    const problem = await checkRepoAccess(db, client, run.userId, options);
+    if (problem) return draft(`The repository can no longer be used: ${problem}`);
+    const current = await client.getReadme(options.installationId, options.repo, options.branch);
+    const path = readmeTarget(current?.path);
+    return { path, before: current?.text ?? null, after: placeDemoLink(after, path) };
+  } catch {
+    return draft("GitHub could not be reached, so the README in the repository cannot be compared right now. Reload the page in a moment.");
+  }
 }
 
 const readmeTarget = (existing: string | undefined) => (existing && /\.(md|markdown)$/i.test(existing) ? existing : "README.md");
@@ -139,9 +247,23 @@ export function placeDemoLink(readme: string, readmePath: string): string {
 }
 
 /**
+ * The claim on a run's pull request while it is being opened is `pending:<time it was taken>`. A claim older than this was
+ * left by a request that died, and the next attempt takes it over: opening a pull request can be repeated safely because
+ * the branch is fixed per run and GitHub's side reuses what is there (lib/github/app.ts).
+ */
+const CLAIM_MS = 10 * 60_000;
+const PENDING = "pending";
+
+/** True for the claim a pull request action holds while it works, which is not a pull request address. */
+export const isPendingPr = (prUrl: string | null | undefined): boolean => prUrl === PENDING || Boolean(prUrl?.startsWith(`${PENDING}:`));
+
+const claimExpired = (claim: string, now: number) => claim === PENDING || now - (Number(claim.split(":")[1]) || 0) >= CLAIM_MS;
+
+/**
  * Opens the pull request for a finished Launch Kit run, once, after the member asks: a branch with the new README (and the
  * demo GIF the README points to) against the default branch. The app's own installation token does the writing; the
- * sandbox never held one.
+ * sandbox never held one. The repository is checked with GitHub first, and nothing is written when the GIF the README
+ * points to cannot be read: removing a link the member approved is not ours to do.
  */
 export async function openLaunchKitPullRequest(
   db: Db,
@@ -149,36 +271,62 @@ export async function openLaunchKitPullRequest(
   userId: string,
   runId: string,
   fetchFile: FetchArtifact = fetchArtifact,
+  request: { now?: number; approval?: string } = {},
 ): Promise<{ url: string }> {
+  const now = request.now ?? Date.now();
   if (!client) throw new UserError("Launch Kit is not available yet.", "unavailable");
   const [run] = await db.select().from(agentRuns).where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, userId)));
   const options = run?.options?.launchKit;
   if (!run || run.agent !== "launch_kit" || !options) throw new UserError("That run was not found.", "not_found");
   if (run.status !== "done") throw new UserError("The run has not finished.", "invalid");
-  if (run.prUrl && run.prUrl !== PENDING) return { url: run.prUrl };
-  const connection = await getConnection(db, userId);
-  if (!connection || connection.installationId !== options.installationId) throw new UserError("Connect GitHub again to open the pull request.", "invalid");
-
+  if (run.prUrl && !isPendingPr(run.prUrl)) return { url: run.prUrl };
+  if (run.prUrl && !claimExpired(run.prUrl, now)) throw new UserError("The pull request is already being opened.", "conflict");
   const artifacts = await loadArtifacts(db, run.id);
   const readme = artifacts.find((a) => a.type === "readme")?.text;
   if (!readme) throw new UserError("This run did not write a README.", "invalid");
 
-  const [claimed] = await db.update(agentRuns).set({ prUrl: PENDING }).where(and(eq(agentRuns.id, run.id), isNull(agentRuns.prUrl))).returning({ id: agentRuns.id });
+  const claim = `${PENDING}:${now}:${randomUUID()}`;
+  const hasClaim = and(eq(agentRuns.id, run.id), eq(agentRuns.prUrl, claim));
+  const [claimed] = await db
+    .update(agentRuns)
+    .set({ prUrl: claim })
+    .where(and(eq(agentRuns.id, run.id), run.prUrl === null ? isNull(agentRuns.prUrl) : eq(agentRuns.prUrl, run.prUrl)))
+    .returning({ id: agentRuns.id });
   if (!claimed) throw new UserError("The pull request is already being opened.", "conflict");
   try {
-    const current = await client.getReadme(options.installationId, options.repo, options.branch);
+    const unavailable = () => new UserError("GitHub could not be reached, so the pull request was not opened. Reload the run page and try again.", "unavailable");
+    const problem = await checkRepoAccess(db, client, userId, options).catch(() => { throw unavailable(); });
+    if (problem) throw new UserError(`The pull request was not opened. ${problem}`, "invalid");
+    const branch = `pn/launch-kit-${run.id.slice(0, 8)}`;
+    if (run.prUrl) {
+      const recovered = await client.findOpenPullRequest?.({ installationId: options.installationId, repo: options.repo, baseBranch: options.branch, branch });
+      if (recovered) {
+        await db.update(agentRuns).set({ prUrl: recovered.url }).where(hasClaim);
+        return { url: recovered.url };
+      }
+    }
+    const current = await client.getReadme(options.installationId, options.repo, options.branch).catch(() => { throw unavailable(); });
     const readmePath = readmeTarget(current?.path);
-    const files: { path: string; content: Buffer | string }[] = [{ path: readmePath, content: placeDemoLink(readme, readmePath) }];
+    const after = placeDemoLink(readme, readmePath);
+    if (request.approval !== undefined) {
+      const expected = signReadmePreview(run.id, { path: readmePath, before: current?.text ?? null, after });
+      if (!/^[a-f0-9]{64}$/.test(request.approval) || !timingSafeEqual(Buffer.from(request.approval, "hex"), Buffer.from(expected, "hex"))) {
+        throw new UserError("Reload the run page and review the current README preview before opening the pull request.", "conflict");
+      }
+    }
+    const files: { path: string; content: Buffer | string }[] = [{ path: readmePath, content: after }];
     if (readme.includes(DEMO_GIF_PATH)) {
       const gif = artifacts.find((a) => a.type === "gif");
-      const file = gif ? await fetchFile(run, gif.name) : null;
-      if (file) files.push({ path: DEMO_GIF_PATH, content: file.bytes });
+      if (!gif) throw new UserError("The README points to a demo GIF that this run did not make. Run Launch Kit again.", "invalid");
+      const file = await fetchFile(run, gif.name);
+      if (!file) throw new UserError("The demo GIF is no longer stored (files are kept 30 days), so the pull request was not opened. Run Launch Kit again.", "invalid");
+      files.push({ path: DEMO_GIF_PATH, content: file.bytes });
     }
     const pull = await client.openPullRequest({
       installationId: options.installationId,
       repo: options.repo,
       baseBranch: options.branch,
-      branch: `pn/launch-kit-${run.id.slice(0, 8)}`,
+      branch,
       title: "Rewrite the README",
       commitMessage: "Rewrite the README with Project Network Launch Kit",
       body: [
@@ -189,12 +337,10 @@ export async function openLaunchKitPullRequest(
       ].join("\n"),
       files,
     });
-    await db.update(agentRuns).set({ prUrl: pull.url }).where(eq(agentRuns.id, run.id));
+    await db.update(agentRuns).set({ prUrl: pull.url }).where(hasClaim);
     return { url: pull.url };
   } catch (err) {
-    await db.update(agentRuns).set({ prUrl: null }).where(and(eq(agentRuns.id, run.id), eq(agentRuns.prUrl, PENDING)));
+    await db.update(agentRuns).set({ prUrl: null }).where(hasClaim);
     throw err;
   }
 }
-
-const PENDING = "pending";

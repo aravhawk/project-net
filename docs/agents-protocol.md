@@ -8,7 +8,7 @@ member browser ──▶ PN app (Netlify) ──creates run, starts sandbox─�
                         │ signed internal calls                         ▼
                         └──────────────────────────────  LLM proxy (Cloudflare Worker) ──▶ OpenCode Go
                                                                         
-sandbox ──deploy token──▶ member-apps Worker (Cloudflare, R2) ──▶ `<slug>.<APPS_DOMAIN>` or `<workers.dev>/<slug>`
+sandbox ──deploy, source or artifact token──▶ member-apps Worker (Cloudflare, R2) ──▶ `<slug>.<APPS_DOMAIN>` or `<workers.dev>/<slug>`
 ```
 
 ## Secrets and who holds them
@@ -23,7 +23,10 @@ sandbox ──deploy token──▶ member-apps Worker (Cloudflare, R2) ──�
 ## Tokens and signatures (`lib/agents/signing.ts`)
 
 - **Run token**, `v1.run.<runId>.<exp>.<hmac>`, minted by the app when a run starts (TTL 70 minutes) and put in the sandbox environment as `PN_RUN_TOKEN`. It authenticates the sandbox to the LLM proxy for model calls and events.
-- **Deploy token**, `v1.deploy.<slug>.<exp>.<hmac>`, minted by the app when a run reaches deploy (TTL 15 minutes). It authenticates uploads to one app slug on the member-apps Worker.
+- **Deploy token**, `v1.deploy.<slug>.<exp>.<hmac>`, authenticates deployments and saved source for one app slug on the member-apps Worker.
+- **Source token**, `v1.source.<slug>.<exp>.<hmac>`, only reads saved source for one app slug. A remix uses it to copy the original.
+- **Artifact token**, `v1.artifact.<slug>.<exp>.<hmac>`, only reads or writes the files of one Launch Kit run; it cannot deploy or access saved source. The app mints a separate five-minute artifact token when serving an authorized file request.
+- The runner's deploy, source and artifact tokens are minted when a run starts and expire five minutes after its scheduler deadline, which is the runner's time cap plus five minutes. These tokens are not revoked individually at the Worker when a run ends early.
 - **Signed body**, headers `x-pn-timestamp` (ms) and `x-pn-signature` (hex HMAC-SHA256 of `<timestamp>.<raw body>` with `AGENT_PROXY_SECRET`), on every call between the Workers and the app. Skew allowed: 5 minutes.
 
 ## LLM proxy Worker (`cloudflare/llm-proxy`)
@@ -68,7 +71,8 @@ Source (same host rules as `/_deploy`: the apex or workers.dev host only, never 
 
 Artifacts (files a run makes for its member, which are not part of an app):
 
-- `PUT /_artifact/<slug>/<name>` stores the body (8 MB at most) at R2 key `artifacts/<slug>/<name>` (outside `apps/` and `private/`, so an R2 lifecycle rule on the `artifacts/` prefix can delete them after 30 days without touching saved source) and answers `204`. `GET /_artifact/<slug>/<name>` answers `200` with the stored bytes, a content type from the extension and `cache-control: no-store`, or `404`. Both take the deploy token whose subject is the slug (the runner writes with its own; the app mints one to read for a member). `<name>` is `[a-z0-9][a-z0-9._-]{0,59}`. Same host rules as `/_deploy`. The signed delete of the app removes them too.
+- `PUT /_artifact/<slug>/<name>` stores the body (8 MB at most) at R2 key `artifacts/<slug>/<name>` (outside `apps/` and `private/`, so an R2 lifecycle rule on the `artifacts/` prefix can delete them after 30 days without touching saved source) and answers `204`. `GET /_artifact/<slug>/<name>` answers `200` with the stored bytes, the GIF or PNG content type and `Cache-Control: no-store`, or `404` if the file is missing. Both require an artifact token whose subject equals the slug; deploy and source tokens are refused. The only names are `demo.gif`, `cover-1.png`, `cover-2.png` and `chart.png`. Same host rules as `/_deploy`. A signed delete of the slug removes its artifacts.
+- The app's `GET /api/agents/runs/<id>/artifacts/<name>` requires an active session and ownership of the Launch Kit run. It answers `404` for unknown runs or missing files and `503` when the Worker cannot read the file for another reason. Responses are `Cache-Control: private, no-store`; `?download=1` serves the bytes as an attachment.
 
 Slugs are `[a-z0-9][a-z0-9-]{2,38}`; `_deploy`, `www`, `api`, `admin` and other reserved words are refused.
 
@@ -91,9 +95,9 @@ Two variables exist only for tests: `RUNNER_BUILD_COMMAND` replaces `npm run bui
 
 ## Launch Kit run (`agent: "launch_kit"`)
 
-A Launch Kit run reads a public GitHub repository the member owns and makes up to four things: a new README, a demo GIF, covers and launch posts. It gets `config.launchKit` (`lib/agents/runner-config.ts`): the repo, its default branch, a clone URL and a GitHub App installation token that can only **read this one repository** (`contents: read`, an hour long). The sandbox never holds a token that can write and never holds the app key. The run's `slug` is `lk-` and the whole run id without hyphens (35 characters, `launchKitSlug` in `lib/agents/runner-launch.ts`); it is used only for artifacts, as the storage path `artifacts/<slug>/` and the subject of the run's tokens, so it must be unique per run and never a prefix of the id. Nothing is deployed and `appUrl` is unused. When the run leaves the queue the app asks GitHub again whether the repository is still public, still the member's own, not a fork and not archived, and still shared with the app; if not, it ends the run with the reason and mints no token.
+A Launch Kit run reads a public GitHub repository the member owns and makes up to four things: a new README, a demo GIF, covers and launch posts. It gets `config.launchKit` (`lib/agents/runner-config.ts`): the repo, its default branch, a clone URL and a GitHub App installation token that can only **read this one repository** (`contents: read`, an hour long). The sandbox never holds a GitHub write token or the app key. The run's `slug` is `lk-` and the whole run id without hyphens (35 characters, `launchKitSlug` in `lib/agents/runner-launch.ts`); it is used only for artifacts, as the storage path `artifacts/<slug>/` and the subject of its artifact token, so it must be unique per run and never a prefix of the id. Nothing is deployed and `appUrl` is unused. When the run leaves the queue the app asks GitHub again whether the repository is still public, still the member's own, not a fork and not archived, and still shared with the app; if not, it ends the run with the reason before handing any credentials to the sandbox.
 
-Results leave as `artifact` events (`lib/agents/events.ts`). Text ones carry the text: `readme` (the whole new README.md, at most 100 KB) and `posts` (JSON `{ "pn": string, "x": string, "linkedin": string }`). File ones (`gif`, `cover`, `chart`) are uploaded first with `PUT <appsUrl>/_artifact/<slug>/<name>` and the event names the file (`demo.gif`, `cover-1.png`, `chart.png`) with its size. The app shows them on the run page and, when the member clicks "Open pull request", reads the README and GIF back and commits them with its own installation token (the sandbox never pushes). `done` closes the run with a one sentence summary and no `liveUrl`.
+Results leave as `artifact` events (`lib/agents/events.ts`). Text ones carry the text: `readme` (the whole new README.md, at most 100 KB) and `posts` (JSON `{ "pn": string, "x": string, "linkedin": string }`). File ones (`gif`, `cover`, `chart`) are uploaded first with `PUT <appsUrl>/_artifact/<slug>/<name>` using the artifact token in `config.deployToken`, and the event names the file with its size. The app shows them on the run page and, before comparing a README or opening a pull request rechecks GitHub repository eligibility. The action requires approval of the current comparison and a stored GIF if the draft links to one, and reconciles the existing branch or pull request after an expired claim. Only the app writes to GitHub, with its own installation token. `done` closes the run with a one sentence summary and no `liveUrl`.
 
 ## Events (`lib/agents/events.ts`)
 

@@ -9,7 +9,8 @@ import { saveConnection } from "./launch-kit";
 import { isRole } from "./models";
 import { recordRequest } from "./metering";
 import { createRun, ingestEvents } from "./runs";
-import { dispatchQueuedRuns, maintainAgentRuns, runDeadlineMinutes, settleRun, type SchedulerDeps } from "./scheduler";
+import { runDeadlineMinutes } from "./runner-launch";
+import { dispatchQueuedRuns, maintainAgentRuns, settleRun, type SchedulerDeps } from "./scheduler";
 import { FakeSandboxProvider } from "./sandbox/fake";
 import { describeTenant } from "./sandbox/tenancy";
 import type { ExecOptions, ExecResult, SandboxProvider } from "./sandbox/types";
@@ -122,11 +123,11 @@ describe("a Launch Kit run whose repository changed while it waited", () => {
       {
         agent: "launch_kit",
         prompt: "Launch Kit for dev-account/journal-notes",
-        options: { launchKit: { repo: `${FAKE_ACCOUNT}/journal-notes`, branch: "main", installationId: 1, outputs: { readme: true, gif: false, cover: false, posts: false } } },
+        options: { launchKit: { repo: `${FAKE_ACCOUNT}/journal-notes`, repoId: 3, branch: "main", installationId: 1, outputs: { readme: true, gif: false, cover: false, posts: false } } },
       },
       NOW,
     );
-    const exec = vi.fn();
+    const exec = vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" }));
     const live = Object.assign(Object.create(provider), { name: "e2b", exec, previewUrl: async () => null });
     expect(await dispatchQueuedRuns(db, { ...deps, provider: live, proxyUrl: "https://llm.example.workers.dev" })).toEqual({ started: 1 });
     const events = await db.select().from(agentEvents).where(eq(agentEvents.runId, run.id));

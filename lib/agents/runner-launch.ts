@@ -1,15 +1,16 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { agentRuns, githubInstallations, type AgentRun } from "@/lib/db/schema";
+import { agentRuns, type AgentRun } from "@/lib/db/schema";
 import { appsBase, getAgentProxySecret } from "./env";
+import { checkRepoAccess } from "./launch-kit";
 import { findRemixOrigin } from "./remix";
-import { RUN_TOKEN_TTL_SECONDS, STEP_CAPS } from "./limits";
+import { STEP_CAPS } from "./limits";
 import type { RunnerConfig } from "./runner-config";
 import { describeTenant } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
 import { signToken } from "./signing";
-import { getGithubClient, repoProblem, type GithubClient } from "@/lib/github/app";
+import { getGithubClient, type GithubClient } from "@/lib/github/app";
 
 /** A run that must not start, with a plain sentence for the member. Nothing was read or charged. */
 export class RunRefused extends Error {}
@@ -37,6 +38,16 @@ export function makeAppSlug(prompt: string, runId: string): string {
  * let two runs share files.
  */
 export const launchKitSlug = (runId: string): string => `lk-${runId.replaceAll("-", "")}`;
+
+function runCaps(run: Pick<AgentRun, "agent" | "parentRunId">) {
+  if (run.agent === "ship_it") return run.parentRunId ? STEP_CAPS.edit : STEP_CAPS.ship_it;
+  return run.agent === "remix" ? STEP_CAPS.remix : STEP_CAPS.launch_kit;
+}
+
+/** How long a run may take before the sweep fails it, with five minutes of slack over the cap. */
+export function runDeadlineMinutes(run: Pick<AgentRun, "agent" | "parentRunId">): number {
+  return runCaps(run).minutes + 5;
+}
 
 /** Where an app is served for people, with a trailing slash. */
 export function appAddress(slug: string): string {
@@ -81,29 +92,29 @@ export async function buildRunnerConfig(
   if (run.agent === "portfolio" || run.agent === "weekend_recap") throw new Error(`${run.agent} runs do not use a sandbox.`);
 
   const remix = run.agent === "remix";
+  const isLaunchKit = run.agent === "launch_kit";
   const { slug, parentSlug } = await resolveAppSlug(db, run);
   // A remix may wait in line while the original is hidden or blocked, and then its saved source is no longer the remixer's to read.
   if (remix && run.parentRunId && !(await findRemixOrigin(db, run.userId, run.parentRunId))) throw new Error("The app to remix is no longer available.");
 
   const secret = getAgentProxySecret();
-  const deployToken = await signToken(secret, "deploy", slug, RUN_TOKEN_TTL_SECONDS);
+  const tokenTtlSeconds = (runDeadlineMinutes(run) + 5) * 60;
+  const tokenStartMs = run.startedAt?.getTime() ?? Date.now();
   const tenant = describeTenant(run.id, slot);
   const previewUrl = await provider.previewUrl(sandboxId, tenant.portStart).catch(() => null);
   const edit = Boolean(run.parentRunId);
   const kit = run.options?.launchKit;
-  if (run.agent === "launch_kit" && !kit) throw new Error("This Launch Kit run has no repository.");
+  if (isLaunchKit && !kit) throw new Error("This Launch Kit run has no repository.");
   let launchKit: RunnerConfig["launchKit"] = null;
   if (kit) {
     const github = input.github === undefined ? getGithubClient() : input.github;
     if (!github) throw new Error("GitHub is not configured, so Launch Kit cannot read the repository.");
-    const [connection] = await db.select().from(githubInstallations).where(eq(githubInstallations.userId, run.userId));
-    if (!connection || connection.installationId !== kit.installationId) throw new RunRefused("Launch Kit stopped before it read anything. Connect GitHub again and start a new run.");
-    const current = await github.getRepo(kit.installationId, kit.repo);
-    const problem = !current || current.fullName.toLowerCase() !== kit.repo.toLowerCase() ? "Project Network can no longer see that repository." : repoProblem(current, connection.accountLogin);
+    const problem = await checkRepoAccess(db, github, run.userId, kit);
     if (problem) throw new RunRefused(`Launch Kit stopped before it read anything, because the repository changed while the run waited. ${problem}`);
     const { token } = await github.readToken(kit.installationId, kit.repo);
     launchKit = { repo: kit.repo, branch: kit.branch, cloneUrl: `https://github.com/${kit.repo}.git`, token, outputs: kit.outputs };
   }
+  const deployToken = await signToken(secret, isLaunchKit ? "artifact" : "deploy", slug, tokenTtlSeconds, tokenStartMs);
   return {
     runId: run.id,
     agent: run.agent,
@@ -115,10 +126,10 @@ export async function buildRunnerConfig(
     slug,
     version: run.id,
     deployToken,
-    source: !parentSlug ? null : remix ? { token: await signToken(secret, "source", parentSlug, RUN_TOKEN_TTL_SECONDS), slug: parentSlug } : { token: deployToken, slug: parentSlug },
+    source: !parentSlug || isLaunchKit ? null : { token: remix ? await signToken(secret, "source", parentSlug, tokenTtlSeconds, tokenStartMs) : deployToken, slug: parentSlug },
     previewUrl,
     launchKit,
-    caps: run.agent === "ship_it" ? (edit ? STEP_CAPS.edit : STEP_CAPS.ship_it) : STEP_CAPS[run.agent],
+    caps: runCaps(run),
     ports: { start: tenant.portStart, end: tenant.portEnd },
   };
 }

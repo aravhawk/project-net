@@ -6,6 +6,15 @@
 export type FileDiff = { patch: string; additions: number; deletions: number };
 
 const CONTEXT = 3;
+const MAX_PREVIEW_CHARS = 100_000;
+const MAX_PREVIEW_LINES = 600;
+
+export function boundedUnifiedDiff(path: string, before: string | null, after: string): FileDiff | null {
+  for (const text of [before ?? "", after]) {
+    if (text.length > MAX_PREVIEW_CHARS || lines(text).length > MAX_PREVIEW_LINES) return null;
+  }
+  return unifiedDiff(path, before, after);
+}
 
 function lines(text: string): string[] {
   if (text === "") return [];

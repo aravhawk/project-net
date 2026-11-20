@@ -137,10 +137,10 @@ export async function startLaunchKitAction(input: { repo: string; outputs: Launc
 }
 
 /** Opens the README pull request for a finished Launch Kit run, once the member asks for it. */
-export async function openLaunchKitPullRequestAction(runId: string) {
+export async function openLaunchKitPullRequestAction(runId: string, approval?: string) {
   const viewer = await requireActiveMember();
   return toResult(async () => {
-    const result = await openLaunchKitPullRequest(await getDb(), getGithubClient(), viewer.id, String(runId));
+    const result = await openLaunchKitPullRequest(await getDb(), getGithubClient(), viewer.id, String(runId), undefined, { approval: String(approval ?? "") });
     revalidatePath("/build/" + runId);
     return result;
   });

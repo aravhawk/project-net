@@ -3,10 +3,10 @@ import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-o
 import type { Db } from "@/lib/db";
 import { agentRuns, agentSandboxes, users, type AgentRun } from "@/lib/db/schema";
 import { poolIsBusy } from "./metering";
-import { MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, MIN_JOIN_REMAINING_MS, RUN_TOKEN_TTL_SECONDS, SANDBOX_LIFETIME_MS, STEP_CAPS } from "./limits";
+import { MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, MIN_JOIN_REMAINING_MS, RUN_TOKEN_TTL_SECONDS, SANDBOX_LIFETIME_MS } from "./limits";
 import { ingestEvents } from "./runs";
 import { getAgentProxySecret } from "./env";
-import { buildRunnerConfig, resolveAppSlug, RunRefused } from "./runner-launch";
+import { buildRunnerConfig, resolveAppSlug, runDeadlineMinutes, RunRefused } from "./runner-launch";
 import { signToken } from "./signing";
 import { addTenantScript, describeTenant, freeSlot, planPlacement, removeTenantScript, runAsTenantCommand } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
@@ -21,12 +21,7 @@ export type SchedulerDeps = {
   proxyUrl?: string;
 };
 
-/** How long a run may take before the sweep fails it, with five minutes of slack over the cap. */
-export function runDeadlineMinutes(run: Pick<AgentRun, "agent" | "parentRunId">): number {
-  if (run.agent === "ship_it") return (run.parentRunId ? STEP_CAPS.edit : STEP_CAPS.ship_it).minutes + 5;
-  if (run.agent === "remix") return STEP_CAPS.remix.minutes + 5;
-  return STEP_CAPS.launch_kit.minutes + 5;
-}
+export { runDeadlineMinutes };
 
 const defaultToken = (runId: string) => signToken(getAgentProxySecret(), "run", runId, RUN_TOKEN_TTL_SECONDS);
 

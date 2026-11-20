@@ -6,6 +6,7 @@ import { defaultSchedulerDeps } from "@/lib/agents/provider";
 import { maintainAgentRuns } from "@/lib/agents/scheduler";
 import { agentsMode } from "@/lib/agents/env";
 import { getDb } from "@/lib/db";
+import { retryRevocations } from "@/lib/github/revocations";
 import { rateLimits } from "@/lib/db/schema";
 import { cronSecret } from "@/lib/env";
 import { expireInvites } from "@/lib/invites/service";
@@ -26,10 +27,9 @@ function authorized(req: Request) {
 
 /**
  * Every 10 minutes (netlify/functions/cron-maintenance.mts). Retries moderation for uploads stuck in `pending` (attempts < 5),
- * flips expired invites, purges accounts whose 30 day deletion grace period is over (lib/account/deletion.ts), and
- * prunes rate-limit windows older than two days, and sends or retries push notifications the after-response sender
- * missed (lib/push/deliver.ts), and keeps the builder agent queue moving: fails overdue runs, frees finished runs' sandbox
- * places and starts what now fits (lib/agents/scheduler.ts). Each step is isolated so one failure doesn't block the rest.
+ * expires invitations, purges due accounts and retries GitHub App removals. It also prunes old rate limits, retries push
+ * notifications, fails overdue builder runs, frees their sandbox places and starts any queued runs that now fit.
+ * Each step is isolated so one failure doesn't block the rest.
  */
 export async function GET(req: Request) {
   if (!authorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -48,6 +48,7 @@ export async function GET(req: Request) {
   await step("uploads", () => retryPendingUploads(db));
   await step("invitesExpired", () => expireInvites(db));
   await step("accountsPurged", () => purgeDueAccounts(db, accountPurgeDeps));
+  await step("githubRevocations", () => retryRevocations(db));
   await step("pushes", () => deliverPushes(db));
   if (agentsMode() !== "off") await step("agentRuns", async () => maintainAgentRuns(db, defaultSchedulerDeps()));
   await step("rateLimitsPruned", async () => {

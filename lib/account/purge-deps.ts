@@ -15,7 +15,11 @@ export const accountPurgeDeps: PurgeDeps = {
   deleteObject: (key) => storage.del(key),
   deleteApp: (slug) => deleteMemberApp(slug),
   purgeMedia: purgeUploads,
-  uninstallGithub: async (installationId) => getGithubClient()?.uninstall(installationId),
+  uninstallGithub: async (installationId) => {
+    const client = getGithubClient();
+    if (!client) throw new Error("GitHub is not configured, so the installation stays queued for removal.");
+    await client.uninstall(installationId);
+  },
   // Already deleted (the member removed it in Clerk, or an earlier attempt got this far) counts as done.
   deleteIdentity: (identityId) => (clerkEnabled ? deleteClerkUser(identityId) : Promise.resolve()),
 };

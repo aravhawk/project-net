@@ -17,9 +17,9 @@ export type RunnerConfig = {
   slug: string;
   /** The version id to upload this run's files under, unique per run (lowercase letters, digits and hyphens). */
   version: string;
-  /** Bearer token for uploads to `slug` on the member-apps Worker (`deploy` scope, subject = slug). */
+  /** Bearer token for uploads to `slug` on the member-apps Worker (`artifact` scope for Launch Kit, `deploy` otherwise). */
   deployToken: string;
-  /** Bearer token (also `deploy` scope) to download the source of the app being edited or remixed, and the slug it is for. */
+  /** The slug and bearer token to download saved source (`source` scope for a remix, `deploy` for an edit). */
   source: { token: string; slug: string } | null;
   /** A URL the member's browser can load for the dev server port while the build runs, or null when there is none. */
   previewUrl: string | null;

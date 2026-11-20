@@ -579,6 +579,7 @@ export const agentSandboxes = pgTable(
 export type AgentRunOptions = {
   launchKit?: {
     repo: string;
+    repoId?: number;
     branch: string;
     installationId: number;
     outputs: { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
@@ -668,6 +669,16 @@ export const githubInstallations = pgTable(
   },
   (t) => [uniqueIndex("github_installations_installation_idx").on(t.installationId)],
 );
+
+/**
+ * Installations awaiting removal after a disconnect, a replacement, an account purge or a refused callback.
+ * The queue holds only the installation ID and time. Any linked connection is unusable until GitHub confirms removal,
+ * then the connection and queue row are deleted together (lib/github/revocations.ts).
+ */
+export const githubRevocations = pgTable("github_revocations", {
+  installationId: bigint("installation_id", { mode: "number" }).primaryKey(),
+  createdAt: createdAt(),
+});
 
 export const agentEvents = pgTable(
   "agent_events",

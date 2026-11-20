@@ -1,11 +1,12 @@
 import type { AgentEvent } from "../../../lib/agents/events";
 import type { LoopGuard } from "./guard";
-import { AgentLoop, type LoopPrompts } from "./loop";
+import { AgentLoop, type LoopPrompts, type LoopRole } from "./loop";
 import type { CreateSession } from "./session";
 
 export type StageOptions = {
   stepId: string;
   title: string;
+  role: LoopRole;
   prompts: LoopPrompts;
   createSession: CreateSession;
   emit: (event: AgentEvent) => void;
@@ -31,6 +32,7 @@ export async function runPiStage(o: StageOptions, after?: (loop: AgentLoop) => P
   o.guard.resetLoop();
   const loop = new AgentLoop({
     mode: "build",
+    initialRole: o.role,
     request: o.title,
     steps: [{ id: o.stepId, title: o.title }],
     createSession: o.createSession,

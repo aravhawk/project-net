@@ -484,6 +484,18 @@ describe("saved source", () => {
     expect(upload.status).toBe(401);
   });
 
+  it("does not authorize an artifact token to deploy or access saved source, even for the same slug", async () => {
+    const slug = "lk-abc123";
+    expect((await release(slug, "v1", gzip())).status).toBe(200);
+    const keys = bucket.keys();
+    const token = await signToken(SECRET, "artifact", slug, 600);
+    expect((await put(slug, "v2", "index.html", "x", { token })).status).toBe(401);
+    expect((await commit(slug, "v2", 1, { token })).status).toBe(401);
+    expect((await putSource(slug, "v2", gzip(), { token })).status).toBe(401);
+    expect((await getSource(slug, { token })).status).toBe(401);
+    expect(bucket.keys()).toEqual(keys);
+  });
+
   it("answers 404 when no source is saved", async () => {
     const res = await getSource("my-app");
     expect(res.status).toBe(404);
@@ -728,39 +740,51 @@ describe("saved source", () => {
 });
 
 describe("artifacts", () => {
+  const artifactToken = (slug: string, ttl = 600) => signToken(SECRET, "artifact", slug, ttl);
   const putArtifact = async (slug: string, name: string, body: BodyInit | null, token?: string | null) => {
-    const bearer = token === undefined ? await deployToken(slug) : token;
+    const bearer = token === undefined ? await artifactToken(slug) : token;
     return run(new Request(`${PATH_HOST}/_artifact/${slug}/${name}`, { method: "PUT", headers: bearer ? { authorization: `Bearer ${bearer}` } : {}, body }));
   };
   const getArtifact = async (slug: string, name: string, token?: string | null) => {
-    const bearer = token === undefined ? await deployToken(slug) : token;
+    const bearer = token === undefined ? await artifactToken(slug) : token;
     return run(new Request(`${PATH_HOST}/_artifact/${slug}/${name}`, { headers: bearer ? { authorization: `Bearer ${bearer}` } : {} }));
   };
 
-  it("stores a file privately and reads it back with its content type", async () => {
-    expect((await putArtifact("lk-abc123", "demo.gif", "GIF89a-bytes")).status).toBe(204);
-    expect(bucket.keys()).toEqual(["artifacts/lk-abc123/demo.gif"]);
-    const res = await getArtifact("lk-abc123", "demo.gif");
+  it.each([
+    ["demo.gif", "image/gif"],
+    ["cover-1.png", "image/png"],
+    ["cover-2.png", "image/png"],
+    ["chart.png", "image/png"],
+  ])("stores %s privately and reads it back with its content type", async (name, contentType) => {
+    expect((await putArtifact("lk-abc123", name, "file-bytes")).status).toBe(204);
+    expect(bucket.keys()).toEqual([`artifacts/lk-abc123/${name}`]);
+    const res = await getArtifact("lk-abc123", name);
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("image/gif");
+    expect(res.headers.get("content-type")).toBe(contentType);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.text()).toBe("GIF89a-bytes");
+    expect(await res.text()).toBe("file-bytes");
   });
 
-  it("needs the deploy token of the same slug, and answers 404 for a missing file", async () => {
-    expect((await putArtifact("lk-abc123", "demo.gif", "x", null)).status).toBe(401);
-    expect((await putArtifact("lk-abc123", "demo.gif", "x", await deployToken("other-app"))).status).toBe(403);
-    expect((await getArtifact("lk-abc123", "demo.gif", await deployToken("other-app"))).status).toBe(403);
-    const missing = await getArtifact("lk-abc123", "cover.png");
+  it("needs an unexpired artifact token for the same slug, and answers 404 for a missing file", async () => {
+    const slug = "lk-abc123";
+    for (const token of [null, await artifactToken(slug, -5), await deployToken(slug), await signToken(SECRET, "source", slug, 600)]) {
+      expect((await putArtifact(slug, "demo.gif", "x", token)).status).toBe(401);
+      expect((await getArtifact(slug, "demo.gif", token)).status).toBe(401);
+    }
+    const other = await artifactToken("lk-abc456");
+    expect((await putArtifact(slug, "demo.gif", "x", other)).status).toBe(403);
+    expect((await getArtifact(slug, "demo.gif", other)).status).toBe(403);
+    const missing = await getArtifact(slug, "cover-1.png");
     expect(missing.status).toBe(404);
     expect((await jsonOf(missing)).error?.code).toBe("no_artifact");
   });
 
-  it("refuses odd names, nested paths, other methods and files over 8 MB", async () => {
-    for (const name of ["..", "a%2Fb.png", "Demo.gif", ".hidden", "a/b.png"]) {
+  it("refuses names outside the allowlist, nested paths, other methods and files over 8 MB", async () => {
+    for (const name of ["..", "a%2Fb.png", "Demo.gif", ".hidden", "a/b.png", "other.png", "cover-3.png", "readme.md"]) {
       expect((await putArtifact("lk-abc123", name, "x")).status).toBe(400);
+      expect((await getArtifact("lk-abc123", name)).status).toBe(400);
     }
-    const wrong = await run(new Request(`${PATH_HOST}/_artifact/lk-abc123/demo.gif`, { method: "DELETE", headers: { authorization: `Bearer ${await deployToken("lk-abc123")}` } }));
+    const wrong = await run(new Request(`${PATH_HOST}/_artifact/lk-abc123/demo.gif`, { method: "DELETE", headers: { authorization: `Bearer ${await artifactToken("lk-abc123")}` } }));
     expect(wrong.status).toBe(405);
     const big = await putArtifact("lk-abc123", "demo.gif", new Uint8Array(8 * 1024 * 1024 + 1));
     expect(big.status).toBe(413);

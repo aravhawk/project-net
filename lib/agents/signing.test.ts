@@ -18,6 +18,15 @@ describe("tokens", () => {
     expect(await verifyToken("another-secret-another-secret-1234", token, "run", 1_030_000)).toBeNull();
     expect(await verifyToken(SECRET, "garbage", "run")).toBeNull();
   });
+
+  it("verifies an artifact token only for the artifact scope", async () => {
+    const token = await signToken(SECRET, "artifact", "lk-123", 60, 1_000_000);
+    expect(await verifyToken(SECRET, token, "artifact", 1_030_000)).toBe("lk-123");
+    for (const scope of ["run", "deploy", "source"] as const) {
+      expect(await verifyToken(SECRET, token, scope, 1_030_000)).toBeNull();
+      expect(await verifyToken(SECRET, await signToken(SECRET, scope, "lk-123", 60, 1_000_000), "artifact", 1_030_000)).toBeNull();
+    }
+  });
 });
 
 describe("body signatures", () => {

@@ -18,6 +18,10 @@ export const LOW_USAGE_LEFT_PCT = 10;
 export const MAX_ACTIVE_RUNS_PER_MEMBER = 2;
 export const PROMPT_MAX_CHARS = 2000;
 
+export function isLaunchKitArtifactName(name: string): boolean {
+  return name === "demo.gif" || name === "cover-1.png" || name === "cover-2.png" || name === "chart.png";
+}
+
 /** E2B Hobby: ten sandboxes at once, an hour each. Two runs may share one (docs/agents.md 7b). */
 export const MAX_SANDBOXES = 10;
 export const MAX_TENANTS_PER_SANDBOX = 2;

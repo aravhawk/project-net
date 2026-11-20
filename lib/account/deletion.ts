@@ -1,12 +1,12 @@
 import "server-only";
 import { and, count, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
+import { lockMemberInstallation, queueRevocation, settleRevocation } from "@/lib/github/revocations";
 import {
   agentEventBatches,
   agentEvents,
   agentRequests,
   agentRuns,
-  githubInstallations,
   remixes,
   agentSandboxes,
   appeals,
@@ -116,24 +116,12 @@ export type PurgeDeps = {
    * throw, and a failure never undoes the purge (lib/media-purge.ts).
    */
   purgeMedia?: (uploadIds: string[]) => Promise<unknown>;
-  /** Remove the PN GitHub App from the member's GitHub account once the purge has committed. Best effort, like purgeMedia. */
+  /**
+   * Remove the PN GitHub App before the account can be erased. Resolve when GitHub confirms the removal or says the
+   * installation is gone; throw otherwise. The connection stays disabled and queued for retry until then.
+   */
   uninstallGithub?: (installationId: number) => Promise<unknown>;
 };
-
-/** Forgets a member's GitHub connection inside the purge transaction and returns the installation to remove on GitHub afterwards. */
-async function takeInstallation(tx: Tx, userId: string): Promise<number | null> {
-  const [row] = await tx.delete(githubInstallations).where(eq(githubInstallations.userId, userId)).returning({ id: githubInstallations.installationId });
-  return row?.id ?? null;
-}
-
-async function uninstallAfterCommit(deps: PurgeDeps, installationId: number | null) {
-  if (installationId === null) return;
-  try {
-    await deps.uninstallGithub?.(installationId);
-  } catch (err) {
-    console.error("github uninstall failed", err);
-  }
-}
 
 const chunks = <T,>(items: T[], size = 500): T[][] => {
   const out: T[][] = [];
@@ -396,34 +384,50 @@ export async function pruneLeafTombstones(db: Db): Promise<number> {
 }
 
 /**
- * Purge one account whose grace period is over. One transaction: any failure (storage, identity provider, SQL) rolls
- * back and the next maintenance run retries, so a half-purged account cannot exist. Returns "skipped" when the account
- * is already deleted, is an administrator, was cancelled in the meantime, or is not yet due.
+ * Disable and queue any linked installation before contacting GitHub. Once confirmed, lock and recheck the member again
+ * before erasing anything else. If a new installation arrived in the meantime, queue it too and leave the account for retry.
  */
-export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now = new Date()): Promise<"purged" | "skipped"> {
-  // Approved uploads may be cached at Cloudflare. They are purged from the cache after the transaction commits.
-  let approvedUploadIds: string[] = [];
-  let installationId: number | null = null;
-  const result = await db.transaction(async (tx) => {
-    // Locking the row makes "member cancels" and "cron purges" mutually exclusive.
+async function eraseAfterRevocation<T>(
+  db: Db,
+  userId: string,
+  deps: PurgeDeps,
+  eligible: (user: User | undefined) => user is User,
+  erase: (tx: Tx, user: User) => Promise<{ value: T; approvedUploadIds: string[] }>,
+): Promise<T | undefined> {
+  const attempt = () => db.transaction(async (tx) => {
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
-    if (!user || user.status === "deleted" || user.role === "founder") return "skipped" as const;
-    if (!user.deletionRequestedAt || user.deletionRequestedAt.getTime() + GRACE_MS > now.getTime()) return "skipped" as const;
-
-    installationId = await takeInstallation(tx, userId);
-    approvedUploadIds = await eraseAccount(tx, user, deps);
-    await audit(tx, null, "account.purged", { type: "user", id: userId }, { memberNo: user.memberNo });
-    return "purged" as const;
+    if (!eligible(user)) return { kind: "skipped" as const };
+    const id = await lockMemberInstallation(tx, userId);
+    if (id === null) return { kind: "erased" as const, ...await erase(tx, user) };
+    await queueRevocation(tx, id);
+    return { kind: "revoke" as const, id };
   });
-  if (result === "purged") await uninstallAfterCommit(deps, installationId);
-  if (result === "purged" && approvedUploadIds.length > 0) {
+  let result = await attempt();
+  if (result.kind === "revoke" && deps.uninstallGithub && await settleRevocation(db, result.id, deps.uninstallGithub)) {
+    result = await attempt();
+  }
+  if (result.kind === "revoke") throw new UserError("GitHub access has not been removed yet. The account was not deleted. Try again later.", "unavailable");
+  if (result.kind === "skipped") return;
+  if (result.approvedUploadIds.length > 0) {
     try {
-      await deps.purgeMedia?.(approvedUploadIds);
+      await deps.purgeMedia?.(result.approvedUploadIds);
     } catch (err) {
       console.error("media cache purge failed", err);
     }
   }
-  return result;
+  return result.value;
+}
+
+/** Purge one due account. A failure leaves it for maintenance to retry; "skipped" means it is no longer due. */
+export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now = new Date()): Promise<"purged" | "skipped"> {
+  const result = await eraseAfterRevocation(db, userId, deps, (user): user is User =>
+    Boolean(user && user.status !== "deleted" && user.role !== "founder" && user.deletionRequestedAt && deletionDate(user.deletionRequestedAt) <= now),
+  async (tx, user) => {
+    const approvedUploadIds = await eraseAccount(tx, user, deps);
+    await audit(tx, null, "account.purged", { type: "user", id: userId }, { memberNo: user.memberNo });
+    return { value: "purged" as const, approvedUploadIds };
+  });
+  return result ?? "skipped";
 }
 
 export type AdministratorDeletion = {
@@ -440,35 +444,23 @@ const PROVIDER_NAME: Record<string, string> = { github: "GitHub", orcid: "ORCID"
  * account. The row is removed entirely unless the member invited someone, in which case it stays as the "Former member" tombstone that keeps the invite lineage intact.
  *
  * Administrators only (re-checked here), never on yourself or on another administrator, and not on an account that is already
- * deleted. One transaction: a failure in storage or the identity provider rolls everything back and nothing is half
- * deleted; retrying is safe.
+ * deleted. GitHub removal must be confirmed before erasure. If it is unavailable, maintenance retries the removal and
+ * an administrator can retry erasure. A failure in storage or the identity provider rolls the database erasure back.
  */
 export async function deleteAccountNow(db: Db, actorId: string, targetId: string, deps: PurgeDeps): Promise<AdministratorDeletion> {
   const actor = await loadActor(db, actorId, "founder");
-  let approvedUploadIds: string[] = [];
-  let installationId: number | null = null;
-  const result = await db.transaction(async (tx) => {
-    const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");
+  const result = await eraseAfterRevocation(db, targetId, deps, (target): target is User => {
     if (!target) throw new UserError("That member doesn’t exist.", "not_found");
     if (target.status === "deleted") throw new UserError("This account is already deleted.", "invalid");
     assertCanActOnMember(actor, target);
-
+    return true;
+  }, async (tx, target) => {
     const providers = await tx.select({ provider: verifications.provider }).from(verifications).where(eq(verifications.userId, targetId));
-
-    installationId = await takeInstallation(tx, targetId);
-    approvedUploadIds = await eraseAccount(tx, target, deps);
+    const approvedUploadIds = await eraseAccount(tx, target, deps);
     await audit(tx, actor.id, "account.delete", { type: "user", id: targetId }, { memberNo: target.memberNo });
-    return { released: [...new Set(providers.map((v) => PROVIDER_NAME[v.provider] ?? v.provider))] };
+    return { value: { released: [...new Set(providers.map((v) => PROVIDER_NAME[v.provider] ?? v.provider))] }, approvedUploadIds };
   });
-  await uninstallAfterCommit(deps, installationId);
-  if (approvedUploadIds.length > 0) {
-    try {
-      await deps.purgeMedia?.(approvedUploadIds);
-    } catch (err) {
-      console.error("media cache purge failed", err);
-    }
-  }
-  return result;
+  return result!;
 }
 
 /** Accounts whose grace period is over, oldest request first. */

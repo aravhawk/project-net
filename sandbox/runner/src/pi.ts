@@ -12,11 +12,12 @@ import {
   type ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { GO_MAX_TOKENS } from "../../../lib/agents/models";
+import { GO_MAX_TOKENS, type Role } from "../../../lib/agents/models";
 import type { CreateSession, SessionHandle } from "./session";
 
 /** The roles the runner asks for. The proxy maps each to a real model, so no provider model is named here. */
-export type PiRole = "plan" | "build" | "rescue";
+const PI_ROLES = ["plan", "build", "read", "write", "rescue"] as const satisfies readonly Role[];
+export type PiRole = (typeof PI_ROLES)[number];
 
 export const PN_PROVIDER = "pn";
 const CONTEXT_WINDOW = 128_000;
@@ -63,7 +64,7 @@ export async function createPnSession(o: PnSessionOptions): Promise<SessionHandl
     baseUrl: `${o.proxyUrl}/v1`,
     apiKey: o.token,
     api: "openai-completions",
-    models: (["plan", "build", "rescue"] as const).map((id) => ({
+    models: PI_ROLES.map((id) => ({
       id,
       name: id,
       reasoning: true,

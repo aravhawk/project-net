@@ -84,6 +84,31 @@ describe("completeInstall", () => {
   });
 });
 
+describe("uninstall", () => {
+  it.each([204, 404])("confirms removal on HTTP %i", async (status) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status }));
+    await expect(createGithubClient(config, fetcher).uninstall(17)).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledWith("https://api.github.com/app/installations/17", expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it.each([401, 403, 500])("keeps removal pending on HTTP %i", async (status) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status }));
+    await expect(createGithubClient(config, fetcher).uninstall(17)).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("checks for an actual removal when GitHub only accepts the request", async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    const client = createGithubClient(config, fetcher);
+    await expect(client.uninstall(17)).rejects.toMatchObject({ code: "unavailable" });
+    await expect(client.uninstall(17)).resolves.toBeUndefined();
+    expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(["DELETE", "GET", "DELETE", "GET"]);
+  });
+});
+
 describe("repositories and tokens", () => {
   const tokenRoute = (call: Call) => ({ status: 201, body: { token: "ghs_" + JSON.stringify(call.body).length, expires_at: "2026-11-19T10:00:00Z" } });
 
@@ -127,6 +152,13 @@ describe("repositories and tokens", () => {
   it("explains a refused request without exposing GitHub's own message", async () => {
     const api = mockFetch({ "POST /app/installations/5/access_tokens": () => ({ status: 403, body: { message: "secret detail" } }) });
     await expect(createGithubClient(config, api.fetch).readToken(5, "priya/a")).rejects.toThrow("Reconnect GitHub");
+  });
+
+  it("does not use an unreadable or failed response as proof the repository has no README", async () => {
+    for (const response of [{ status: 500 }, { body: { path: "README.md", encoding: "none" } }]) {
+      const api = mockFetch({ "POST /app/installations/5/access_tokens": tokenRoute, "GET /repos/priya/a/readme": () => response });
+      await expect(createGithubClient(config, api.fetch).getReadme(5, "priya/a", "main")).rejects.toMatchObject({ code: "unavailable" });
+    }
   });
 });
 
@@ -255,11 +287,11 @@ describe("getRepo", () => {
   it("reads one repository with a token for that repository, and answers null when it is gone", async () => {
     const api = mockFetch({
       "POST /app/installations/5/access_tokens": () => ({ status: 201, body: { token: "read-token", expires_at: "2026-11-19T10:00:00Z" } }),
-      "GET /repos/priya/a": () => ({ body: { full_name: "priya/a", name: "a", owner: { login: "priya" }, description: null, private: true, fork: false, archived: false, default_branch: "trunk", pushed_at: null, html_url: "https://github.com/priya/a" } }),
+      "GET /repos/priya/a": () => ({ body: { id: 17, full_name: "priya/a", name: "a", owner: { login: "priya" }, description: null, private: true, fork: false, archived: false, default_branch: "trunk", pushed_at: null, html_url: "https://github.com/priya/a" } }),
       "GET /repos/priya/gone": () => ({ status: 404 }),
     });
     const client = createGithubClient(config, api.fetch);
-    expect(await client.getRepo(5, "priya/a")).toMatchObject({ fullName: "priya/a", isPrivate: true, defaultBranch: "trunk", owner: "priya" });
+    expect(await client.getRepo(5, "priya/a")).toMatchObject({ id: 17, fullName: "priya/a", isPrivate: true, defaultBranch: "trunk", owner: "priya" });
     expect(api.calls[0].body).toEqual({ repositories: ["a"], permissions: { contents: "read" } });
     expect(await client.getRepo(5, "priya/gone")).toBeNull();
   });

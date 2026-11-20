@@ -17,6 +17,7 @@ import {
   entries,
   flags,
   githubInstallations,
+  githubRevocations,
   follows,
   invites,
   mutes,
@@ -37,6 +38,9 @@ import { loadCommentTree } from "@/lib/entries/detail";
 import { getSlotSummary } from "@/lib/invites/slots";
 import { listInvitees } from "@/lib/invites/queries";
 import { getProfile } from "@/lib/profile/queries";
+import { getConnection } from "@/lib/agents/launch-kit";
+import { fakeGithubClient } from "@/lib/github/fake";
+import { retryRevocations } from "@/lib/github/revocations";
 import { cancelAccountDeletion, deleteAccountNow, GRACE_MS, listDueAccounts, pruneLeafTombstones, purgeAccount, purgeDueAccounts, requestAccountDeletion, type PurgeDeps } from "./deletion";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
@@ -305,10 +309,13 @@ describe("account deletion", () => {
     expect((await db.select().from(auditLog).where(eq(auditLog.action, "account.purged"))).length).toBe(1);
   });
 
-  it("forgets the GitHub connection and removes the app from GitHub after the purge commits, whichever way the account goes", async () => {
+  it("removes the app from GitHub before erasing anything, whichever way the account goes", async () => {
     const w = await world(db);
     const uninstalled: number[] = [];
-    const d = { ...deps(), uninstallGithub: async (id: number) => void uninstalled.push(id) };
+    const d = { ...deps(), uninstallGithub: async (id: number) => {
+      expect(d.identities).toEqual(id === 321 ? [] : ["user_ada"]);
+      uninstalled.push(id);
+    } };
     await db.insert(githubInstallations).values({ userId: w.a.id, installationId: 321, accountLogin: "ada" });
     await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
     await purgeDueAccounts(db, d);
@@ -316,16 +323,29 @@ describe("account deletion", () => {
     expect(await db.select().from(githubInstallations).where(eq(githubInstallations.userId, w.a.id))).toEqual([]);
 
     await db.insert(githubInstallations).values({ userId: w.b.id, installationId: 322, accountLogin: "bea" });
-    await deleteAccountNow(db, w.founder.id, w.b.id, { ...d, uninstallGithub: async (id: number) => void uninstalled.push(id) });
+    await deleteAccountNow(db, w.founder.id, w.b.id, d);
     expect(uninstalled).toEqual([321, 322]);
+    expect(await db.select().from(githubRevocations)).toEqual([]);
   });
 
-  it("does not fail the purge when GitHub cannot be reached to remove the app", async () => {
+  it("leaves the account and its content intact during a GitHub outage, then erases it on retry", async () => {
     const w = await world(db);
     const d = { ...deps(), uninstallGithub: async () => Promise.reject(new Error("offline")) };
     await db.insert(githubInstallations).values({ userId: w.a.id, installationId: 321, accountLogin: "ada" });
     await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
-    expect(await purgeDueAccounts(db, d)).toEqual({ purged: 1, failed: 0 });
+    expect(await purgeDueAccounts(db, d)).toEqual({ purged: 0, failed: 1 });
+    expect(await db.select().from(githubRevocations)).toMatchObject([{ installationId: 321 }]);
+    expect(await db.select().from(githubInstallations).where(eq(githubInstallations.userId, w.a.id))).toHaveLength(1);
+    expect(await getConnection(db, w.a.id)).toBeNull();
+    expect((await db.select().from(users).where(eq(users.id, w.a.id)))[0].identityId).toBe("user_ada");
+    expect(await db.select().from(entries).where(eq(entries.authorId, w.a.id))).not.toHaveLength(0);
+    expect(d.deleted).toEqual([]);
+    expect(d.identities).toEqual([]);
+
+    const healthy = { ...d, uninstallGithub: fakeGithubClient().uninstall };
+    expect(await purgeDueAccounts(db, healthy)).toEqual({ purged: 1, failed: 0 });
+    expect(await db.select().from(githubRevocations)).toEqual([]);
+    expect(d.identities).toEqual(["user_ada"]);
   });
 
   it("rolls back completely when storage or the identity provider fails, then succeeds on retry", async () => {
@@ -548,6 +568,23 @@ describe("an administrator deleting an account on the spot", () => {
     await expect(deleteAccountNow(db, w.founder.id, w.a.id, failing)).rejects.toThrow("clerk down");
     expect((await db.select().from(users).where(eq(users.id, w.a.id)))[0].status).toBe("active");
     expect(await db.select().from(verifications).where(eq(verifications.userId, w.a.id))).toHaveLength(1);
+  });
+
+  it("disables the connection without erasing the account when GitHub is down, then allows a retry", async () => {
+    const w = await world(db);
+    const d = { ...deps(), uninstallGithub: async () => { throw new Error("offline"); } };
+    await db.insert(githubInstallations).values({ userId: w.b.id, installationId: 322, accountLogin: "bea" });
+    await expect(deleteAccountNow(db, w.founder.id, w.b.id, d)).rejects.toMatchObject({ code: "unavailable" });
+    expect((await db.select().from(users).where(eq(users.id, w.b.id)))[0].identityId).toBe("user_bea");
+    expect(await db.select().from(githubRevocations)).toMatchObject([{ installationId: 322 }]);
+    expect(await getConnection(db, w.b.id)).toBeNull();
+    expect(d.identities).toEqual([]);
+
+    expect(await retryRevocations(db, fakeGithubClient())).toEqual({ confirmed: 1, pending: 0 });
+    expect(await db.select().from(users).where(eq(users.id, w.b.id))).toHaveLength(1);
+    await deleteAccountNow(db, w.founder.id, w.b.id, d);
+    expect(d.identities).toEqual(["user_bea"]);
+    expect(await db.select().from(users).where(eq(users.id, w.b.id))).toEqual([]);
   });
 });
 

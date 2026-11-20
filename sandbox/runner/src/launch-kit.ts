@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { AgentEvent, ArtifactType, PlanStep } from "../../../lib/agents/events";
-import { unifiedDiff } from "../../../lib/agents/replay/diff";
+import { boundedUnifiedDiff } from "../../../lib/agents/replay/diff";
 import { uploadArtifact } from "./artifacts";
 import { bucketCommits, CHART_SIZE, chartWindowStart, drawChart, hasEnoughHistory, readCommitDates } from "./chart";
 import { assertHasFiles, CloneError, cloneRepository, fetchRecentHistory } from "./clone";
@@ -172,7 +172,7 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
     const originalReadme = await readText(path.join(repoDir, "README.md"));
 
     let facts: Facts | null = null;
-    await runPiStage({ ...stage, stepId: READ.id, title: READ.title, prompts: readPrompts(kit.repo) }, async (loop) => {
+    await runPiStage({ ...stage, stepId: READ.id, title: READ.title, role: "read", prompts: readPrompts(kit.repo) }, async (loop) => {
       try {
         facts = await readFacts(repoDir);
       } catch (err) {
@@ -205,7 +205,7 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
     let hasGif = false;
     if (wantDemo && known.webApp) {
       await optional(DEMO, demoWhat, "Preparing the demo", async () => {
-        await runPiStage({ ...stage, stepId: DEMO.id, title: DEMO.title, prompts: demoPrompts(known) });
+        await runPiStage({ ...stage, stepId: DEMO.id, title: DEMO.title, role: "build", prompts: demoPrompts(known) });
         let demoPlan;
         try {
           demoPlan = parseDemoPlan((await readText(path.join(repoDir, DEMO_PLAN_FILE))) ?? "");
@@ -274,7 +274,7 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
           if (event.kind === "file" && event.path === "README.md") reported = true;
           emit(event);
         };
-        await runPiStage({ ...stage, emit: readmeEmit, stepId: README.id, title: README.title, prompts: readmePrompts({ facts: known, repo: kit.repo, withGif: hasGif }) }, async (loop) => {
+        await runPiStage({ ...stage, emit: readmeEmit, stepId: README.id, title: README.title, role: "write", prompts: readmePrompts({ facts: known, repo: kit.repo, withGif: hasGif }) }, async (loop) => {
           for (let attempt = 0; attempt < 2; attempt++) {
             const bytes = Buffer.byteLength((await readText(file)) ?? "");
             if (bytes <= README_MAX_BYTES) return;
@@ -285,8 +285,8 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
         if (!text.trim() || text === originalReadme) throw new Skip("the README was not changed");
         if (Buffer.byteLength(text) > README_MAX_BYTES) throw new Skip("the new README was over 100 KB");
         if (!reported) {
-          const diff = unifiedDiff("README.md", originalReadme, text);
-          emit({ kind: "file", path: "README.md", status: originalReadme === null ? "new" : "changed", additions: diff.additions, deletions: diff.deletions, ...(diff.patch.length <= 48 * 1024 ? { patch: diff.patch } : {}) });
+          const diff = boundedUnifiedDiff("README.md", originalReadme, text);
+          if (diff) emit({ kind: "file", path: "README.md", status: originalReadme === null ? "new" : "changed", additions: diff.additions, deletions: diff.deletions, ...(diff.patch.length <= 48 * 1024 ? { patch: diff.patch } : {}) });
         }
         emit({ kind: "artifact", type: "readme", name: "readme.md", label: "README.md", text });
         newReadme = text;

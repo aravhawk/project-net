@@ -8,11 +8,11 @@ import { agentRuns } from "@/lib/db/schema";
 import { getAgentProxySecret } from "./env";
 import { fakeGithubClient, FAKE_ACCOUNT } from "@/lib/github/fake";
 import type { GithubClient, GithubRepo } from "@/lib/github/app";
-import { saveConnection, startLaunchKit } from "./launch-kit";
+import { disconnectGithub, saveConnection, startLaunchKit } from "./launch-kit";
 import { appAddress, buildRunnerConfig, launchKitSlug, makeAppSlug, RunRefused } from "./runner-launch";
 import { createRun } from "./runs";
 import type { SandboxProvider } from "./sandbox/types";
-import { verifyToken } from "./signing";
+import { signToken, verifyToken } from "./signing";
 
 let db: Db;
 beforeEach(async () => {
@@ -53,7 +53,7 @@ describe("buildRunnerConfig", () => {
   it("gives a new build its own address, a deploy token for it and the tenant's ports", async () => {
     const user = await makeUser(db);
     const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer that roasts you" }, NOW);
-    const config = await buildRunnerConfig(db, { ...launchInput, run, slot: 1 });
+    const config = await buildRunnerConfig(db, { ...launchInput, run: { ...run, startedAt: NOW }, slot: 1 });
     expect(config).toMatchObject({
       runId: run.id,
       mode: "build",
@@ -68,7 +68,9 @@ describe("buildRunnerConfig", () => {
       proxyUrl: "https://llm.example.workers.dev",
     });
     expect(config.appUrl).toBe(`https://${config.slug}.pnapps.example/`);
-    expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy")).toBe(config.slug);
+    const expires = NOW.getTime() + 30 * 60_000;
+    expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy", expires)).toBe(config.slug);
+    expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy", expires + 1)).toBeNull();
     const [row] = await db.select({ appSlug: agentRuns.appSlug }).from(agentRuns).where(eq(agentRuns.id, run.id));
     expect(row.appSlug).toBe(config.slug);
   });
@@ -80,14 +82,18 @@ describe("buildRunnerConfig", () => {
     const project = await makeEntry(db, owner.id, { kind: "project", title: "Study timer" });
     await db.update(agentRuns).set({ appSlug: "study-timer-abc123", status: "done", entryId: project.id }).where(eq(agentRuns.id, original.id));
     const remix = await createRun(db, remixer.id, { agent: "remix", prompt: "make it purple", parentRunId: original.id }, NOW);
-    const config = await buildRunnerConfig(db, { ...launchInput, run: remix, slot: 0 });
+    const config = await buildRunnerConfig(db, { ...launchInput, run: { ...remix, startedAt: NOW }, slot: 0 });
     expect(config).toMatchObject({ mode: "edit", agent: "remix", caps: { steps: 80, minutes: 15 } });
     expect(config.slug).not.toBe("study-timer-abc123");
     expect(config.appUrl).toBe(`https://${config.slug}.pnapps.example/`);
-    expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy")).toBe(config.slug);
     expect(config.source?.slug).toBe("study-timer-abc123");
-    expect(await verifyToken(getAgentProxySecret(), config.source!.token, "source")).toBe("study-timer-abc123");
-    expect(await verifyToken(getAgentProxySecret(), config.source!.token, "deploy")).toBeNull();
+    const secret = getAgentProxySecret();
+    const expires = NOW.getTime() + 25 * 60_000;
+    expect(await verifyToken(secret, config.deployToken, "deploy", expires)).toBe(config.slug);
+    expect(await verifyToken(secret, config.deployToken, "deploy", expires + 1)).toBeNull();
+    expect(await verifyToken(secret, config.source!.token, "source", expires)).toBe("study-timer-abc123");
+    expect(await verifyToken(secret, config.source!.token, "source", expires + 1)).toBeNull();
+    expect(await verifyToken(secret, config.source!.token, "deploy", expires)).toBeNull();
     const [row] = await db.select({ appSlug: agentRuns.appSlug }).from(agentRuns).where(eq(agentRuns.id, remix.id));
     expect(row.appSlug).toBe(config.slug);
   });
@@ -103,9 +109,12 @@ describe("buildRunnerConfig", () => {
     const parent = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer" }, NOW);
     await db.update(agentRuns).set({ appSlug: "study-timer-abc123", status: "done" }).where(eq(agentRuns.id, parent.id));
     const edit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: parent.id }, NOW);
-    const config = await buildRunnerConfig(db, { ...launchInput, run: edit, slot: 0 });
+    const config = await buildRunnerConfig(db, { ...launchInput, run: { ...edit, startedAt: NOW }, slot: 0 });
     expect(config).toMatchObject({ mode: "edit", slug: "study-timer-abc123", version: edit.id, caps: { steps: 40, minutes: 8 } });
     expect(config.source).toEqual({ token: config.deployToken, slug: "study-timer-abc123" });
+    const expires = NOW.getTime() + 18 * 60_000;
+    expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy", expires)).toBe(config.slug);
+    expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy", expires + 1)).toBeNull();
   });
 
   it("gives a Launch Kit run its own artifact address and a token that can only read its repository", async () => {
@@ -117,13 +126,13 @@ describe("buildRunnerConfig", () => {
         agent: "launch_kit",
         prompt: "Launch Kit for dev-account/study-timer",
         repoUrl: "https://github.com/dev-account/study-timer",
-        options: { launchKit: { repo: "dev-account/study-timer", branch: "main", installationId: 42, outputs: { readme: true, gif: true, cover: false, posts: true } } },
+        options: { launchKit: { repo: "dev-account/study-timer", repoId: 1, branch: "main", installationId: 42, outputs: { readme: true, gif: true, cover: false, posts: true } } },
       },
       NOW,
     );
     await saveConnection(db, user.id, { installationId: 42, accountLogin: "dev-account" });
     const readToken = vi.fn(async () => ({ token: "ghs_readonly", expiresAt: "2026-11-18T16:00:00Z" }));
-    const config = await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: { ...fakeGithubClient(), readToken } });
+    const config = await buildRunnerConfig(db, { ...launchInput, run: { ...run, startedAt: NOW }, slot: 0, github: { ...fakeGithubClient(), readToken } });
     expect(readToken).toHaveBeenCalledWith(42, "dev-account/study-timer");
     expect(config).toMatchObject({
       agent: "launch_kit",
@@ -140,7 +149,11 @@ describe("buildRunnerConfig", () => {
     });
     expect(config.slug).toBe(`lk-${run.id.replaceAll("-", "")}`);
     expect(config.slug).toMatch(/^[a-z0-9][a-z0-9-]{2,38}$/);
-    expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy")).toBe(config.slug);
+    const secret = getAgentProxySecret();
+    const expires = NOW.getTime() + 20 * 60_000;
+    expect(await verifyToken(secret, config.deployToken, "artifact", expires)).toBe(config.slug);
+    expect(await verifyToken(secret, config.deployToken, "artifact", expires + 1)).toBeNull();
+    expect(await verifyToken(secret, config.deployToken, "deploy", expires)).toBeNull();
   });
 
   it("keeps the artifact address and token subject of two runs apart even when their ids start the same", async () => {
@@ -149,10 +162,9 @@ describe("buildRunnerConfig", () => {
     expect(a).not.toBe(b);
     expect(a).toHaveLength(35);
     const secret = getAgentProxySecret();
-    const { signToken } = await import("./signing");
-    const token = await signToken(secret, "deploy", a, 60);
-    expect(await verifyToken(secret, token, "deploy")).toBe(a);
-    expect(await verifyToken(secret, token, "deploy")).not.toBe(b);
+    const token = await signToken(secret, "artifact", a, 60);
+    expect(await verifyToken(secret, token, "artifact")).toBe(a);
+    expect(await verifyToken(secret, token, "artifact")).not.toBe(b);
   });
 
   describe("when the run starts after it was queued", () => {
@@ -203,6 +215,14 @@ describe("buildRunnerConfig", () => {
       expect(moved.readToken).not.toHaveBeenCalled();
       expect(renamed.readToken).not.toHaveBeenCalled();
       expect(gone.readToken).not.toHaveBeenCalled();
+    });
+
+    it("does not ask GitHub for repository access while the connection is being removed", async () => {
+      const { run, user, later, readToken } = await queued(fakeGithubClient());
+      await disconnectGithub(db, user.id, null);
+      await expect(buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: later })).rejects.toBeInstanceOf(RunRefused);
+      expect(later.getRepo).not.toHaveBeenCalled();
+      expect(readToken).not.toHaveBeenCalled();
     });
   });
 
