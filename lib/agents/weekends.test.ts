@@ -515,3 +515,31 @@ describe("the monthly reserve", () => {
     expect((await db.select().from(reserveGrants))[0].grantedPct).toBeCloseTo(5, 6);
   });
 });
+
+describe("erasing a leading author", () => {
+  it.each([false, true])("settles the same whether or not they gave their own project a Signal (%s)", async (selfSignal) => {
+    const now = Date.now();
+    const [w] = await db
+      .insert(buildWeekends)
+      .values({ theme: "Past", brief: "Build something small and old.", startsAt: new Date(now - 100 * HOUR), endsAt: new Date(now - 60 * HOUR), votingEndsAt: new Date(now - 2 * HOUR), createdBy: adminId })
+      .returning();
+    const people = await Promise.all(["ada", "bob", "cy", "di"].map((h) => mkUser(h)));
+    const voters = await Promise.all(["v1", "v2", "v3", "v4"].map((h) => mkUser(h)));
+    for (const [i, u] of people.entries()) {
+      const e = await publish(u, "Project " + i);
+      await db.insert(weekendMembers).values({ weekendId: w.id, userId: u.id });
+      await db.insert(weekendEntries).values({ entryId: e, weekendId: w.id, userId: u.id });
+      for (const v of voters.slice(0, 4 - i)) await db.insert(signals).values({ entryId: e, userId: v.id, createdAt: new Date(now - 5 * HOUR) });
+      if (i === 0 && selfSignal) await db.insert(signals).values({ entryId: e, userId: u.id, createdAt: new Date(now - 5 * HOUR) });
+    }
+    const founder = await makeUser(db, { role: "founder" });
+    await deleteAccountNow(db, founder.id, people[0].id, { deleteObject: async () => {}, deleteIdentity: async () => {}, deleteApp: async () => {} });
+    await settleDueWeekends(db, new Date());
+    expect((await db.select().from(weekendAwards).orderBy(weekendAwards.rank)).map((a) => [a.rank, a.signals, a.bonusPct])).toEqual([
+      [1, 3, 0.5],
+      [2, 2, 0.3],
+      [3, 1, 0.2],
+    ]);
+    expect((await db.select().from(reserveGrants))[0].grantedPct).toBeCloseTo(1, 6);
+  });
+});

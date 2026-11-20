@@ -159,6 +159,8 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   const userId = user.id;
   // ---- Build Weekends first: take the weekend locks and settle weekends this member voted in, since their Signals are about to go
   await lockWeekendsOf(tx, userId);
+  // Marked as deleting first, so settlement ranks and pays as if this member had never entered.
+  if (!user.deletionRequestedAt) await tx.update(users).set({ deletionRequestedAt: new Date() }).where(eq(users.id, userId));
   await settleBeforeErasure(tx, userId);
   // ---- what is being removed
   const mine = tx.select({ id: entries.id }).from(entries).where(eq(entries.authorId, userId));

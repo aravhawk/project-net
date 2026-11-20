@@ -302,7 +302,7 @@ export async function settleWeekend(db: DbOrTx, weekendId: string, now = new Dat
       ranked.map(async (r) => {
         const row = rows.find((x) => x.entryId === r.entryId)!;
         const ids = row.roomId ? (await tx.select({ id: weekendMembers.userId }).from(weekendMembers).where(eq(weekendMembers.roomId, row.roomId))).map((m) => m.id) : [row.userId];
-        const active = ids.length ? await tx.select({ id: users.id }).from(users).where(and(inArray(users.id, ids), eq(users.status, "active"))) : [];
+        const active = ids.length ? await tx.select({ id: users.id }).from(users).where(and(inArray(users.id, ids), eq(users.status, "active"), isNull(users.deletionRequestedAt))) : [];
         return active.map((a) => a.id);
       }),
     );
