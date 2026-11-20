@@ -6,11 +6,16 @@ main = "src/index.ts"
 compatibility_date = "2026-11-18"
 workers_dev = true
 
+# The route, the vars and the DNS record below are what serve https://<slug>.joinpn.com. Keep the route and vars HERE and deploy
+# with wrangler: a var set only in the dashboard is overwritten by the next `wrangler deploy`, which would switch the Worker
+# back to the mode written in this file. The wildcard DNS record is not part of the Worker, so it is added by hand (README.md).
 [vars]
-# "path" serves https://<worker>.<account>.workers.dev/<slug>/ and needs nothing else.
-# "subdomain" serves https://<slug>.<APPS_DOMAIN>/ and needs a domain on Cloudflare plus the route below.
-APPS_MODE = "path"
-APPS_DOMAIN = ""
+# "path" serves https://<worker>.<account>.workers.dev/<slug>/ and needs nothing else, for development.
+# "subdomain" serves https://<slug>.<APPS_DOMAIN>/ and needs the route below and a wildcard DNS record.
+APPS_MODE = "subdomain"
+# Production: joinpn.com. Its zone is on Cloudflare, so a member app is a different registrable domain from the app
+# (theprojectnet.com) and its code can never read or set the app's cookies. Never move the app or sign-in onto this domain.
+APPS_DOMAIN = "joinpn.com"
 # Origin of the app, used for the frame-ancestors header so only the app can embed a member app.
 PN_APP_URL = "https://theprojectnet.com"
 
@@ -18,10 +23,12 @@ PN_APP_URL = "https://theprojectnet.com"
 binding = "APPS"
 bucket_name = "pn-member-apps"
 
-# Subdomain mode only. Uncomment, replace the domain, and set APPS_MODE and APPS_DOMAIN above.
-# [[routes]]
-# pattern = "*.pnapps.example/*"
-# zone_name = "pnapps.example"
+# Subdomain mode only. The route catches every proxied host of the zone, our own ones included (media, www): the Worker hands
+# those on to their origin (src/index.ts). The apex joinpn.com does not match `*.joinpn.com` and keeps redirecting to the app.
+# Hosts with a DNS-only record (send, the mail CNAME) never reach Cloudflare's proxy, so never reach the Worker either.
+[[routes]]
+pattern = "*.joinpn.com/*"
+zone_name = "joinpn.com"
 
 # Secret, set with `npx wrangler secret put AGENT_PROXY_SECRET` and never written here:
 #   AGENT_PROXY_SECRET   the same value the app has in AGENT_PROXY_SECRET.

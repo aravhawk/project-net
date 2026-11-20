@@ -9,7 +9,7 @@ import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
-import { agentsMode } from "@/lib/agents/env";
+import { agentsMode, appAddressFormat } from "@/lib/agents/env";
 import { estimateRun } from "@/lib/agents/estimates";
 import { getAllowance, toMemberPct } from "@/lib/agents/ledger";
 import { isPeak, nextOffPeak, nextPeak } from "@/lib/agents/peak";
@@ -39,7 +39,7 @@ export default async function BuildPage() {
     <Page wide>
       <PageHeader title="Build" description="Describe an app in a few sentences. An agent writes it, runs it and puts it online while you watch." />
       <div className="grid gap-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-10">
-        <BuildForm estimate={estimate} peakUntil={peak ? until : null} />
+        <BuildForm estimate={estimate} peakUntil={peak ? until : null} addressFormat={appAddressFormat()} />
         <aside className="grid content-start gap-4">
           <UsageMeter percentLeft={allowance.leftPct} resetsAt={allowance.resetsAt.toISOString()} />
           <OffPeakNote peak={peak} until={until} />

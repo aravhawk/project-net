@@ -643,6 +643,27 @@ export const agentRuns = pgTable(
 );
 
 /**
+ * The ownership record of a member app's address (lib/agents/app-slug.ts, lib/agents/app-slugs.ts). `slug` is unique across
+ * all members, so the primary key is also what makes a claim race-safe. The deploy token for an address is only minted while
+ * this row names the run's owner and is not released, so the name alone grants nothing. A freed address keeps its row with
+ * `releasedAt` set and no owner (`userId` and `runId` cleared, so nothing links it to a person), and is held for
+ * SLUG_HOLD_DAYS from then before another member can claim it. Launch Kit's `lk-` artifact slugs have no row. No foreign keys, like
+ * the rest of the schema.
+ */
+export const appSlugs = pgTable(
+  "app_slugs",
+  {
+    slug: text("slug").primaryKey(),
+    userId: uuid("user_id"),
+    /** The run that holds the address now: the build that made the app, or its newest retry. */
+    runId: uuid("run_id"),
+    releasedAt: ts("released_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("app_slugs_user_idx").on(t.userId), index("app_slugs_released_idx").on(t.releasedAt)],
+);
+
+/**
  * One row per project that was remixed from another project's app: `entryId` is the remix, `parentEntryId` what it came from,
  * `runId` the remix run, `depth` how many remixes deep (1 for a remix of an original). No foreign keys, like the rest of the
  * schema: a deleted parent keeps its rows, and the page says the original is no longer available.

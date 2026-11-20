@@ -6,10 +6,11 @@
 
 import { handleArtifact, handleDeploy, handleSource } from "./deploy";
 import { notFound, serveApp } from "./serve";
+import { isAppSlug, RESERVED_SLUGS } from "./slug";
 import type { Env } from "./types";
 
 export type { Env, R2BucketLike } from "./types";
-export { isValidSlug, RESERVED_SLUGS } from "./slug";
+export { isAppSlug, isArtifactSlug, RESERVED_SLUGS } from "./slug";
 
 const DEPLOY_PREFIX = "/_deploy/";
 const SOURCE_PREFIX = "/_source/";
@@ -29,11 +30,17 @@ const worker = {
       const host = url.hostname.toLowerCase();
       if (host.endsWith(`.${domain}`)) {
         const slug = host.slice(0, -(domain.length + 1));
+        // The route `*.<domain>/*` also catches our own proxied hosts (media, www). Those go to their origin as if this Worker were not here.
+        if (RESERVED_SLUGS.has(slug)) return fetch(request);
         return slug.includes(".") ? notFound(env) : serveApp(request, env, slug, url.pathname);
       }
       if (url.pathname.startsWith(DEPLOY_PREFIX)) return handleDeploy(request, env, url, url.pathname.slice(DEPLOY_PREFIX.length));
       if (url.pathname.startsWith(ARTIFACT_PREFIX)) return handleArtifact(request, env, url.pathname.slice(ARTIFACT_PREFIX.length));
-      return url.pathname.startsWith(SOURCE_PREFIX) ? handleSource(request, env, url.pathname.slice(SOURCE_PREFIX.length)) : notFound(env);
+      if (url.pathname.startsWith(SOURCE_PREFIX)) return handleSource(request, env, url.pathname.slice(SOURCE_PREFIX.length));
+      // Addresses shared while apps were served by path (https://<worker>.workers.dev/<slug>/) lead to the app's own address.
+      const [, oldSlug, ...oldRest] = url.pathname.split("/");
+      if (host !== domain && oldSlug && isAppSlug(oldSlug)) return new Response(null, { status: 308, headers: { location: `https://${oldSlug}.${domain}/${oldRest.join("/")}${url.search}` } });
+      return notFound(env);
     }
 
     if (url.pathname.startsWith(DEPLOY_PREFIX)) return handleDeploy(request, env, url, url.pathname.slice(DEPLOY_PREFIX.length));

@@ -37,6 +37,16 @@ export function agentPreviewOrigins(): string[] {
   return ["https://*.e2b.app", ...deployed];
 }
 
+/**
+ * How the build forms write an app's address around the member's slug: `https://<slug>.joinpn.com/` in subdomain mode,
+ * `https://<workers.dev host>/<slug>/` in path mode. Without APPS_DOMAIN (local development with the fake sandbox) it shows the
+ * production shape.
+ */
+export function appAddressFormat(): { prefix: string; suffix: string } {
+  const apps = appsBase() ?? { mode: "subdomain" as const, domain: "joinpn.com" };
+  return apps.mode === "path" ? { prefix: `https://${apps.domain}/`, suffix: "/" } : { prefix: "https://", suffix: `.${apps.domain}/` };
+}
+
 /** The base URL members' apps are served from: a subdomain domain, or the workers.dev path mode. */
 export function appsBase(): { mode: "subdomain" | "path"; domain: string } | null {
   const domain = process.env.APPS_DOMAIN?.trim();

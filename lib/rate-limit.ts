@@ -21,6 +21,8 @@ export const LIMITS = {
   profile: { max: 60, windowSec: 86400 },
   /** Starting a builder agent run. Each one can use sandbox minutes and a share of the model pool. */
   agentRun: { max: 40, windowSec: 86400 },
+  /** The live "is this address free" check on the build forms: one call per pause in typing. */
+  appAddressCheck: { max: 600, windowSec: 3600 },
   /** Turning push notifications on for a browser. Each call writes a device row. */
   push: { max: 30, windowSec: 86400 },
   /**

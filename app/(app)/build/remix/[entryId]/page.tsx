@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, Page, PageHeader } from "@/components/shell/page";
 import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
-import { agentsMode } from "@/lib/agents/env";
+import { agentsMode, appAddressFormat } from "@/lib/agents/env";
 import { estimateRun } from "@/lib/agents/estimates";
 import { getAllowance } from "@/lib/agents/ledger";
 import { isPeak, nextOffPeak, nextPeak } from "@/lib/agents/peak";
@@ -83,7 +83,7 @@ export default async function RemixPage(props: PageProps<"/build/remix/[entryId]
               </Button>
             ) : null}
           </div>
-          <RemixForm entryId={source.entryId} estimate={estimate} peakUntil={peak ? until : null} />
+          <RemixForm entryId={source.entryId} defaultName={`${source.title ?? "Untitled project"} remix`} estimate={estimate} peakUntil={peak ? until : null} addressFormat={appAddressFormat()} />
         </div>
         <aside className="grid content-start gap-4">
           <UsageMeter percentLeft={allowance.leftPct} resetsAt={allowance.resetsAt.toISOString()} />

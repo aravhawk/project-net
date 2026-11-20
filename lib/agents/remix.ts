@@ -87,10 +87,10 @@ export async function findRemixRoot(db: DbOrTx, run: AgentRun): Promise<AgentRun
 }
 
 /** Starts a remix of a project's app for a member. It queues like any run and gets an address of its own. */
-export async function startRemix(db: Db, viewer: FeedViewer, input: { entryId: string; prompt: string } & Pick<NewRun, "offPeak">): Promise<AgentRun> {
+export async function startRemix(db: Db, viewer: FeedViewer, input: { entryId: string; prompt: string } & Pick<NewRun, "offPeak" | "appSlug" | "title">): Promise<AgentRun> {
   const source = await findRemixSource(db, viewer, input.entryId);
   if (!source) throw new UserError("This project has no app to remix.", "invalid");
-  return createRun(db, viewer.id, { agent: "remix", prompt: input.prompt, parentRunId: source.runId, remixOfEntryId: source.entryId, offPeak: input.offPeak });
+  return createRun(db, viewer.id, { agent: "remix", prompt: input.prompt, parentRunId: source.runId, remixOfEntryId: source.entryId, offPeak: input.offPeak, appSlug: input.appSlug, title: input.title });
 }
 
 /**

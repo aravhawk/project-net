@@ -4,12 +4,12 @@ import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import { makeEntry } from "@/test/mod-fixtures";
 import type { Db } from "@/lib/db/core";
-import { agentRuns, users } from "@/lib/db/schema";
+import { agentRuns, appSlugs, users } from "@/lib/db/schema";
 import { getAgentProxySecret } from "./env";
 import { fakeGithubClient, FAKE_ACCOUNT } from "@/lib/github/fake";
 import type { GithubClient, GithubRepo } from "@/lib/github/app";
 import { disconnectGithub, saveConnection, startLaunchKit } from "./launch-kit";
-import { appAddress, buildRunnerConfig, launchKitSlug, makeAppSlug, RunRefused } from "./runner-launch";
+import { appAddress, buildRunnerConfig, launchKitSlug, RunRefused } from "./runner-launch";
 import { createRun } from "./runs";
 import type { SandboxProvider } from "./sandbox/types";
 import { signToken, verifyToken } from "./signing";
@@ -27,30 +27,6 @@ const NOW = new Date("2026-11-18T15:00:00Z");
 const provider = { previewUrl: async (id: string, port: number) => `https://${port}-${id}.e2b.app` } as unknown as SandboxProvider;
 const launchInput = { provider, sandboxId: "sbx1", proxyUrl: "https://llm.example.workers.dev" };
 
-describe("makeAppSlug", () => {
-  const ID = "7c0b25a8-1111-4222-8333-444455556666";
-
-  it("is a short readable word, a hyphen and the whole run id, within the Worker's limit", () => {
-    const slug = makeAppSlug("Study timer that roasts me when I check my phone", ID);
-    expect(slug).toBe("study-7c0b25a8111142228333444455556666");
-    expect(slug).toMatch(/^[a-z0-9][a-z0-9-]{2,38}$/);
-    expect(makeAppSlug("Supercalifragilistic", ID)).toBe("superc-7c0b25a8111142228333444455556666");
-    expect(makeAppSlug("Supercalifragilistic", ID).length).toBeLessThanOrEqual(39);
-  });
-
-  it("falls back to app when the request has no usable word", () => {
-    expect(makeAppSlug("!!!", ID)).toBe("app-7c0b25a8111142228333444455556666");
-    expect(makeAppSlug("☕", ID)).toBe("app-7c0b25a8111142228333444455556666");
-    expect(makeAppSlug("Café planner", ID)).toBe("cafe-7c0b25a8111142228333444455556666");
-  });
-
-  it("never gives two runs the same name, even when the first digits of their ids and their requests match", () => {
-    const first = makeAppSlug("Study timer", "123456aa-1111-4222-8333-444455556666");
-    const second = makeAppSlug("Study timer", "123456bb-1111-4222-8333-444455556666");
-    expect(first).not.toBe(second);
-  });
-});
-
 describe("appAddress", () => {
   it("is a subdomain by default and a path in path mode", () => {
     expect(appAddress("timer-abc123")).toBe("https://timer-abc123.pnapps.example/");
@@ -65,7 +41,7 @@ const start = async (id: string) => (await db.update(agentRuns).set({ status: "r
 describe("buildRunnerConfig", () => {
   it("gives a new build its own address, a deploy token for it and the tenant's ports", async () => {
     const user = await makeUser(db);
-    const run = await start((await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer that roasts you" }, NOW)).id);
+    const run = await start((await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer that roasts you", appSlug: "study-timer" }, NOW)).id);
     const config = await buildRunnerConfig(db, { ...launchInput, run, slot: 1 });
     expect(config).toMatchObject({
       runId: run.id,
@@ -80,7 +56,7 @@ describe("buildRunnerConfig", () => {
       appsUrl: "https://apps-worker.example.workers.dev",
       proxyUrl: "https://llm.example.workers.dev",
     });
-    expect(config.slug).toBe(`study-${run.id.replaceAll("-", "")}`);
+    expect(config.slug).toBe("study-timer");
     expect(config.appUrl).toBe(`https://${config.slug}.pnapps.example/`);
     const expires = Number(config.deployToken.split(".")[3]) * 1000;
     expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy", expires)).toBe(config.slug);
@@ -95,10 +71,9 @@ describe("buildRunnerConfig", () => {
     const original = await createRun(db, owner.id, { agent: "ship_it", prompt: "a study timer" }, NOW);
     const project = await makeEntry(db, owner.id, { kind: "project", title: "Study timer" });
     await db.update(agentRuns).set({ appSlug: "study-timer-abc123", status: "done", entryId: project.id }).where(eq(agentRuns.id, original.id));
-    const remix = await start((await createRun(db, remixer.id, { agent: "remix", prompt: "make it purple", parentRunId: original.id }, NOW)).id);
+    const remix = await start((await createRun(db, remixer.id, { agent: "remix", prompt: "make it purple", parentRunId: original.id, appSlug: "purple-timer" }, NOW)).id);
     const config = await buildRunnerConfig(db, { ...launchInput, run: remix, slot: 0 });
-    expect(config).toMatchObject({ mode: "edit", agent: "remix", caps: { steps: 80, minutes: 15 } });
-    expect(config.slug).not.toBe("study-timer-abc123");
+    expect(config).toMatchObject({ mode: "edit", agent: "remix", slug: "purple-timer", caps: { steps: 80, minutes: 15 } });
     expect(config.appUrl).toBe(`https://${config.slug}.pnapps.example/`);
     expect(config.source?.slug).toBe("study-timer-abc123");
     const secret = getAgentProxySecret();
@@ -127,12 +102,12 @@ describe("buildRunnerConfig", () => {
 
   it("starts a change from the address and saved source of the run it continues", async () => {
     const user = await makeUser(db);
-    const parent = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer" }, NOW);
-    await db.update(agentRuns).set({ appSlug: "study-7c0b25a8111142228333444455556666", status: "done" }).where(eq(agentRuns.id, parent.id));
+    const parent = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer", appSlug: "study-timer" }, NOW);
+    await db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, parent.id));
     const edit = await start((await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: parent.id }, NOW)).id);
     const config = await buildRunnerConfig(db, { ...launchInput, run: edit, slot: 0 });
-    expect(config).toMatchObject({ mode: "edit", slug: "study-7c0b25a8111142228333444455556666", version: edit.id, caps: { steps: 40, minutes: 8 } });
-    expect(config.source).toEqual({ token: config.deployToken, slug: "study-7c0b25a8111142228333444455556666" });
+    expect(config).toMatchObject({ mode: "edit", slug: "study-timer", version: edit.id, caps: { steps: 40, minutes: 8 } });
+    expect(config.source).toEqual({ token: config.deployToken, slug: "study-timer" });
   });
 
   it("issues deploy and source tokens that last until the run's deadline plus five minutes, not seventy", async () => {
@@ -145,13 +120,13 @@ describe("buildRunnerConfig", () => {
     expect(expires - before).toBeGreaterThanOrEqual(30 * 60 - 5);
     expect(expires - before).toBeLessThanOrEqual(30 * 60 + 5);
 
-    await db.update(agentRuns).set({ appSlug: "study-7c0b25a8111142228333444455556666", status: "done" }).where(eq(agentRuns.id, build.id));
+    await db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, build.id));
     const edit = await start((await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: build.id }, NOW)).id);
     const editConfig = await buildRunnerConfig(db, { ...launchInput, run: edit, slot: 0 });
     expect(Number(editConfig.deployToken.split(".")[3]) - before).toBeLessThanOrEqual(18 * 60 + 5);
   });
 
-  it("issues nothing, and claims no name, for a run that is not running or whose owner is not active", async () => {
+  it("issues nothing, and claims no further name, for a run that is not running or whose owner is not active", async () => {
     const user = await makeUser(db);
     const queued = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer" }, NOW);
     await expect(buildRunnerConfig(db, { ...launchInput, run: queued, slot: 0 })).rejects.toMatchObject({ code: "forbidden" });
@@ -165,8 +140,38 @@ describe("buildRunnerConfig", () => {
     await db.update(users).set({ status: "suspended" }).where(eq(users.id, suspended.id));
     await expect(buildRunnerConfig(db, { ...launchInput, run, slot: 0 })).rejects.toMatchObject({ code: "forbidden" });
 
-    const slugs = await db.select({ appSlug: agentRuns.appSlug }).from(agentRuns);
-    expect(slugs.every((r) => r.appSlug === null)).toBe(true);
+    expect(await db.select().from(appSlugs)).toHaveLength(3);
+  });
+
+  it("issues no deploy token for an address whose record is not the owner's or has been released", async () => {
+    const user = await makeUser(db);
+    const other = await makeUser(db);
+    const run = await start((await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer", appSlug: "study-timer" }, NOW)).id);
+    await db.update(appSlugs).set({ userId: other.id }).where(eq(appSlugs.slug, "study-timer"));
+    await expect(buildRunnerConfig(db, { ...launchInput, run, slot: 0 })).rejects.toMatchObject({ code: "forbidden" });
+    await db.update(appSlugs).set({ userId: user.id, releasedAt: NOW }).where(eq(appSlugs.slug, "study-timer"));
+    await expect(buildRunnerConfig(db, { ...launchInput, run, slot: 0 })).rejects.toMatchObject({ code: "forbidden" });
+    await db.update(appSlugs).set({ releasedAt: null }).where(eq(appSlugs.slug, "study-timer"));
+    expect((await buildRunnerConfig(db, { ...launchInput, run, slot: 0 })).slug).toBe("study-timer");
+  });
+
+  it("refuses to deploy a change to an address that was never the member's", async () => {
+    const user = await makeUser(db);
+    const stranger = await makeUser(db);
+    const parent = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer", appSlug: "study-timer" }, NOW);
+    await db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, parent.id));
+    await db.update(appSlugs).set({ userId: stranger.id }).where(eq(appSlugs.slug, "study-timer"));
+    const edit = await start((await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: parent.id }, NOW)).id);
+    await expect(buildRunnerConfig(db, { ...launchInput, run: edit, slot: 0 })).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("gives a run that was queued before addresses were chosen one made from its request, and records it", async () => {
+    const user = await makeUser(db);
+    const [queued] = await db.insert(agentRuns).values({ userId: user.id, agent: "ship_it", prompt: "Flashcards for AP Biology", status: "running" }).returning();
+    const config = await buildRunnerConfig(db, { ...launchInput, run: queued, slot: 0 });
+    expect(config.slug).toBe("flashcards-for-ap-biology");
+    const [record] = await db.select().from(appSlugs).where(eq(appSlugs.slug, config.slug));
+    expect(record).toMatchObject({ userId: user.id, runId: queued.id, releasedAt: null });
   });
 
   it("gives a Launch Kit run its own artifact address and a token that can only read its repository", async () => {
@@ -187,6 +192,8 @@ describe("buildRunnerConfig", () => {
     const before = Math.floor(Date.now() / 1000);
     const config = await buildRunnerConfig(db, { ...launchInput, run: await start(run.id), slot: 0, github: { ...fakeGithubClient(), readToken } });
     expect(readToken).toHaveBeenCalledWith(42, "dev-account/study-timer");
+    expect(config.slug).toBe(launchKitSlug(run.id));
+    expect(await db.select().from(appSlugs)).toEqual([]);
     expect(config).toMatchObject({
       agent: "launch_kit",
       mode: "build",

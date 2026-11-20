@@ -84,6 +84,32 @@ describe("getPublishDraft", () => {
     });
   });
 
+  it("keeps the name the member gave the build, also after a change, and falls back to the request when there was none", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a timer that tracks breaks", title: "My chosen name", appSlug: "my-chosen-name" }, NOW);
+    await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, run.id));
+    expect((await getPublishDraft(db, user.id, run.id))?.title).toBe("My chosen name");
+
+    const edit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: run.id, title: run.title ?? undefined }, NOW);
+    await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, edit.id));
+    expect((await getPublishDraft(db, user.id, edit.id))?.title).toBe("My chosen name");
+
+    const unnamed = await finishedRun(user.id, "a habit tracker");
+    expect(unnamed.title).toBeNull();
+    const unnamedEdit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it blue", parentRunId: unnamed.id, title: unnamed.title ?? undefined }, NOW);
+    await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, unnamedEdit.id));
+    expect((await getPublishDraft(db, user.id, unnamedEdit.id))?.title).toBe("make it blue");
+  });
+
+  it("keeps a name that is the same text as the request, through an edit", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "Study timer", title: "Study timer", appSlug: "study-timer" }, NOW);
+    expect(run.title).toBe("Study timer");
+    const edit = await createRun(db, user.id, { agent: "ship_it", prompt: "Make the timer red", parentRunId: run.id, title: run.title ?? undefined }, NOW);
+    await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, edit.id));
+    expect((await getPublishDraft(db, user.id, edit.id))?.title).toBe("Study timer");
+  });
+
   it("leaves out links that are not https, cuts long titles and refuses unfinished or foreign runs", async () => {
     const user = await makeUser(db);
     const run = await finishedRun(user.id, "x".repeat(200) + " end");

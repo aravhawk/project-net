@@ -5,6 +5,7 @@ import { agentEventBatches, agentEvents, agentRuns, users, type AgentRun, type A
 import { UserError } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
 import type { AgentEvent, StoredAgentEvent } from "./events";
+import { claimAppSlug, claimAutoSlug } from "./app-slugs";
 import { estimateRun } from "./estimates";
 import { getAllowance } from "./ledger";
 import {
@@ -32,6 +33,12 @@ export type NewRun = {
   /** Wait for off-peak hours when the run is created in peak hours. */
   offPeak?: boolean;
   title?: string;
+  /**
+   * The address the member chose for a new build or a remix (lib/agents/app-slug.ts), claimed with the run so a name that is
+   * taken fails here, before the build waits in line. Left out, the run gets one made from its title or request.
+   * A change to a finished app has none: it keeps the address of the app it continues.
+   */
+  appSlug?: string | null;
   repoUrl?: string | null;
   options?: AgentRunOptions | null;
 };
@@ -71,7 +78,7 @@ export async function createRun(db: Db, userId: string, input: NewRun, now = new
         entryId: input.entryId ?? null,
       remixOfEntryId: input.remixOfEntryId ?? null,
         prompt,
-        title: input.title ?? (prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt),
+        title: input.title ?? null,
         repoUrl: input.repoUrl ?? null,
         options: input.options ?? null,
         peak,
@@ -81,7 +88,13 @@ export async function createRun(db: Db, userId: string, input: NewRun, now = new
         queuedAt: now,
       })
       .returning();
-    return run;
+    if ((input.agent !== "ship_it" || input.parentRunId) && input.agent !== "remix") return run;
+    const claim = { userId, runId: run.id, now };
+    let appSlug = input.appSlug;
+    if (appSlug) await claimAppSlug(tx, { ...claim, slug: appSlug });
+    else appSlug = await claimAutoSlug(tx, { ...claim, text: run.title ?? prompt });
+    await tx.update(agentRuns).set({ appSlug }).where(eq(agentRuns.id, run.id));
+    return { ...run, appSlug };
   });
 }
 

@@ -118,10 +118,24 @@ function problem(status: number, what: string): UserError {
 const b64url = (input: Buffer | string) => Buffer.from(input).toString("base64url");
 
 /** A GitHub App JSON web token, good for ten minutes, signed with the app's private key. */
+/**
+ * Turns the `GITHUB_APP_PRIVATE_KEY` value into a PEM Node accepts. The key is pasted into a dashboard, so it may arrive with
+ * surrounding whitespace, with `\n` typed as two characters instead of line breaks, or flattened onto one line with spaces
+ * where the line breaks were. Node refuses all three (ERR_OSSL_UNSUPPORTED), so the header, the base64 body and the footer
+ * are rebuilt into a PEM with 64 character lines.
+ */
+export function normalizePrivateKey(raw: string): string {
+  const text = raw.trim().replace(/\\n/g, "\n");
+  const pem = /^(-----BEGIN [A-Z ]+-----)([\s\S]*?)(-----END [A-Z ]+-----)$/.exec(text);
+  if (!pem) return text;
+  const body = pem[2].replace(/\s+/g, "");
+  return `${pem[1]}\n${body.match(/.{1,64}/g)?.join("\n") ?? ""}\n${pem[3]}\n`;
+}
+
 export function appJwt(appId: string, privateKey: string, nowSeconds = Math.floor(Date.now() / 1000)): string {
   const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const body = b64url(JSON.stringify({ iat: nowSeconds - 60, exp: nowSeconds + 9 * 60, iss: appId }));
-  const signature = createSign("RSA-SHA256").update(`${head}.${body}`).sign(privateKey.replace(/\\n/g, "\n"));
+  const signature = createSign("RSA-SHA256").update(`${head}.${body}`).sign(normalizePrivateKey(privateKey));
   return `${head}.${body}.${b64url(signature)}`;
 }
 

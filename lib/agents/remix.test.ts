@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, inArray, sql } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import type { Db } from "@/lib/db";
-import { agentRuns, blocks, entries, notifications, remixes, spaces, users } from "@/lib/db/schema";
+import { agentRuns, appSlugs, blocks, entries, notifications, remixes, spaces, users } from "@/lib/db/schema";
 
 vi.mock("@/lib/identity/screening", () => ({ screenText: () => ({ severity: "clean", matches: [] }) }));
 
@@ -286,6 +286,7 @@ describe("remix credit through changes", () => {
     const run = await doneRun(ada, { appSlug: "tide-aaa111" });
     await publish(ada, run.id, "Tide table");
     const remixRun = await doneRun(grace, { agent: "remix", parentRunId: run.id, appSlug: "purple-abc123" });
+    await db.insert(appSlugs).values({ slug: "purple-abc123", userId: grace.id, runId: remixRun.id });
     const edit = await createRun(db, grace.id, { agent: "ship_it", prompt: "make the buttons big", parentRunId: remixRun.id });
     await db.update(agentRuns).set({ status: "done", appSlug: "purple-abc123", finishedAt: new Date() }).where(eq(agentRuns.id, edit.id));
     const draft = await getPublishDraft(db, grace.id, edit.id);
@@ -357,14 +358,15 @@ describe("the original after a remix started", () => {
     launchEnv();
     try {
       const { ada, grace, entryId, remix } = await remixOfTide();
-      await db.update(agentRuns).set({ status: "done", appSlug: "purple-abc123", finishedAt: new Date() }).where(eq(agentRuns.id, remix.id));
+      await db.update(agentRuns).set({ status: "done", finishedAt: new Date() }).where(eq(agentRuns.id, remix.id));
       await db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, entryId));
       await db.insert(blocks).values({ userId: ada.id, blockedId: grace.id });
       const edit = await createRun(db, grace.id, { agent: "ship_it", prompt: "make the buttons big", parentRunId: remix.id });
       await db.update(agentRuns).set({ status: "running", startedAt: new Date() }).where(eq(agentRuns.id, edit.id));
       const config = await buildRunnerConfig(db, { run: edit, slot: 0, provider, sandboxId: "sbx1", proxyUrl: "https://llm.example" });
-      expect(config.slug).toBe("purple-abc123");
-      expect(config.source?.slug).toBe("purple-abc123");
+      expect(remix.appSlug).toBeTruthy();
+      expect(config.slug).toBe(remix.appSlug);
+      expect(config.source?.slug).toBe(remix.appSlug);
     } finally {
       vi.unstubAllEnvs();
     }

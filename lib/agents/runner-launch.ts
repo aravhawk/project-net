@@ -2,7 +2,9 @@ import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { UserError } from "@/lib/errors";
-import { agentRuns, users, type AgentRun } from "@/lib/db/schema";
+import { agentRuns, appSlugs, users, type AgentRun } from "@/lib/db/schema";
+import { LAUNCH_KIT_SLUG_PREFIX } from "./app-slug";
+import { claimAutoSlug } from "./app-slugs";
 import { appsBase, getAgentProxySecret } from "./env";
 import { checkRepoAccess } from "./launch-kit";
 import { findRemixOrigin } from "./remix";
@@ -17,26 +19,12 @@ import { getGithubClient, type GithubClient } from "@/lib/github/app";
 export class RunRefused extends Error {}
 
 /**
- * The address name of a new app: up to six letters or digits from the first word of the request, a hyphen and the whole run
- * id as 32 hex digits, so two apps never share a name (an address is also the authority to deploy to it, so a clash would
- * share an app between members). 39 characters at most, which is the member-apps Worker's limit
- * (cloudflare/member-apps/src/slug.ts). An edit keeps the name of the app it changes.
- */
-export function makeAppSlug(prompt: string, runId: string): string {
-  const word = prompt
-    .toLowerCase()
-    .normalize("NFKD")
-    .split(/[^a-z0-9]+/)
-    .find((w) => w.length >= 2);
-  return `${word ? word.slice(0, 6) : "app"}-${runId.replaceAll("-", "").toLowerCase()}`;
-}
-
-/**
  * The artifact address of a Launch Kit run: `lk-` and the whole run id without its hyphens, 35 characters. The address is
  * both the storage path and the subject of the run's tokens, so it must be unique per run; a shorter prefix of the id would
- * let two runs share files.
+ * let two runs share files. It is a namespace of its own: readable app addresses can never start with `lk-`
+ * (lib/agents/app-slug.ts), so the two never collide, and Launch Kit addresses have no `app_slugs` row.
  */
-export const launchKitSlug = (runId: string): string => `lk-${runId.replaceAll("-", "")}`;
+export const launchKitSlug = (runId: string): string => `${LAUNCH_KIT_SLUG_PREFIX}${runId.replaceAll("-", "")}`;
 
 function runCaps(run: Pick<AgentRun, "agent" | "parentRunId">) {
   if (run.agent === "ship_it") return run.parentRunId ? STEP_CAPS.edit : STEP_CAPS.ship_it;
@@ -57,11 +45,13 @@ export function appAddress(slug: string): string {
 }
 
 /**
- * Records the app address of a run before any credential for it exists. The claim happens under the owner's row lock, the
- * lock account erasure also takes, so either the erasure sees the slug and deletes that app, or this sees the owner gone
+ * Settles the app address of a run before any credential for it exists, and checks that the address is the owner's: the name
+ * alone grants nothing, the `app_slugs` record does (lib/agents/app-slugs.ts). The check happens under the owner's row lock,
+ * the lock account erasure also takes, so either the erasure sees the slug and deletes that app, or this sees the owner gone
  * (or the run stopped) and issues nothing. A run that is not running, or whose owner is not active, gets no address.
- * A new app gets one from its request, a change reuses the address of the run it continues, and a remix gets its own.
- * `parentSlug` is the address of the app a change or remix starts from.
+ * A new app and a remix hold the address the member chose when they started it (`createRun`), a change reuses the address of
+ * the run it continues, and a Launch Kit run gets its own artifact address. `parentSlug` is the address of the app a change
+ * or remix starts from.
  */
 export async function claimSlug(db: Db, run: AgentRun): Promise<{ slug: string; parentSlug: string | null }> {
   const remix = run.agent === "remix";
@@ -76,9 +66,15 @@ export async function claimSlug(db: Db, run: AgentRun): Promise<{ slug: string; 
       if (!parent?.appSlug) throw new Error(remix ? "The app to remix is no longer available." : "The app to change has no saved address.");
       parentSlug = parent.appSlug;
     }
-    if (current.appSlug) return { slug: current.appSlug, parentSlug };
-
-    const slug = run.agent === "launch_kit" ? launchKitSlug(run.id) : run.parentRunId && !remix ? parentSlug! : makeAppSlug(run.prompt, run.id);
+    const launchKit = run.agent === "launch_kit";
+    const edit = Boolean(run.parentRunId) && !remix;
+    // A run queued before addresses were chosen has none yet; it gets one made from its request.
+    const slug = current.appSlug ?? (launchKit ? launchKitSlug(run.id) : edit ? parentSlug! : await claimAutoSlug(tx, { text: run.title ?? run.prompt, userId: run.userId, runId: run.id }));
+    if (!launchKit) {
+      const [record] = await tx.select({ userId: appSlugs.userId, releasedAt: appSlugs.releasedAt }).from(appSlugs).where(eq(appSlugs.slug, slug));
+      if (record?.userId !== run.userId || record.releasedAt) throw new UserError("This build cannot start: its address no longer belongs to this account.", "forbidden");
+    }
+    if (current.appSlug) return { slug, parentSlug };
     const claimed = await tx.update(agentRuns).set({ appSlug: slug }).where(and(eq(agentRuns.id, run.id), isNull(agentRuns.appSlug), eq(agentRuns.status, "running"))).returning({ id: agentRuns.id });
     if (claimed.length === 0) throw new UserError("This build cannot start: the account or the run is no longer active.", "forbidden");
     return { slug, parentSlug };

@@ -64,9 +64,10 @@ export default function PrivacyPage() {
             can be shown and limited. A running total of tokens appears on your profile unless you hide it in Settings
             &gt; Usage. Your prompts and code are sent to the model gateway and the model makers behind it (see below).
             Code and dependencies that run during a build can access the temporary credentials for that run.
-            An app a builder agent makes is served from a separate apps address that anyone with the link can open, not
-            only members. We also keep a private copy of the source files of your app so you can ask for changes later; it is not
-            public and is deleted when the app is deleted or your account is.
+            An app a builder agent makes is served from a separate apps address, a web address you choose that is
+            shown in the address bar and that anyone with the link can open, not only members. We also keep a private copy of the source files of your app so you can ask for changes later; it is not
+            public and is deleted when the app is deleted or your account is. We then keep the address name itself, with
+            nothing that links it to you, for 30 days, so nobody else can take it right away.
           </p>
           <p>
             <strong className="font-medium text-ink">If you use Launch Kit.</strong> When you connect GitHub we keep the

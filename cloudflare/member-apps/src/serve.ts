@@ -1,4 +1,4 @@
-import { isValidSlug } from "./slug";
+import { isAppSlug } from "./slug";
 import { liveKey, normalizePath, VERSION_PATTERN, type Env, type LiveManifest, type R2ObjectBodyLike } from "./types";
 
 const TEXT_TYPES: Record<string, string> = {
@@ -101,7 +101,7 @@ export async function serveApp(request: Request, env: Env, slug: string, rawPath
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Use GET.", { status: 405, headers: { allow: "GET, HEAD", ...securityHeaders(env) } });
   }
-  if (!isValidSlug(slug)) return notFound(env);
+  if (!isAppSlug(slug)) return notFound(env);
   const path = normalizePath(rawPath);
   if (path === null) return notFound(env);
   const live = await liveVersions(env, slug);

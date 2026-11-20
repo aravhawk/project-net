@@ -72,7 +72,7 @@ describe("deploy authentication", () => {
   });
 
   it("refuses a reserved or malformed slug even with a token for it", async () => {
-    for (const slug of ["www", "admin", "_deploy", "ab", "My-App"]) {
+    for (const slug of ["www", "send", "admin", "_deploy", "ab", "My-App", "lk-7c0b25a8111142228333444455556666"]) {
       const res = await put(slug, "v1", "index.html", "x", { token: await deployToken(slug) });
       expect(res.status).toBe(400);
       expect((await jsonOf(res)).error?.code).toBe("invalid_slug");
@@ -420,9 +420,27 @@ describe("serving in subdomain mode", () => {
   });
 
   it("404s for nested hosts, reserved slugs, unknown apps and hosts outside the domain", async () => {
-    for (const host of ["a.my-app.pnapps.test", "www.pnapps.test", "ghost-app.pnapps.test", "pnapps.test", "my-app.evil.test"]) {
+    for (const host of ["a.my-app.pnapps.test", "lk-7c0b25a8111142228333444455556666.pnapps.test", "ghost-app.pnapps.test", "pnapps.test", "my-app.evil.test"]) {
       expect((await get(`https://${host}/`, undefined, subEnv())).status, host).toBe(404);
     }
+  });
+
+  it("sends reserved hosts on to their own origin untouched, so media.<domain> and www.<domain> keep working behind the wildcard route", async () => {
+    const real = globalThis.fetch;
+    const seen: string[] = [];
+    globalThis.fetch = (async (input: Request) => {
+      seen.push(input.url);
+      return new Response("from the origin", { status: 200 });
+    }) as typeof fetch;
+    try {
+      for (const host of ["media.pnapps.test", "www.pnapps.test", "send.pnapps.test"]) {
+        const res = await get(`https://${host}/m/x/full.webp?e=1`, undefined, subEnv());
+        expect(await res.text(), host).toBe("from the origin");
+      }
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(seen).toEqual(["https://media.pnapps.test/m/x/full.webp?e=1", "https://www.pnapps.test/m/x/full.webp?e=1", "https://send.pnapps.test/m/x/full.webp?e=1"]);
   });
 
   it("deploys through the apex or workers.dev host, never through an app's own host", async () => {
@@ -431,6 +449,20 @@ describe("serving in subdomain mode", () => {
     expect((await put("new-app", "v1", "a.html", "x", { host: "https://apps.workers.test", env })).status).toBe(200);
     expect((await put("new-app", "v2", "index.html", "x", { host: "https://my-app.pnapps.test", env })).status).toBe(405);
     expect((await get("https://pnapps.test/new-app/", undefined, env)).status).toBe(404);
+  });
+
+  it("sends the address an app had in path mode on to its own address, keeping the path and query", async () => {
+    const env = subEnv();
+    for (const [path, to] of [
+      ["/my-app/", "https://my-app.pnapps.test/"],
+      ["/my-app", "https://my-app.pnapps.test/"],
+      ["/my-app/assets/a.js?x=1", "https://my-app.pnapps.test/assets/a.js?x=1"],
+    ]) {
+      const res = await get(`https://apps.workers.test${path}`, undefined, env);
+      expect([res.status, res.headers.get("location")], path).toEqual([308, to]);
+    }
+    expect((await get("https://apps.workers.test/", undefined, env)).status).toBe(404);
+    expect((await get("https://apps.workers.test/favicon.ico", undefined, env)).status).toBe(404);
   });
 });
 
@@ -508,7 +540,7 @@ describe("saved source", () => {
   });
 
   it("does not authorize an artifact token to deploy or access saved source, even for the same slug", async () => {
-    const slug = "lk-abc123";
+    const slug = "my-app";
     expect((await release(slug, "v1", gzip())).status).toBe(200);
     const keys = bucket.keys();
     const token = await signToken(SECRET, "artifact", slug, 600);
@@ -708,6 +740,43 @@ describe("saved source", () => {
       expect(bucket.keys()).toEqual(["deleted/my-app"]);
       expect((await get(`${PATH_HOST}/my-app/`)).status).toBe(404);
       expect((await getSource("my-app")).status).toBe(404);
+    });
+
+    it("stops refusing once the hold on the name is over, so the next owner can deploy, and not a day before", async () => {
+      const day = 24 * 60 * 60 * 1000;
+      await bucket.put("deleted/my-app", new Date(Date.now() - 29 * day).toISOString());
+      expect((await put("my-app", "v1", "index.html", "x")).status).toBe(410);
+      await bucket.put("deleted/my-app", new Date(Date.now() - 31 * day).toISOString());
+      expect((await put("my-app", "v1", "index.html", "x")).status).toBe(200);
+      expect(bucket.keys()).toEqual(["apps/my-app/v1/index.html", "deleted/my-app"]);
+      expect((await commit("my-app", "v1", 1)).status).toBe(200);
+      expect((await get(`${PATH_HOST}/my-app/`)).status).toBe(200);
+    });
+
+    it("never removes a tombstone to expire it, so a delete that lands while a write is checking it still wins", async () => {
+      const day = 24 * 60 * 60 * 1000;
+      await release("my-app", "v1", gzip());
+      await bucket.put("deleted/my-app", new Date(Date.now() - 31 * day).toISOString());
+      const real = bucket.get.bind(bucket);
+      let armed = true;
+      bucket.get = async (key) => {
+        const found = await real(key);
+        if (armed && key === "deleted/my-app") {
+          armed = false;
+          expect((await signedDelete("my-app")).status).toBe(200);
+        }
+        return found;
+      };
+      const res = await put("my-app", "v2", "index.html", "v2");
+      bucket.get = real;
+      expect(res.status).toBe(410);
+      expect(bucket.keys()).toEqual(["deleted/my-app"]);
+      expect((await put("my-app", "v3", "index.html", "v3")).status).toBe(410);
+    });
+
+    it("keeps refusing for a tombstone it cannot read", async () => {
+      await bucket.put("deleted/my-app", "garbage");
+      expect((await put("my-app", "v1", "index.html", "x")).status).toBe(410);
     });
 
     it("can be deleted again, and leaves other apps alone", async () => {

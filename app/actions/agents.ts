@@ -8,7 +8,10 @@ import { toResult, UserError } from "@/lib/errors";
 import { agentRuns } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { checkAppSlug } from "@/lib/agents/app-slugs";
+import { slugProblem, SLUG_PROBLEM_MESSAGES } from "@/lib/agents/app-slug";
 import { agentsMode } from "@/lib/agents/env";
+import { rateLimit } from "@/lib/rate-limit";
 import { defaultSchedulerDeps } from "@/lib/agents/provider";
 import { disconnectGithub, openLaunchKitPullRequest, startLaunchKit, type LaunchKitOutputs } from "@/lib/agents/launch-kit";
 import { startPortfolio } from "@/lib/agents/portfolio-run";
@@ -28,13 +31,34 @@ export async function setLifetimeTokensHiddenAction(hidden: boolean) {
   });
 }
 
+const NAME_MAX_CHARS = 60;
+
+/** The name and address a member picked for an app: the name is only shown, the address (a slug) is what has to be unique. */
+function readAppAddress(input: { name?: string; slug?: string }): { title?: string; appSlug: string } {
+  const slug = String(input.slug ?? "").trim();
+  const problem = slugProblem(slug);
+  if (problem) throw new UserError(SLUG_PROBLEM_MESSAGES[problem], "invalid");
+  const name = String(input.name ?? "").trim().slice(0, NAME_MAX_CHARS);
+  return { appSlug: slug, ...(name ? { title: name } : {}) };
+}
+
+/** The live check on the build forms: is this address free for the signed-in member, and if not, why and what else to try. */
+export async function checkAppAddressAction(slug: string) {
+  const viewer = await requireActiveMember();
+  return toResult(async () => {
+    const db = await getDb();
+    await rateLimit(db, "appAddressCheck", viewer.id);
+    return checkAppSlug(db, viewer.id, String(slug ?? "").trim().toLowerCase());
+  });
+}
+
 /** Starts a Ship It run for the signed-in member. The run waits in line until the scheduler places it. */
-export async function startShipItAction(input: { prompt: string; offPeak?: boolean }) {
+export async function startShipItAction(input: { prompt: string; name?: string; slug: string; offPeak?: boolean }) {
   const viewer = await requireActiveMember();
   return toResult(async () => {
     if (agentsMode() === "off") throw new UserError("Builder agents are not available yet.", "unavailable");
     const db = await getDb();
-    const run = await createRun(db, viewer.id, { agent: "ship_it", prompt: String(input.prompt ?? ""), offPeak: input.offPeak === true });
+    const run = await createRun(db, viewer.id, { agent: "ship_it", prompt: String(input.prompt ?? ""), offPeak: input.offPeak === true, ...readAppAddress(input) });
     after(async () => {
       await dispatchQueuedRuns(db, defaultSchedulerDeps());
     });
@@ -57,14 +81,14 @@ export async function cancelRunAction(runId: string) {
 }
 
 /** Starts a remix of another member's project: a copy of its app at an address of your own, changed the way you describe. */
-export async function startRemixAction(input: { entryId: string; prompt: string; offPeak?: boolean }) {
+export async function startRemixAction(input: { entryId: string; prompt: string; name?: string; slug: string; offPeak?: boolean }) {
   const viewer = await requireActiveMember();
   return toResult(async () => {
     if (agentsMode() === "off") throw new UserError("Builder agents are not available yet.", "unavailable");
     const entryId = z.uuid().safeParse(input.entryId);
     if (!entryId.success) throw new UserError("This project has no app to remix.", "invalid");
     const db = await getDb();
-    const run = await startRemix(db, { id: viewer.id, staff: false }, { entryId: entryId.data, prompt: String(input.prompt ?? ""), offPeak: input.offPeak === true });
+    const run = await startRemix(db, { id: viewer.id, staff: false }, { entryId: entryId.data, prompt: String(input.prompt ?? ""), offPeak: input.offPeak === true, ...readAppAddress(input) });
     after(async () => {
       await dispatchQueuedRuns(db, defaultSchedulerDeps());
     });
@@ -81,7 +105,7 @@ export async function startEditAction(input: { runId: string; prompt: string }) 
     const db = await getDb();
     const parent = await getRun(db, viewer.id, String(input.runId));
     if (!parent || (parent.agent !== "ship_it" && parent.agent !== "remix") || parent.status !== "done") throw new UserError("Only a finished build can be changed.", "invalid");
-    const run = await createRun(db, viewer.id, { agent: "ship_it", prompt: String(input.prompt ?? ""), parentRunId: parent.id, entryId: parent.entryId });
+    const run = await createRun(db, viewer.id, { agent: "ship_it", prompt: String(input.prompt ?? ""), parentRunId: parent.id, entryId: parent.entryId, title: parent.title ?? undefined });
     after(async () => {
       await dispatchQueuedRuns(db, defaultSchedulerDeps());
     });
@@ -116,9 +140,16 @@ export async function retryRunAction(runId: string) {
       const [source] = previous.parentRunId ? await db.select({ entryId: agentRuns.entryId }).from(agentRuns).where(eq(agentRuns.id, previous.parentRunId)) : [];
       const entryId = previous.remixOfEntryId ?? source?.entryId;
       if (!entryId) throw new UserError("The project you were remixing is no longer available.", "invalid");
-      run = await startRemix(db, { id: viewer.id, staff: false }, { entryId, prompt: previous.prompt });
+      run = await startRemix(db, { id: viewer.id, staff: false }, { entryId, prompt: previous.prompt, title: previous.title ?? undefined, appSlug: previous.appSlug });
     } else {
-      run = await createRun(db, viewer.id, { agent: previous.agent, prompt: previous.prompt, parentRunId: previous.parentRunId, entryId: previous.entryId });
+      run = await createRun(db, viewer.id, {
+        agent: previous.agent,
+        prompt: previous.prompt,
+        parentRunId: previous.parentRunId,
+        entryId: previous.entryId,
+        title: previous.title ?? undefined,
+        appSlug: previous.parentRunId ? undefined : previous.appSlug,
+      });
     }
     after(async () => {
       await dispatchQueuedRuns(db, defaultSchedulerDeps());

@@ -1,6 +1,6 @@
 import { generateKeyPairSync, createVerify } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { appJwt, createGithubClient } from "./app";
+import { appJwt, createGithubClient, normalizePrivateKey } from "./app";
 import { createInstallState, verifyInstallState } from "./app-routes";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
@@ -34,6 +34,45 @@ describe("appJwt", () => {
   it("accepts a key whose newlines were written as backslash n", () => {
     const flat = privateKey.replace(/\n/g, "\\n");
     expect(() => appJwt("123", flat)).not.toThrow();
+  });
+});
+
+describe("normalizePrivateKey", () => {
+  const pkcs1 = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs1", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+  const signsWith = (pem: string, keys = { privateKey, publicKey }) => {
+    const jwt = appJwt("123", pem, 1_700_000_000);
+    const [head, body, signature] = jwt.split(".");
+    return createVerify("RSA-SHA256").update(`${head}.${body}`).verify(keys.publicKey, Buffer.from(signature, "base64url"));
+  };
+
+  it("leaves a proper PEM alone, apart from its final newline", () => {
+    expect(normalizePrivateKey(privateKey)).toBe(privateKey.trim() + "\n");
+  });
+
+  it.each([
+    ["surrounding whitespace", (k: string) => `  \n\t${k}\n  `],
+    ["backslash n written as two characters", (k: string) => k.replace(/\n/g, "\\n")],
+    ["backslash n and surrounding whitespace", (k: string) => ` ${k.trim().replace(/\n/g, "\\n")} `],
+    ["a single line with spaces where the line breaks were", (k: string) => k.trim().replace(/\n/g, " ")],
+    ["a single line with spaces and a leading space", (k: string) => ` ${k.trim().replace(/\n/g, " ")}`],
+    ["Windows line breaks", (k: string) => k.replace(/\n/g, "\r\n")],
+  ])("rebuilds a key pasted with %s into the original PEM", (_name, mangle) => {
+    const fixed = normalizePrivateKey(mangle(privateKey));
+    expect(fixed).toBe(privateKey.trim() + "\n");
+    expect(signsWith(mangle(privateKey))).toBe(true);
+  });
+
+  it("writes the body in 64 character lines and keeps an RSA PRIVATE KEY header", () => {
+    const fixed = normalizePrivateKey(pkcs1.privateKey.trim().replace(/\n/g, " "));
+    const lines = fixed.trim().split("\n");
+    expect(lines[0]).toBe("-----BEGIN RSA PRIVATE KEY-----");
+    expect(lines.at(-1)).toBe("-----END RSA PRIVATE KEY-----");
+    expect(lines.slice(1, -2).every((l) => l.length === 64)).toBe(true);
+    expect(signsWith(pkcs1.privateKey.trim().replace(/\n/g, " "), pkcs1)).toBe(true);
+  });
+
+  it("passes text that is not a PEM through trimmed, so the error stays Node's own", () => {
+    expect(normalizePrivateKey("  not a key  ")).toBe("not a key");
   });
 });
 
