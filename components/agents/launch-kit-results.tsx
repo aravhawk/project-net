@@ -9,7 +9,9 @@ import { Button } from "@/components/ui/button";
 import type { ArtifactView } from "@/lib/agents/run-view";
 import { DiffView } from "./diff-view";
 
-export type ReadmeDiff = { path: string; patch: string; additions: number; deletions: number; isNew: boolean };
+export type ReadmeDiff =
+  | { unavailable: string }
+  | { path: string; diff: { patch: string; additions: number; deletions: number } | null; after: string; isNew: boolean; approval: string };
 
 const POST_LIMITS = { pn: null, x: 280, linkedin: 3000 } as const;
 const POST_TITLES = { pn: "Project Network", x: "X", linkedin: "LinkedIn" } as const;
@@ -77,18 +79,21 @@ export function LaunchKitResults({
   prUrl: string | null;
   done: boolean;
 }) {
-  const [pull, setPull] = useState(prUrl);
+  const [opened, setPull] = useState<string | null>(null);
+  const pull = opened ?? prUrl;
   const [pending, start] = useTransition();
   const gif = artifacts.find((a) => a.type === "gif");
   const covers = artifacts.filter((a) => a.type === "cover" || a.type === "chart");
   const posts = parsePosts(artifacts.find((a) => a.type === "posts")?.text);
   const readmeArtifact = artifacts.find((a) => a.type === "readme");
+  const preview = readme && "approval" in readme ? readme : null;
 
   if (!readmeArtifact && !gif && covers.length === 0 && !posts) return null;
 
   const open = () =>
     start(async () => {
-      const result = await openLaunchKitPullRequestAction(runId);
+      if (!preview) return;
+      const result = await openLaunchKitPullRequestAction(runId, preview.approval);
       if (!result.ok) return void toast.error(result.error);
       setPull(result.data.url);
       toast.success("Pull request opened");
@@ -99,14 +104,27 @@ export function LaunchKitResults({
       {readmeArtifact ? (
         <Section
           title="README"
-          aside={readme ? <span className="type-meta">{readme.isNew ? "A new file" : "Against the one in the repository now"}</span> : undefined}
+          aside={preview ? <span className="type-meta">{preview.isNew ? "A new file" : "Against the one in the repository now"}</span> : undefined}
         >
-          {readme ? <DiffView path={readme.path} status={readme.isNew ? "new" : "changed"} additions={readme.additions} deletions={readme.deletions} patch={readme.patch} collapsedLines={24} /> : null}
+          {preview?.diff ? (
+            <DiffView path={preview.path} status={preview.isNew ? "new" : "changed"} {...preview.diff} collapsedLines={24} />
+          ) : (
+            <>
+              {readme && (
+                <p className="text-[14px] leading-relaxed text-ink-2">
+                  {"unavailable" in readme ? readme.unavailable : "The README is too large to compare here. Review the draft below."}
+                </p>
+              )}
+              <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md border border-rule bg-paper p-3 text-[13px]">{preview?.after ?? readmeArtifact.text}</pre>
+            </>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="max-w-[56ch] text-[14px] leading-relaxed text-ink-2">
               {pull
                 ? `The pull request is open on ${repo}. Read it there and merge it when you are happy.`
-                : `Opens a pull request on ${repo} with the new README${gif ? " and the demo GIF" : ""}. Nothing changes on your main branch until you merge it.`}
+                : preview
+                  ? `Opens a pull request on ${repo} with the new README${gif ? " and the demo GIF" : ""}. Nothing changes on your main branch until you merge it.`
+                  : "Review the current README comparison before opening a pull request."}
             </p>
             {pull ? (
               <Button asChild variant="outline" size="sm">
@@ -116,7 +134,7 @@ export function LaunchKitResults({
                 </a>
               </Button>
             ) : (
-              <Button type="button" variant="signal" size="sm" disabled={!done || pending} onClick={open} data-haptic="tap">
+              <Button type="button" variant="signal" size="sm" disabled={!done || pending || !preview} onClick={open} data-haptic="tap">
                 <GitPullRequestIcon aria-hidden />
                 Open pull request
               </Button>

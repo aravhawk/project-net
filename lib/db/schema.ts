@@ -581,6 +581,7 @@ export type AgentRunOptions = {
   portfolio?: { format: "common_app" | "resume" | "science_fair"; entryIds: string[]; target: string | null };
   launchKit?: {
     repo: string;
+    repoId?: number;
     branch: string;
     installationId: number;
     outputs: { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
@@ -596,6 +597,8 @@ export const agentRuns = pgTable(
     /** The run this one continues or forks (an edit of a build, a remix of a project). */
     parentRunId: uuid("parent_run_id"),
     entryId: uuid("entry_id"),
+    /** For a remix run: the project it copies, so its credit does not depend on the original's run still existing. */
+    remixOfEntryId: uuid("remix_of_entry_id"),
     status: agentRunStatusEnum("status").notNull().default("queued"),
     title: text("title"),
     prompt: text("prompt").notNull(),
@@ -756,6 +759,16 @@ export const githubInstallations = pgTable(
   },
   (t) => [uniqueIndex("github_installations_installation_idx").on(t.installationId)],
 );
+
+/**
+ * Installations awaiting removal after a disconnect, a replacement, an account purge or a refused callback.
+ * The queue holds only the installation ID and time. Any linked connection is unusable until GitHub confirms removal,
+ * then the connection and queue row are deleted together (lib/github/revocations.ts).
+ */
+export const githubRevocations = pgTable("github_revocations", {
+  installationId: bigint("installation_id", { mode: "number" }).primaryKey(),
+  createdAt: createdAt(),
+});
 
 export const agentEvents = pgTable(
   "agent_events",

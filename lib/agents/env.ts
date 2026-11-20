@@ -14,7 +14,7 @@ const set = (key: string) => Boolean(process.env[key]?.trim());
 export const DEV_PROXY_SECRET = "dev-only-insecure-agent-proxy-secret";
 
 export function agentsMode(): AgentsMode {
-  if (set("E2B_API_KEY") && set("AGENT_PROXY_SECRET") && set("LLM_PROXY_URL") && set("APPS_WORKER_URL")) return "live";
+  if (set("E2B_API_KEY") && set("AGENT_PROXY_SECRET") && set("LLM_PROXY_URL") && set("APPS_WORKER_URL") && set("APPS_DOMAIN")) return "live";
   return !isProductionRuntime && devAuthEnabled ? "fake" : "off";
 }
 

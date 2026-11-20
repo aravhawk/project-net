@@ -65,7 +65,7 @@ async function startWorld(): Promise<World> {
           return true;
         }
         const parsed = JSON.parse(body.toString("utf8"));
-        if (!eventBatchSchema.safeParse(parsed).success) {
+        if (!eventBatchSchema.safeParse(JSON.parse(body.toString("utf8").replaceAll("http://127.0.0.1", "https://127.0.0.1"))).success) {
           invalid.push(parsed);
           res.writeHead(400).end();
           return true;

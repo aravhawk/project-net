@@ -7,7 +7,8 @@ import type { GithubClient, GithubRepo } from "./app";
  */
 export const FAKE_ACCOUNT = "dev-account";
 
-const repo = (name: string, over: Partial<GithubRepo> = {}): GithubRepo => ({
+const repo = (id: number, name: string, over: Partial<GithubRepo> = {}): GithubRepo => ({
+  id,
   fullName: `${FAKE_ACCOUNT}/${name}`,
   owner: FAKE_ACCOUNT,
   name,
@@ -22,11 +23,11 @@ const repo = (name: string, over: Partial<GithubRepo> = {}): GithubRepo => ({
 });
 
 export const FAKE_REPOS: GithubRepo[] = [
-  repo("study-timer", { description: "A 25 minute timer that roasts you when you leave the tab.", pushedAt: "2026-11-17T18:00:00Z" }),
-  repo("robot-arm-controller", { description: "Serial controller for a four joint robot arm.", pushedAt: "2026-11-12T09:30:00Z" }),
-  repo("journal-notes", { isPrivate: true, description: "Private notes.", pushedAt: "2026-11-15T20:00:00Z" }),
-  repo("forked-library", { fork: true, description: "A fork.", pushedAt: "2026-10-02T10:00:00Z" }),
-  repo("old-experiment", { archived: true, description: "Archived.", pushedAt: "2025-03-01T10:00:00Z" }),
+  repo(1, "study-timer", { description: "A 25 minute timer that roasts you when you leave the tab.", pushedAt: "2026-11-17T18:00:00Z" }),
+  repo(2, "robot-arm-controller", { description: "Serial controller for a four joint robot arm.", pushedAt: "2026-11-12T09:30:00Z" }),
+  repo(3, "journal-notes", { isPrivate: true, description: "Private notes.", pushedAt: "2026-11-15T20:00:00Z" }),
+  repo(4, "forked-library", { fork: true, description: "A fork.", pushedAt: "2026-10-02T10:00:00Z" }),
+  repo(5, "old-experiment", { archived: true, description: "Archived.", pushedAt: "2025-03-01T10:00:00Z" }),
 ];
 
 export const FAKE_README = `# study-timer

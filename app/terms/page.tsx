@@ -102,7 +102,9 @@ export default function TermsPage() {
             Launch Kit works only on public repositories you own, and only through the GitHub app you install. You are
             responsible for what it writes and for any pull request you open: it is opened under the app, on your
             repository, and nothing merges unless you merge it. Do not point it at a repository whose code you may not
-            share with the model makers described above. You may remove the app from GitHub at any time.
+            share with the model makers described above. Code and dependencies run inside the build and can access the
+            run&rsquo;s temporary credentials. Use a repository and dependencies you trust. You may remove the app from
+            GitHub at any time.
           </p>
           <p>
             Portfolio drafts resume bullets, Common App activities and science fair abstracts from your own published projects.
@@ -121,8 +123,8 @@ export default function TermsPage() {
             after it is announced.
           </p>
           <p>
-            Anyone who can see a project made with a builder agent can remix it: they start from a copy of its code, change
-            it and post the result under their own name, with credit to yours shown on their project. Do not post an app
+            Anyone who can see a project made with a builder agent can remix it: they start from a copy of its code, which they
+            can read and keep, change it and post the result under their own name, with credit to yours shown on their project. Do not post an app
             you do not want others to build on. A remix gets its own address and is the remixer&rsquo;s to keep, and you
             cannot remove the credit from a remix of someone else&rsquo;s project.
           </p>
@@ -169,7 +171,8 @@ export default function TermsPage() {
             time, sign in and choose Cancel deletion. After that your profile, entries, comments, images and other content are
             deleted. If you invited someone, a bare record that the account existed, without your name, email or content, stays so that
             their invitation records remain intact. If you did not, nothing of the account stays, and the person who invited you gets their invitation back. If you ask us to remove an account right away, for example because you
-            made two by mistake, an administrator can delete it at once, with the same result and without the 30 days.
+            made two by mistake, an administrator can delete it without the 30 day grace period. If you connected our
+            GitHub app, we wait for GitHub to confirm its removal before erasing your account.
           </p>
           <p>
             We may suspend or end your access if you break these terms or the code of conduct, or if we have to in order

@@ -1,22 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { parseSavedDraft, serializeDraft } from "./draft-storage";
-import type { Draft } from "./entry-form";
+import { draftKey } from "./draft-storage";
 
-const draft: Draft = { spaceId: "s", parentId: "", title: "Purple tide table", summary: "A remix.", projectStatus: "building", links: [], tags: [], cover: null, body: "" };
 const RUN = "7c0b25a8-1111-4222-8333-444455556666";
+const OTHER = "9d1c36b9-2222-4333-8444-555566667777";
 
-describe("composer draft storage", () => {
-  it("restores the finished build together with the content, as when a remix composer is closed and reopened", () => {
-    const saved = parseSavedDraft(serializeDraft(draft, RUN, 1));
-    expect(saved).toEqual({ draft, runId: RUN });
+describe("draftKey", () => {
+  it("gives a project made from a build its own draft, apart from the plain project draft", () => {
+    const plain = draftKey("u1", "project", "");
+    expect(draftKey("u1", "project", "", RUN)).not.toBe(plain);
+    expect(draftKey("u1", "project", "", RUN)).not.toBe(draftKey("u1", "project", "", OTHER));
+    expect(draftKey("u1", "project", "", RUN)).toBe(draftKey("u1", "project", "", RUN));
+    expect(plain).toBe("pn:draft:v2:u1:project");
   });
 
-  it("saves no build for a draft that did not come from one", () => {
-    expect(parseSavedDraft(serializeDraft(draft, undefined, 1)).runId).toBeUndefined();
-  });
-
-  it("reads drafts saved before the build was kept, and drops a build id that is not an id", () => {
-    expect(parseSavedDraft(JSON.stringify({ draft, savedAt: 1 }))).toEqual({ draft, runId: undefined });
-    expect(parseSavedDraft(JSON.stringify({ draft, runId: "../x", savedAt: 1 })).runId).toBeUndefined();
+  it("keeps drafts apart per member, and per project for updates", () => {
+    expect(draftKey("u1", "project", "")).not.toBe(draftKey("u2", "project", ""));
+    expect(draftKey("u1", "update", "p1")).toBe("pn:draft:v2:u1:update:p1");
+    expect(draftKey("u1", "note", "", RUN)).toBe("pn:draft:v2:u1:note");
   });
 });

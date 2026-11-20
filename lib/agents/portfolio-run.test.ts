@@ -9,7 +9,9 @@ import { saveConnection } from "./launch-kit";
 import { recordRequest } from "./metering";
 import { parseDraft, parsePortfolioJob } from "./portfolio";
 import { runPortfolioJob } from "./portfolio-job";
+import { MAX_PORTFOLIO_JOB_BYTES } from "./portfolio";
 import { dispatchToRelay, fakeDispatch, gatherSources, listPortfolioEntries, maxLinesFor, resumeQueuedPortfolios, startPortfolio } from "./portfolio-run";
+import { runDeadlineMinutes } from "./runner-launch";
 import { createRun, getRun, ingestEvents, readEvents } from "./runs";
 
 let db: Db;
@@ -89,6 +91,58 @@ describe("gatherSources", () => {
     expect(source.text).toContain("Tags: robotics");
     expect(source.text).toMatch(/Published: \d{4}-\d{2}-\d{2}/);
     expect(source.text.length).toBeLessThanOrEqual(3000);
+  });
+});
+
+describe("gatherSources limits", () => {
+  const link = (name: string) => [{ label: "Code", url: "https://github.com/" + FAKE_ACCOUNT + "/" + name }];
+  const bigCommits = async () => Array.from({ length: 10 }, (_, i) => ({ sha: "abcdef" + i + "1234", message: "m".repeat(2990) + i, date: "2026-11-03T10:00:00Z", url: "https://github.com/x/commit/" + i }));
+
+  it("asks for the connected account's own commits only", async () => {
+    const me = await makeUser(db);
+    await saveConnection(db, me.id, { installationId: 1, accountLogin: FAKE_ACCOUNT });
+    const project = await entry(me.id, { links: link("study-timer") });
+    const listCommits = vi.fn(async () => []);
+    await gatherSources(db, { ...fakeGithubClient(), listCommits }, me.id, [project.id]);
+    expect(listCommits).toHaveBeenCalledWith(1, FAKE_ACCOUNT + "/study-timer", 10, FAKE_ACCOUNT);
+  });
+
+  it("ties each update and commit to its project", async () => {
+    const me = await makeUser(db);
+    await saveConnection(db, me.id, { installationId: 1, accountLogin: FAKE_ACCOUNT });
+    const a = await entry(me.id, { title: "A", links: link("study-timer") });
+    const b = await entry(me.id, { title: "B" });
+    await entry(me.id, { kind: "update", parentId: b.id, title: null, bodyMd: "Added a joint." });
+    const sources = await gatherSources(db, fakeGithubClient(), me.id, [a.id, b.id]);
+    const idOf = (title: string) => sources.find((s) => s.label === title)!.id;
+    for (const s of sources.filter((x) => x.kind === "commit")) expect(s.project).toBe(idOf("A"));
+    expect(sources.find((s) => s.kind === "update")?.project).toBe(idOf("B"));
+    expect(sources.filter((s) => s.kind === "project").every((s) => s.project === undefined)).toBe(true);
+  });
+
+  it("keeps five long projects with their updates and commits under the size the Worker accepts, and every project", async () => {
+    const me = await makeUser(db);
+    await saveConnection(db, me.id, { installationId: 1, accountLogin: FAKE_ACCOUNT });
+    const projects = [];
+    for (const n of [1, 2, 3, 4, 5]) {
+      const p = await entry(me.id, { title: "P" + n, bodyMd: "é".repeat(5000), links: link("repo" + n) });
+      for (let i = 0; i < 4; i++) await entry(me.id, { kind: "update", parentId: p.id, title: null, bodyMd: "ü".repeat(5000) });
+      projects.push(p);
+    }
+    const client = { ...fakeGithubClient(), listCommits: bigCommits };
+    const sources = await gatherSources(db, client, me.id, projects.map((p) => p.id));
+    const bytes = new TextEncoder().encode(JSON.stringify({ format: "resume", target: "x".repeat(300), maxLines: 10, sources })).length;
+    expect(bytes).toBeLessThanOrEqual(MAX_PORTFOLIO_JOB_BYTES);
+    expect(sources.filter((s) => s.kind === "project").map((s) => s.label)).toEqual(["P1", "P2", "P3", "P4", "P5"]);
+    expect(sources.length).toBeLessThanOrEqual(60);
+    expect(parsePortfolioJob({ format: "resume", target: null, maxLines: 10, sources })).not.toBeNull();
+  });
+});
+
+describe("runDeadlineMinutes", () => {
+  it("gives a Portfolio draft its own five minute cap, not Launch Kit's", () => {
+    expect(runDeadlineMinutes({ agent: "portfolio", parentRunId: null })).toBe(10);
+    expect(runDeadlineMinutes({ agent: "launch_kit", parentRunId: null })).toBe(15);
   });
 });
 
@@ -207,6 +261,25 @@ describe("startPortfolio", () => {
     expect(dispatch).not.toHaveBeenCalled();
     const [failed] = await db.select().from(agentRuns).where(eq(agentRuns.id, first.id));
     expect(failed).toMatchObject({ status: "failed", error: expect.stringContaining("not found") });
+  });
+
+  it("asks GitHub for nothing when the start is refused, and only in launch otherwise", async () => {
+    const me = await makeUser(db);
+    await saveConnection(db, me.id, { installationId: 1, accountLogin: FAKE_ACCOUNT });
+    const project = await entry(me.id, { links: [{ label: "Code", url: "https://github.com/" + FAKE_ACCOUNT + "/study-timer" }] });
+    for (const n of [1, 2]) await createRun(db, me.id, { agent: "ship_it", prompt: "a study timer " + n });
+    const listRepos = vi.fn(async () => []);
+    const client = { ...fakeGithubClient(), listRepos };
+    await expect(startPortfolio(db, client, me.id, { format: "resume", entryIds: [project.id] }, vi.fn())).rejects.toThrow("two builds");
+    expect(listRepos).not.toHaveBeenCalled();
+
+    const other = await makeUser(db);
+    await saveConnection(db, other.id, { installationId: 2, accountLogin: FAKE_ACCOUNT });
+    const mine = await entry(other.id);
+    const { launch } = await startPortfolio(db, client, other.id, { format: "resume", entryIds: [mine.id] }, vi.fn(fakeDispatch(db)));
+    expect(listRepos).not.toHaveBeenCalled();
+    await launch();
+    expect(listRepos).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a bad format, no projects, too many projects, a long target and other people's projects, without creating a run", async () => {

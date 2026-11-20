@@ -1,14 +1,9 @@
-import type { Draft } from "./entry-form";
+import type { EntryKind } from "@/components/entry/kind-mark";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** What autosave keeps on the device: the form, and the finished build it was filled in from, so closing and reopening keeps the two together. */
-export function serializeDraft(draft: Draft, runId: string | undefined, savedAt: number): string {
-  return JSON.stringify({ draft, ...(runId ? { runId } : {}), savedAt });
-}
-
-/** Reads what `serializeDraft` wrote. A saved build id that is not an id is dropped; the server checks the run again either way. */
-export function parseSavedDraft(raw: string): { draft?: Partial<Draft>; runId?: string } {
-  const parsed = JSON.parse(raw) as { draft?: Partial<Draft>; runId?: unknown };
-  return { draft: parsed.draft, runId: typeof parsed.runId === "string" && UUID.test(parsed.runId) ? parsed.runId : undefined };
-}
+/**
+ * Where a composer keeps its unsent draft on the device. Drafts are per member and per kind (per project for updates), and a
+ * project made from a finished build has its own, so publishing a build never replaces the project draft someone is writing,
+ * and reopening the build's link brings back the edits made to it.
+ */
+export const draftKey = (viewerId: string, kind: EntryKind, parentId: string, fromRunId?: string) =>
+  `pn:draft:v2:${viewerId}:${kind}${kind === "update" && parentId ? `:${parentId}` : ""}${kind === "project" && fromRunId ? `:run:${fromRunId}` : ""}`;

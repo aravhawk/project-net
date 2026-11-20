@@ -35,20 +35,23 @@ export function createInstallState(userId: string, now = Date.now()): { state: s
   return { state, cookie: `${payload}.${mac(payload)}` };
 }
 
-export function verifyInstallState(args: { cookie: string | undefined; state: string | null; userId: string; now?: number }): boolean {
-  const { cookie, state, userId, now = Date.now() } = args;
-  if (!cookie || !state) return false;
+function readInstallState({ cookie, state, now = Date.now() }: { cookie: string | undefined; state: string | null; now?: number }): string | null {
+  if (!cookie || !state) return null;
   const [payload, signature] = cookie.split(".");
-  if (!payload || !signature || !equal(signature, mac(payload))) return false;
+  if (!payload || !signature || !equal(signature, mac(payload))) return null;
   let parsed: StatePayload;
   try {
     parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as StatePayload;
   } catch {
-    return false;
+    return null;
   }
-  if (typeof parsed.s !== "string" || typeof parsed.u !== "string" || typeof parsed.t !== "number") return false;
-  if (now - parsed.t > MAX_AGE * 1000 || parsed.t > now + 60_000) return false;
-  return equal(parsed.s, state) && parsed.u === userId;
+  if (typeof parsed.s !== "string" || typeof parsed.u !== "string" || typeof parsed.t !== "number") return null;
+  if (now - parsed.t > MAX_AGE * 1000 || parsed.t > now + 60_000) return null;
+  return equal(parsed.s, state) ? parsed.u : null;
+}
+
+export function verifyInstallState(args: { cookie: string | undefined; state: string | null; userId: string; now?: number }): boolean {
+  return readInstallState(args) === args.userId;
 }
 
 const to = (req: NextRequest, search = "") => {
@@ -62,6 +65,7 @@ export async function installStart(req: NextRequest) {
   const viewer = await getViewer();
   if (!viewer) return NextResponse.redirect(new URL("/sign-in", req.url));
   if (viewer.status !== "active") return NextResponse.redirect(new URL("/suspended", req.url));
+  if (viewer.deletionRequestedAt) return NextResponse.redirect(new URL("/account/deletion", req.url));
   const client = getGithubClient();
   if (!client) return to(req, "?github=unavailable");
   const { state, cookie } = createInstallState(viewer.id);
@@ -73,10 +77,11 @@ export async function installStart(req: NextRequest) {
 
 export async function installCallback(req: NextRequest) {
   const viewer = await getViewer();
-  if (!viewer) return NextResponse.redirect(new URL("/sign-in", req.url));
-  if (viewer.status !== "active") return NextResponse.redirect(new URL("/suspended", req.url));
   const params = req.nextUrl.searchParams;
-  if (!verifyInstallState({ cookie: req.cookies.get(COOKIE)?.value, state: params.get("state"), userId: viewer.id })) return to(req, "?github=expired");
+  const userId = readInstallState({ cookie: req.cookies.get(COOKIE)?.value, state: params.get("state") });
+  if (!userId || (viewer && viewer.id !== userId)) {
+    return viewer ? to(req, "?github=expired") : NextResponse.redirect(new URL("/sign-in", req.url));
+  }
   const client = getGithubClient();
   if (!client) return to(req, "?github=unavailable");
 
@@ -85,8 +90,7 @@ export async function installCallback(req: NextRequest) {
   const code = fake ? "fake" : params.get("code");
   if (!Number.isSafeInteger(installationId) || installationId <= 0 || !code) return to(req, "?github=denied");
   try {
-    const { accountLogin } = await client.completeInstall({ code, installationId });
-    await saveConnection(await getDb(), viewer.id, { installationId, accountLogin });
+    await saveConnection(await getDb(), userId, { installationId, code, attach: viewer !== null }, client);
   } catch (err) {
     if (err instanceof UserError) return to(req, `?github=${err.code === "forbidden" ? "forbidden" : err.message.startsWith("Install Project Network on your own") ? "account" : "failed"}`);
     throw err;

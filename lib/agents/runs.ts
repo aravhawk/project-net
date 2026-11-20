@@ -7,7 +7,16 @@ import { rateLimit } from "@/lib/rate-limit";
 import type { AgentEvent, StoredAgentEvent } from "./events";
 import { estimateRun } from "./estimates";
 import { getAllowance } from "./ledger";
-import { DEFAULT_RUN_MINUTES, MAX_ACTIVE_RUNS_PER_MEMBER, MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, PROMPT_MAX_CHARS } from "./limits";
+import {
+  DEFAULT_RUN_MINUTES,
+  MAX_ACTIVE_RUNS_PER_MEMBER,
+  MAX_EVENT_BYTES_PER_RUN,
+  MAX_EVENTS_PER_RUN,
+  MAX_SANDBOXES,
+  MAX_TENANTS_PER_SANDBOX,
+  PROMPT_MAX_CHARS,
+  stepCapFor,
+} from "./limits";
 import { isPeak, nextOffPeak } from "./peak";
 
 export const ACTIVE_STATUSES = ["queued", "running", "needs_input"] as const;
@@ -18,6 +27,8 @@ export type NewRun = {
   prompt: string;
   parentRunId?: string | null;
   entryId?: string | null;
+  /** The project a remix copies, kept on the run so the credit survives even if the original's saved run is erased before the remix is posted. */
+  remixOfEntryId?: string | null;
   /** Wait for off-peak hours when the run is created in peak hours. */
   offPeak?: boolean;
   title?: string;
@@ -58,6 +69,7 @@ export async function createRun(db: Db, userId: string, input: NewRun, now = new
         agent: input.agent,
         parentRunId: input.parentRunId ?? null,
         entryId: input.entryId ?? null,
+      remixOfEntryId: input.remixOfEntryId ?? null,
         prompt,
         title: input.title ?? (prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt),
         repoUrl: input.repoUrl ?? null,
@@ -113,10 +125,18 @@ export async function ingestEvents(db: Db, runId: string, events: AgentEvent[], 
       const fresh = await tx.insert(agentEventBatches).values({ runId, batchId }).onConflictDoNothing().returning({ batchId: agentEventBatches.batchId });
       if (fresh.length === 0) return { accepted: 0, finished: false, duplicate: true };
     }
-    const [{ last }] = await tx
-      .select({ last: sql<number>`coalesce(max(${agentEvents.seq}), 0)`.mapWith(Number) })
+    const [{ last, bytes }] = await tx
+      .select({
+        last: sql<number>`coalesce(max(${agentEvents.seq}), 0)`.mapWith(Number),
+        bytes: sql<number>`coalesce(sum(octet_length(${agentEvents.payload}::text)), 0)`.mapWith(Number),
+      })
       .from(agentEvents)
       .where(eq(agentEvents.runId, runId));
+    const stepCap = stepCapFor(run);
+    const ends = events.some((e) => e.kind === "done" || e.kind === "error");
+    if (!ends && (last + events.length > MAX_EVENTS_PER_RUN || bytes > MAX_EVENT_BYTES_PER_RUN || (stepCap !== null && run.stepCount >= stepCap))) {
+      events = [{ kind: "error", message: "The build went past its limits and was stopped.", retryable: false }];
+    }
     const patch: Partial<typeof agentRuns.$inferInsert> = {};
     let steps = 0;
     let status: AgentRun["status"] = run.status;
@@ -140,6 +160,7 @@ export async function ingestEvents(db: Db, runId: string, events: AgentEvent[], 
     }
     await tx.insert(agentEvents).values(rows);
     const finished = status === "done" || status === "failed";
+    if (finished) await tx.delete(agentEventBatches).where(eq(agentEventBatches.runId, runId));
     await tx
       .update(agentRuns)
       .set({ ...patch, status, stepCount: run.stepCount + steps, finishedAt: finished ? now : run.finishedAt })

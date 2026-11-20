@@ -49,11 +49,22 @@ export function allowanceToPct(allowance: number, unit: AllowanceUnit = "percent
   return unit === "fraction" ? allowance * 100 : allowance;
 }
 
+/**
+ * What a sandbox may ask of one call. A call has one choice (`n` is dropped) and a fixed output size: `max_tokens` is
+ * always GO_MAX_TOKENS, which is a ceiling so one call cannot spend a large share of the pool, and a floor because
+ * DeepSeek can spend a small budget entirely on reasoning. The LLM proxy Worker applies the same function.
+ */
+export function limitGoBody(body: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...body };
+  delete out.n;
+  delete out.max_completion_tokens;
+  out.max_tokens = GO_MAX_TOKENS;
+  return out;
+}
+
 /** Rewrites a sandbox's request (whose model is a role name) into the request sent to Go for one model choice. */
 export function buildGoRequest(body: Record<string, unknown>, choice: ModelChoice): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...body, model: choice.model, reasoning_effort: choice.effort };
-  const requested = typeof body.max_tokens === "number" ? body.max_tokens : GO_MAX_TOKENS;
-  out.max_tokens = Math.max(requested, GO_MAX_TOKENS);
+  const out: Record<string, unknown> = { ...limitGoBody(body), model: choice.model, reasoning_effort: choice.effort };
   if (body.stream === true) out.stream_options = { ...(pick(body, "stream_options") as object), include_usage: true };
   return out;
 }

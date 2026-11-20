@@ -2,8 +2,8 @@ type Env = Record<string, string | undefined>;
 
 const set = (env: Env, key: string) => Boolean(env[key]?.trim());
 
-/** Everything the app needs to run builder agents for real. The same four are what `agentsMode()` checks. */
-export const AGENT_ENV_KEYS = ["E2B_API_KEY", "AGENT_PROXY_SECRET", "LLM_PROXY_URL", "APPS_WORKER_URL"] as const;
+/** Everything the app needs to run builder agents for real. The same five are what `agentsMode()` checks. */
+export const AGENT_ENV_KEYS = ["E2B_API_KEY", "AGENT_PROXY_SECRET", "LLM_PROXY_URL", "APPS_WORKER_URL", "APPS_DOMAIN"] as const;
 
 export type AgentEnvReport = { state: "on" | "off" | "partial" | "invalid"; problems: string[] };
 

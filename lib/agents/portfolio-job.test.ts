@@ -68,6 +68,34 @@ describe("runPortfolioJob", () => {
     expect(r.events.at(-1)).toMatchObject({ kind: "error", retryable: true });
   });
 
+  it("stops before any model call when the app says this job already started", async () => {
+    const events: AgentEvent[] = [];
+    const complete = vi.fn(async () => good);
+    await runPortfolioJob(job, { complete, emit: async (e) => {
+        events.push(...e);
+        return true;
+      },
+    });
+    expect(complete).not.toHaveBeenCalled();
+    expect(events.map((e) => e.kind)).toEqual(["plan", "step", "step", "status"]);
+  });
+
+  it("still posts the draft when only a progress post fails", async () => {
+    const events: AgentEvent[] = [];
+    const emit = vi.fn(async (batch: AgentEvent[], id?: string) => {
+      if (id === "portfolio-checking") throw new Error("busy");
+      events.push(...batch);
+    });
+    await runPortfolioJob(job, { complete: async () => good, emit });
+    expect(events.at(-1)?.kind).toBe("done");
+  });
+
+  it("sends the same batch id for the same batch every time", async () => {
+    const ids: (string | undefined)[] = [];
+    await runPortfolioJob(job, { complete: async () => good, emit: async (_e, id) => void ids.push(id) });
+    expect(ids).toEqual(["portfolio-start", "portfolio-checking", "portfolio-final"]);
+  });
+
   it("still ends the run when sending an event fails", async () => {
     const emit = vi.fn(async () => {
       throw new Error("down");

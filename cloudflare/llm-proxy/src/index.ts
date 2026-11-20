@@ -6,8 +6,9 @@
  */
 
 import { EVENT_KINDS } from "../../../lib/agents/events";
+import { limitGoBody } from "../../../lib/agents/go-client";
 import { signBody, verifyToken } from "../../../lib/agents/signing";
-import { parsePortfolioJob, type Message } from "../../../lib/agents/portfolio";
+import { MAX_PORTFOLIO_JOB_BYTES, parsePortfolioJob, type Message } from "../../../lib/agents/portfolio";
 import { ModelError, runPortfolioJob } from "../../../lib/agents/portfolio-job";
 
 export interface Env {
@@ -31,7 +32,7 @@ export type Role = (typeof ROLES)[number];
 export const MAX_CHAT_BODY_BYTES = 4 * 1024 * 1024;
 export const MAX_EVENTS_BODY_BYTES = 256 * 1024;
 export const MAX_EVENTS_PER_BATCH = 50;
-export const MAX_PORTFOLIO_BODY_BYTES = 256 * 1024;
+export const MAX_PORTFOLIO_BODY_BYTES = MAX_PORTFOLIO_JOB_BYTES;
 
 const DEFAULT_GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
 const USER_AGENT = "projectnet-agents/1.0";
@@ -138,7 +139,7 @@ function goUrl(env: Env): string {
 }
 
 function rewriteBody(body: Record<string, unknown>, route: Route): string {
-  const out: Record<string, unknown> = { ...body, model: route.model };
+  const out: Record<string, unknown> = { ...limitGoBody(body), model: route.model };
   if (route.effort) out.reasoning_effort = route.effort;
   else delete out.reasoning_effort;
   if (body.stream === true) out.stream_options = { ...(isObject(body.stream_options) ? body.stream_options : {}), include_usage: true };
@@ -350,12 +351,13 @@ async function handleEvents(request: Request, env: Env, runId: string): Promise<
 /** One non-streaming model call for a Portfolio job: asks the app for the budget, calls Go, reports the cost. Returns the answer's text. */
 async function completeOnce(env: Env, runId: string, role: Role, messages: Message[]): Promise<string> {
   const started = Date.now();
+  const callId = crypto.randomUUID();
   const decision = await authorize(env, runId, role);
   if (!decision) throw new ModelError("The budget check did not answer.", 502);
   if (!decision.allowed) throw new ModelError(decision.message, 402);
   const { response, used } = await callUpstream(env, runId, decision.route, { model: role, messages, stream: false }, null);
   const report = (status: number, usage: UsageInfo) =>
-    reportUsage(env, { runId, role, model: used.model, usagePct: usage.usagePct, tokens: usage.tokens, latencyMs: Date.now() - started, status });
+    reportUsage(env, { runId, callId, role, model: used.model, usagePct: usage.usagePct, tokens: usage.tokens, latencyMs: Date.now() - started, status });
   if (!response) {
     await report(502, { usagePct: null, tokens: NO_TOKENS });
     throw new ModelError("The model provider did not answer.", 502);
@@ -374,12 +376,35 @@ async function completeOnce(env: Env, runId: string, role: Role, messages: Messa
   return message.content;
 }
 
-async function sendEvents(env: Env, runId: string, events: unknown[]): Promise<void> {
-  for (let i = 0; i < events.length; i += MAX_EVENTS_PER_BATCH) {
-    const res = await postToApp(env, `/api/agents/internal/runs/${encodeURIComponent(runId)}/events`, JSON.stringify({ events: events.slice(i, i + MAX_EVENTS_PER_BATCH) }));
-    await res.body?.cancel();
-    if (!res.ok) throw new Error("The app did not accept the events.");
+const EVENT_RETRY_DELAYS_MS = [200, 600, 1500, 3000];
+
+/**
+ * Posts one batch of a Portfolio job's events, again after a server error or a lost answer, always with the same batch id
+ * so the app stores it once. Resolves true when the app already had the batch.
+ */
+async function postEventsBatch(env: Env, runId: string, body: string): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    let retryable = true;
+    try {
+      const res = await postToApp(env, `/api/agents/internal/runs/${encodeURIComponent(runId)}/events`, body);
+      await res.body?.cancel();
+      if (res.ok) return res.headers.get("x-pn-duplicate") === "1";
+      retryable = res.status >= 500 || res.status === 429;
+    } catch {}
+    if (!retryable || attempt >= EVENT_RETRY_DELAYS_MS.length) throw new Error("The app did not accept the events.");
+    await new Promise((resolve) => setTimeout(resolve, EVENT_RETRY_DELAYS_MS[attempt]));
   }
+}
+
+async function sendEvents(env: Env, runId: string, events: unknown[], batchId?: string): Promise<boolean> {
+  let duplicate = false;
+  for (let i = 0; i < events.length; i += MAX_EVENTS_PER_BATCH) {
+    const id = batchId && (i === 0 ? batchId : `${batchId}-${i / MAX_EVENTS_PER_BATCH}`);
+    const chunk = events.slice(i, i + MAX_EVENTS_PER_BATCH);
+    const seen = await postEventsBatch(env, runId, JSON.stringify(id ? { batchId: id, events: chunk } : { events: chunk }));
+    duplicate = duplicate || seen;
+  }
+  return duplicate;
 }
 
 /**
@@ -407,7 +432,7 @@ async function handlePortfolio(request: Request, env: Env, ctx: WorkerContext, r
   ctx.waitUntil(
     runPortfolioJob(job, {
       complete: (messages) => completeOnce(env, runId, "write_formal", messages),
-      emit: (events) => sendEvents(env, runId, events),
+      emit: (events, batchId) => sendEvents(env, runId, events, batchId),
     }).finally(async () => {
       clearInterval(beat);
       await writer.close().catch(() => undefined);

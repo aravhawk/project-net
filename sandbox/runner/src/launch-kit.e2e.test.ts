@@ -140,7 +140,7 @@ async function configFor(outputs: Partial<RunnerConfig["launchKit"] extends infe
     appUrl: `${world.origin}/${SLUG}/`,
     slug: SLUG,
     version: "run-lk-1",
-    deployToken: await signToken(SECRET, "deploy", SLUG, 600),
+    deployToken: await signToken(SECRET, "artifact", SLUG, 600),
     source: null,
     launchKit: { repo: "ada/study-timer", branch: "main", cloneUrl: `${REPO_URL}.git`, token: GH_TOKEN, outputs: { readme: false, gif: false, cover: false, posts: false, ...outputs } },
     previewUrl: null,
@@ -229,8 +229,9 @@ function assertNoToken(events: AgentEvent[]) {
 describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake model, the real apps Worker, a local git repository)", () => {
   const full = (name: string, exec: CommandRunner | undefined, skip: boolean) =>
     it.skipIf(skip)(name, async () => {
-      world.llm.script.build = [...readTurns(), ...demoTurns(), ...readmeTurns()];
-      world.llm.script.write = [{ content: JSON.stringify(POSTS) }];
+      world.llm.script.read = readTurns();
+      world.llm.script.build = demoTurns();
+      world.llm.script.write = [...readmeTurns(), { content: JSON.stringify(POSTS) }];
       const config = await configFor({ readme: true, gif: true, cover: true, posts: true });
       const { ok, events } = await run(config, makeSource(), { exec });
 
@@ -296,13 +297,16 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
 
       // the model was asked by role with the run token, the README prompt knows the GIF exists, posts are one plain call
       expect(world.llm.requests.every((r) => r.authorization === `Bearer ${RUN_TOKEN}`)).toBe(true);
-      const buildRequests = world.llm.requests.filter((r) => r.role === "build");
-      expect(buildRequests[0].body.messages[0].content).toContain("ada/study-timer");
-      expect(buildRequests[0].body.tools.map((t: { function: { name: string } }) => t.function.name).sort()).toEqual(["bash", "complete_step", "edit", "read", "write"]);
-      expect(buildRequests.some((r) => String(r.body.messages[0].content).includes("docs/demo.gif"))).toBe(true);
-      const postsRequest = world.llm.requests.filter((r) => r.role === "write");
+      const piRequests = world.llm.requests.filter((r) => r.body.stream === true);
+      expect(piRequests.map((r) => r.role)).toEqual(["read", "read", "read", "build", "build", "write", "write", "write"]);
+      const readRequest = piRequests.find((r) => r.role === "read")!;
+      expect(readRequest.body.messages[0].content).toContain("ada/study-timer");
+      expect(readRequest.body.tools.map((t: { function: { name: string } }) => t.function.name).sort()).toEqual(["bash", "complete_step", "edit", "read", "write"]);
+      expect(piRequests.find((r) => r.role === "build")!.body.messages[0].content).toContain(".pn/demo.mjs");
+      expect(piRequests.find((r) => r.role === "write")!.body.messages[0].content).toContain("docs/demo.gif");
+      const postsRequest = world.llm.requests.filter((r) => r.body.stream === false);
       expect(postsRequest).toHaveLength(1);
-      expect(postsRequest[0].body.stream).toBe(false);
+      expect(postsRequest[0].role).toBe("write");
       expect(postsRequest[0].body.tools).toBeUndefined();
       expect(JSON.stringify(postsRequest[0].body.messages)).toContain("study-timer is a small web page that counts down a focus block");
 
@@ -336,8 +340,8 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
   full("makes every output with a stand-in for ffmpeg, which is the only tool replaced", standInFfmpeg, false);
 
   it("skips the demo, GIF and covers for a project that is not a web app, and still makes the rest", async () => {
-    world.llm.script.build = [...readTurns({ ...FACTS, webApp: false, run: null }), ...readmeTurns()];
-    world.llm.script.write = [{ content: JSON.stringify(POSTS) }];
+    world.llm.script.read = readTurns({ ...FACTS, webApp: false, run: null });
+    world.llm.script.write = [...readmeTurns(), { content: JSON.stringify(POSTS) }];
     const { ok, events } = await run(await configFor({ readme: true, gif: true, cover: true, posts: true }), makeSource({ web: false }));
     expect(ok).toBe(true);
     expect(events.filter((e) => e.kind === "plan").map((e) => (e as { steps: Array<{ id: string }> }).steps.map((s) => s.id))).toEqual([["read", "demo", "chart", "readme", "posts"], ["read", "chart", "readme", "posts"]]);
@@ -352,7 +356,8 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
   }, 60_000);
 
   it("draws no chart, and says nothing about it, when the history is too short", async () => {
-    world.llm.script.build = [...readTurns({ ...FACTS, webApp: false }), ...readmeTurns()];
+    world.llm.script.read = readTurns({ ...FACTS, webApp: false });
+    world.llm.script.write = readmeTurns();
     const { ok, events } = await run(await configFor({ readme: true, cover: true }), makeSource({ web: false, daysAgo: [1, 2, 3] }));
     expect(ok).toBe(true);
     expect(artifacts(events).map((a) => a.name)).toEqual(["readme.md"]);
@@ -363,7 +368,7 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
   }, 60_000);
 
   it("is an error, with a plain sentence, when nothing asked for could be made", async () => {
-    world.llm.script.build = readTurns({ ...FACTS, webApp: false });
+    world.llm.script.read = readTurns({ ...FACTS, webApp: false });
     const { ok, events } = await run(await configFor({ gif: true }), makeSource({ web: false }));
     expect(ok).toBe(false);
     const last = events.at(-1) as { kind: string; message: string; retryable: boolean };
@@ -375,7 +380,9 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
   it("skips the GIF and covers when the app will not start, logs why, and still finishes the README", async () => {
     const broken = [...demoTurns()];
     broken[0] = { toolCalls: [write(".pn/demo.json", JSON.stringify({ install: null, start: "node nothing-here.js", readyPath: "/" })), write(".pn/demo.mjs", "process.exit(0)\n"), complete("demo")] };
-    world.llm.script.build = [...readTurns(), ...broken, ...readmeTurns()];
+    world.llm.script.read = readTurns();
+    world.llm.script.build = broken;
+    world.llm.script.write = readmeTurns();
     const { ok, events } = await run(await configFor({ readme: true, gif: true, cover: true }), makeSource({ daysAgo: [1] }));
     expect(ok).toBe(true);
     expect(artifacts(events).map((a) => a.name)).toEqual(["readme.md"]);
@@ -391,7 +398,9 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
     const script = demoMjs().replace(JSON.stringify(framesSrc), JSON.stringify(blankDir));
     const turns = demoTurns();
     turns[0] = { toolCalls: [write(".pn/demo.json", JSON.stringify({ install: null, start: "node server.js", readyPath: "/" })), write(".pn/demo.mjs", script), complete("demo")] };
-    world.llm.script.build = [...readTurns(), ...turns, ...readmeTurns()];
+    world.llm.script.read = readTurns();
+    world.llm.script.build = turns;
+    world.llm.script.write = readmeTurns();
     const { ok, events } = await run(await configFor({ readme: true, gif: true, cover: true }), makeSource({ daysAgo: [1] }));
     rmSync(blankDir, { recursive: true, force: true });
     expect(ok).toBe(true);
@@ -400,15 +409,15 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
   }, 90_000);
 
   it("drops the posts, and says so, when the second answer still breaks the rules", async () => {
-    world.llm.script.build = [...readTurns({ ...FACTS, webApp: false }), ...readmeTurns()];
+    world.llm.script.read = readTurns({ ...FACTS, webApp: false });
     const bad = JSON.stringify({ ...POSTS, pn: "One sentence only!" });
-    world.llm.script.write = [{ content: bad }, { content: bad }];
+    world.llm.script.write = [...readmeTurns(), { content: bad }, { content: bad }];
     const { ok, events } = await run(await configFor({ readme: true, posts: true }), makeSource({ web: false, daysAgo: [1] }));
     expect(ok).toBe(true);
     expect(artifacts(events).map((a) => a.type)).toEqual(["readme"]);
     expect(ticks(events, "failed")).toEqual(["posts"]);
     expect((events.at(-1) as { summary: string }).summary).toBe("Made a new README; skipped the launch posts because the drafts broke the writing rules twice.");
-    const retry = world.llm.requests.filter((r) => r.role === "write")[1];
+    const retry = world.llm.requests.filter((r) => r.role === "write" && r.body.stream === false)[1];
     expect(JSON.stringify(retry.body.messages)).toContain("pn has an exclamation mark.");
   }, 60_000);
 
@@ -420,7 +429,7 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
       clock += 599_000;
       return last;
     };
-    world.llm.script.build = read;
+    world.llm.script.read = read;
     const bad = JSON.stringify({ ...POSTS, pn: "One sentence only." });
     world.llm.script.write = [
       () => {
@@ -437,7 +446,7 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
   }, 60_000);
 
   it("charts the whole interval, not the last 100 commits, of a repository with more history than the clone takes", async () => {
-    world.llm.script.build = readTurns({ ...FACTS, webApp: false });
+    world.llm.script.read = readTurns({ ...FACTS, webApp: false });
     const daysAgo = Array.from({ length: 130 }, (_, i) => 1 + Math.floor((i * 70) / 130));
     const { ok, events } = await run(await configFor({ cover: true }), makeSource({ web: false, daysAgo: daysAgo.reverse() }));
     expect(ok).toBe(true);
@@ -447,8 +456,8 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
 
   it("shortens a README that is over 100 KB by asking the model again", async () => {
     const huge = `# study-timer\n\nstudy-timer counts down a focus block.\n\n${"A long paragraph about timers. ".repeat(4000)}\n`;
-    world.llm.script.build = [
-      ...readTurns({ ...FACTS, webApp: false }),
+    world.llm.script.read = readTurns({ ...FACTS, webApp: false });
+    world.llm.script.write = [
       { toolCalls: [write("README.md", huge), complete("readme")] },
       { content: "Wrote the README." },
       (request) => {
@@ -463,7 +472,7 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
   }, 60_000);
 
   it("is a final, not retryable error when the proxy answers 402, and makes nothing", async () => {
-    world.llm.script.build = [{ status: 402, message: "Your usage is spent." }];
+    world.llm.script.read = [{ status: 402, message: "Your usage is spent." }];
     const { ok, events } = await run(await configFor({ readme: true }), makeSource());
     expect(ok).toBe(false);
     expect(events.at(-1)).toEqual({ kind: "error", message: "Your usage is spent for now, so the launch kit stopped. Check Usage in Settings to see when it comes back.", retryable: false });
@@ -473,8 +482,8 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
   }, 60_000);
 
   it("stops with a plain error when the posts call is answered 402, after the other outputs were made", async () => {
-    world.llm.script.build = [...readTurns({ ...FACTS, webApp: false }), ...readmeTurns()];
-    world.llm.script.write = [{ status: 402, message: "Your usage is spent." }];
+    world.llm.script.read = readTurns({ ...FACTS, webApp: false });
+    world.llm.script.write = [...readmeTurns(), { status: 402, message: "Your usage is spent." }];
     const { ok, events } = await run(await configFor({ readme: true, posts: true }), makeSource({ web: false, daysAgo: [1] }));
     expect(ok).toBe(false);
     expect(artifacts(events).map((a) => a.name)).toEqual(["readme.md"]);
@@ -496,7 +505,7 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
   }, 60_000);
 
   it("stops at the step cap with a plain error when reading takes more calls than the run has", async () => {
-    world.llm.script.build = [
+    world.llm.script.read = [
       { toolCalls: [{ name: "bash", args: { command: "ls" } }, { name: "bash", args: { command: "ls -a" } }, { name: "bash", args: { command: "pwd" } }] },
       { toolCalls: [{ name: "bash", args: { command: "git log" } }, { name: "bash", args: { command: "git status" } }] },
       { content: "never reached" },
@@ -508,13 +517,13 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
 
   it("hands a loop in the read step to the rescue model once and goes on", async () => {
     const spin: FakeTurn = { toolCalls: [{ name: "bash", args: { command: "cat nothing" } }] };
-    world.llm.script.build = [spin, spin, spin, spin];
+    world.llm.script.read = [spin, spin, spin, spin];
     world.llm.script.rescue = [{ toolCalls: [write(".pn/facts.json", JSON.stringify({ ...FACTS, webApp: false })), complete("read")] }, { content: "Read it another way." }];
-    world.llm.script.build.push(...readmeTurns());
+    world.llm.script.write = readmeTurns();
     const { ok, events } = await run(await configFor({ readme: true }), makeSource({ web: false, daysAgo: [1] }));
     expect(ok).toBe(true);
     expect(events).toContainEqual({ kind: "status", verb: "Trying another way" });
-    expect(world.llm.requests.some((r) => r.role === "rescue")).toBe(true);
+    expect([...new Set(world.llm.requests.map((r) => r.role))]).toEqual(["read", "rescue", "write"]);
   }, 60_000);
 });
 
@@ -544,7 +553,8 @@ describe.skipIf(!installed)("pn-runner binary dispatches a Launch Kit run", () =
   }
 
   it("clones the local source, makes the README and exits 0", async () => {
-    world.llm.script.build = [...readTurns({ ...FACTS, webApp: false }), ...readmeTurns()];
+    world.llm.script.read = readTurns({ ...FACTS, webApp: false });
+    world.llm.script.write = readmeTurns();
     const config = await configFor({ readme: true }, { ports: BINARY_PORTS });
     const { code, stderr } = await runBinary(config, makeSource({ web: false, daysAgo: [1] }));
     expect(code, stderr).toBe(0);

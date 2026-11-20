@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
 import { z } from "zod";
 import { requireActiveMember } from "@/lib/auth/viewer";
@@ -34,6 +35,8 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
 
   const fromRun = z.uuid().safeParse(sp.fromRun);
   const publish = requested === "project" && fromRun.success ? await getPublishDraft(db, viewer.id, fromRun.data) : null;
+
+  if (publish?.postedAs) redirect(`/e/${publish.postedAs}`);
 
   const spaceQuery = typeof sp.space === "string" && /^[a-z0-9-]+$/.test(sp.space) ? `&space=${sp.space}` : "";
 
@@ -112,8 +115,7 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
       kind={requested as EntryKind}
       spaces={open}
       projects={projects.map((p) => ({ id: p.id, title: p.title }))}
-      initial={{ spaceId: requestedSpace?.id ?? pickDefaultSpaceId(open, joined), parentId, ...publish }}
-      prefilled={Boolean(publish)}
+      initial={{ spaceId: requestedSpace?.id ?? pickDefaultSpaceId(open, joined), parentId, ...(publish && { title: publish.title, summary: publish.summary, links: publish.links }) }}
       fromRunId={publish ? fromRun.data : undefined}
       spaceFromUrl={Boolean(requestedSpace)}
       inheritedSpaceName={inheritedSpaceName ?? null}

@@ -29,5 +29,5 @@ export async function POST(req: Request, ctx: RouteContext<"/api/agents/internal
       await dispatchQueuedRuns(db, defaultSchedulerDeps());
     });
   }
-  return new Response(null, { status: 204, headers: noStore });
+  return new Response(null, { status: 204, headers: result.duplicate ? { ...noStore, "x-pn-duplicate": "1" } : noStore });
 }

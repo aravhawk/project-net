@@ -49,11 +49,21 @@ export const MAX_PORTFOLIO_ENTRIES = 5;
 export const MAX_TARGET_CHARS = 300;
 export const MAX_SOURCE_TEXT_CHARS = 3000;
 export const MAX_SOURCES = 60;
+/** The most bytes a serialized job may hold: the Worker refuses more, and so does Netlify's background function. */
+export const MAX_PORTFOLIO_JOB_BYTES = 256 * 1024;
 
 export type PortfolioSourceKind = "project" | "research" | "update" | "commit";
 
 /** One thing a line may point to. \`text\` is what the model reads; \`label\` and \`url\` are what the member sees. */
-export type PortfolioSource = { id: string; kind: PortfolioSourceKind; label: string; text: string; url: string | null };
+export type PortfolioSource = {
+  id: string;
+  kind: PortfolioSourceKind;
+  label: string;
+  text: string;
+  url: string | null;
+  /** For an update or a commit, the id of the project or research source it belongs to. */
+  project?: string;
+};
 
 export type PortfolioJob = {
   format: PortfolioFormat;
@@ -84,7 +94,8 @@ export function parsePortfolioJob(value: unknown): PortfolioJob | null {
     if (!isObject(s) || typeof s.id !== "string" || !/^S\d{1,3}$/.test(s.id) || typeof s.label !== "string" || typeof s.text !== "string") return null;
     if (s.text.length > MAX_SOURCE_TEXT_CHARS) return null;
     if (s.kind !== "project" && s.kind !== "research" && s.kind !== "update" && s.kind !== "commit") return null;
-    parsed.push({ id: s.id, kind: s.kind, label: s.label, text: s.text, url: typeof s.url === "string" ? s.url : null });
+    if (s.project !== undefined && !(typeof s.project === "string" && /^S\d{1,3}$/.test(s.project))) return null;
+    parsed.push({ id: s.id, kind: s.kind, label: s.label, text: s.text, url: typeof s.url === "string" ? s.url : null, ...(s.project === undefined ? {} : { project: s.project as string }) });
   }
   if (new Set(parsed.map((s) => s.id)).size !== parsed.length) return null;
   return { format: value.format, target: (target as string | null) ?? null, sources: parsed, maxLines };
@@ -115,7 +126,7 @@ export function buildMessages(job: PortfolioJob): Message[] {
   const system = [
     "You draft short, factual text about a student's own projects for " + info.label.toLowerCase() + ".",
     RULES[job.format],
-    "Use only what the numbered sources below say. Never add a fact, number, date, tool, award or result that is not in them. If the sources are thin, write less.",
+    "Use only what the numbered sources below say. Never add a fact, number, date, tool, award or result that is not in them, and write every number as digits exactly as a source gives it, with no rounding or magnitude words such as million. If the sources are thin, write less.",
     'Answer with JSON only, in this shape: {"lines":[{"text":"...","sources":["S1"]}]}. Every line lists the ids of the sources that support it, and at least one.',
     "Write plainly and specifically in sentence case. No emoji, no exclamation marks, no em dashes or en dashes, no hype words.",
     ("Write at most " + job.maxLines + " lines, and at least " + info.minLines + ".") + (job.target ? " The member says what it is for: " + JSON.stringify(job.target) + ". Use that only to choose what to lead with." : ""),
@@ -130,7 +141,54 @@ export function buildMessages(job: PortfolioJob): Message[] {
 const DASHES = /[\u2013\u2014]/;
 const EMOJI = /\p{Extended_Pictographic}/u;
 const FIRST_PERSON = /\b(I|my|me|I'm|I've)\b/;
-const numbersIn = (text: string) => (text.match(/\d[\d,.]*/g) ?? []).map((n) => n.replace(/[,.]+$/, "").replace(/,/g, "")).filter(Boolean);
+const SMALL_NUMBERS: Record<string, number> = Object.fromEntries(
+  "two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ").map((w, i) => [w, i + 2]),
+);
+const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const MAGNITUDES: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9, trillion: 1e12 };
+const NUMBER_WORD = "(?:one|" + Object.keys(SMALL_NUMBERS).join("|") + "|" + Object.keys(TENS).join("|") + "|hundred|dozen|" + Object.keys(MAGNITUDES).join("|") + ")";
+const QUANTITY = new RegExp(
+  "\\d[\\d,.]*(?:\\s*(?:thousand|million|billion|trillion)\\b|[kmb]\\b)?|\\b(?:(?:a|an)\\s+(?:hundred|dozen|thousand|million|billion|trillion)|" + NUMBER_WORD + "(?:[\\s-]+(?:and\\s+)?" + NUMBER_WORD + ")*)\\b",
+  "gi",
+);
+
+function wordsValue(phrase: string): number | null {
+  let total = 0;
+  let current = 0;
+  const parts = phrase.toLowerCase().split(/[\s-]+/).filter((w) => w !== "and");
+  if (parts.length === 1 && parts[0] === "one") return null;
+  for (const word of parts) {
+    if (word === "a" || word === "an" || word === "one") current = current || 1;
+    else if (word in SMALL_NUMBERS) current += SMALL_NUMBERS[word];
+    else if (word in TENS) current += TENS[word];
+    else if (word === "dozen") current = (current || 1) * 12;
+    else if (word === "hundred") current = (current || 1) * 100;
+    else if (word in MAGNITUDES) {
+      total += (current || 1) * MAGNITUDES[word];
+      current = 0;
+    }
+  }
+  return total + current;
+}
+
+/**
+ * Every quantity a text states, as a canonical number: digits with commas, decimals and a magnitude (1M, 2.5k, 3 million),
+ * and number words (twenty five, a million, a dozen). A lone "one" is ordinary prose and is not counted. Comparing these
+ * whole values means a line cannot restate a source's number in another notation to make it bigger.
+ */
+const numbersIn = (text: string) =>
+  (text.match(QUANTITY) ?? [])
+    .map((raw) => {
+      if (!/^\d/.test(raw)) return String(wordsValue(raw));
+      const suffix = /(thousand|million|billion|trillion|[kmb])$/i.exec(raw)?.[1].toLowerCase();
+      const digits = raw.replace(/\s*(?:thousand|million|billion|trillion|[kmb])$/i, "").replace(/[,.]+$/, "").replace(/,/g, "");
+      if (!digits) return "";
+      const value = Number(digits);
+      if (Number.isNaN(value)) return digits;
+      const scale = suffix ? (suffix === "k" ? 1e3 : suffix === "m" ? 1e6 : suffix === "b" ? 1e9 : MAGNITUDES[suffix]) : 1;
+      return String(value * scale);
+    })
+    .filter((n) => n !== "" && n !== "null");
 
 /** Pulls the JSON object out of an answer, tolerating a code fence around it. */
 function extractJson(text: string): unknown {
@@ -163,6 +221,7 @@ export function checkAnswer(job: PortfolioJob, answer: string): Checked {
   const byId = new Map(job.sources.map((s) => [s.id, s]));
   const violations: string[] = [];
   const lines: PortfolioLine[] = [];
+  const coveredBy = new Set<string>();
   raw.forEach((item, i) => {
     const n = i + 1;
     const text = isObject(item) && typeof item.text === "string" ? item.text.trim() : "";
@@ -176,11 +235,17 @@ export function checkAnswer(job: PortfolioJob, answer: string): Checked {
     if (EMOJI.test(text)) violations.push("Line " + n + " has an emoji.");
     if (job.format === "resume" && FIRST_PERSON.test(text)) violations.push("Line " + n + " uses I, my or me.");
     const supported = new Set(numbersIn(cited.map((id) => byId.get(id)?.text ?? "").join("\n")));
+    for (const id of cited) if (byId.get(id)?.project) coveredBy.add(byId.get(id)!.project!);
+    for (const id of cited) coveredBy.add(id);
     const unsupported = numbersIn(text).filter((num) => !supported.has(num));
     if (unsupported.length) violations.push("Line " + n + " has the number " + unsupported.join(", ") + ", which the sources it cites do not contain.");
     lines.push({ text, sources: [...new Set(cited.filter((id) => byId.has(id)))] });
   });
   if (lines.length < info.minLines) violations.push("Write at least " + info.minLines + " " + (info.minLines === 1 ? "line" : "lines") + ".");
+  if (job.format === "common_app") {
+    const missing = job.sources.filter((s) => (s.kind === "project" || s.kind === "research") && !coveredBy.has(s.id));
+    if (missing.length) violations.push("Every project needs its own description. None cites " + missing.map((s) => s.id + " (" + s.label + ")").join(", ") + " or what belongs to it.");
+  }
   if (lines.length > job.maxLines) violations.push("Write at most " + job.maxLines + " lines. You wrote " + lines.length + ".");
   const size = sizeOf(job.format, lines);
   if (info.lineLimit) {

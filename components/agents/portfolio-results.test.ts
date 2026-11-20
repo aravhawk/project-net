@@ -19,6 +19,13 @@ const draft: PortfolioDraft = {
 const artifacts = [{ type: "portfolio", name: "portfolio.json", label: "Science fair abstract", text: JSON.stringify(draft) }] as unknown as ArtifactView[];
 
 describe("PortfolioResults", () => {
+  it("keeps each abstract sentence's source markers in print, so the bibliography says which source backs which sentence", () => {
+    const html = renderToStaticMarkup(createElement(PortfolioResults, { artifacts, target: null }));
+    const markers = [...html.matchAll(/<sup class="([^"]*)">(S\d)<\/sup>/g)];
+    expect(markers.map((m) => m[2])).toEqual(["S1", "S2"]);
+    expect(markers.every((m) => !m[1].includes("pn-no-print"))).toBe(true);
+  });
+
   it("links every source of a science fair abstract to its entry or commit", () => {
     const html = renderToStaticMarkup(createElement(PortfolioResults, { artifacts, target: null }));
     expect(html).toMatch(/<a [^>]*href="\/e\/abc"[^>]*>Study timer<\/a>/);
