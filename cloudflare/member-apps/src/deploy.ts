@@ -18,6 +18,7 @@ import {
   problem,
   readLimited,
   sourceKey,
+  tombstoneKey,
   VERSION_PATTERN,
   type Env,
   type LiveManifest,
@@ -30,15 +31,30 @@ async function deleteKeys(env: Env, keys: string[]): Promise<void> {
   for (let i = 0; i < keys.length; i += DELETE_BATCH) await env.APPS.delete(keys.slice(i, i + DELETE_BATCH));
 }
 
-async function currentVersion(env: Env, slug: string): Promise<string | null> {
+async function liveManifest(env: Env, slug: string): Promise<Partial<LiveManifest> | null> {
   const live = await env.APPS.get(liveKey(slug));
   if (!live) return null;
   try {
-    const manifest = JSON.parse(await live.text()) as Partial<LiveManifest>;
-    return typeof manifest.version === "string" ? manifest.version : null;
+    return JSON.parse(await live.text()) as Partial<LiveManifest>;
   } catch {
     return null;
   }
+}
+
+const isDeleted = async (env: Env, slug: string) => Boolean(await env.APPS.head(tombstoneKey(slug)));
+const gone = () => problem(410, "app_deleted", "This app was deleted, so nothing more can be saved for it.");
+
+/** Removes everything stored for an app except its tombstone: its files, saved source and Launch Kit artifacts. */
+async function wipe(env: Env, slug: string): Promise<number> {
+  const keys = [...(await listAll(env.APPS, appPrefix(slug))), ...(await listAll(env.APPS, privatePrefix(slug)))].map((o) => o.key);
+  const artifacts = (await listAll(env.APPS, artifactPrefix(slug))).map((o) => o.key);
+  await deleteKeys(env, [liveKey(slug), ...keys.filter((k) => k !== liveKey(slug)), ...artifacts]);
+  return keys.length;
+}
+
+async function currentVersion(env: Env, slug: string): Promise<string | null> {
+  const version = (await liveManifest(env, slug))?.version;
+  return typeof version === "string" ? version : null;
 }
 
 /** Checks the bearer token (a deploy token, or also a source token where `readOnly` is set). A token for another app is a 403, a missing or bad one a 401. */
@@ -55,6 +71,7 @@ async function checkDeployToken(request: Request, env: Env, slug: string, readOn
 async function upload(request: Request, env: Env, slug: string, version: string, path: string): Promise<Response> {
   const bytes = await readLimited(request, MAX_FILE_BYTES);
   if (!bytes) return problem(413, "file_too_large", `A file is at most ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
+  if (await isDeleted(env, slug)) return gone();
   if (version === (await currentVersion(env, slug))) return problem(409, "version_live", "This version is already live. Upload a new version.");
 
   const key = `${appPrefix(slug)}${version}/${path}`;
@@ -64,12 +81,22 @@ async function upload(request: Request, env: Env, slug: string, version: string,
   if (total > MAX_TOTAL_BYTES) return problem(413, "version_too_large", `A version is at most ${MAX_TOTAL_BYTES / 1024 / 1024} MB in total.`);
 
   await env.APPS.put(key, bytes.buffer as ArrayBuffer, { httpMetadata: { contentType: contentTypeFor(path) } });
+  if (await isDeleted(env, slug)) {
+    await env.APPS.delete(key);
+    return gone();
+  }
   return json(200, { ok: true, path, bytes: bytes.byteLength });
 }
 
-/** Deletes what a version other than `keep` holds under a prefix. The new version is already live, so a failure here only leaves old files behind. */
-async function prune(env: Env, prefix: string, keep: Set<string | null>): Promise<void> {
-  const stale = (await listAll(env.APPS, prefix)).filter((o) => {
+/**
+ * Deletes what a version other than the new one, the one before it and the one live right now holds under a prefix. The
+ * live version is read again after listing, because another commit can have gone live since this one did: it must never
+ * lose its files or its source to a commit that was already past that point. A failure here only leaves old files behind.
+ */
+async function prune(env: Env, slug: string, prefix: string, version: string, previous: string | null): Promise<void> {
+  const listed = await listAll(env.APPS, prefix);
+  const keep = new Set([version, previous, await currentVersion(env, slug)]);
+  const stale = listed.filter((o) => {
     const name = o.key.slice(prefix.length);
     return name !== "live.json" && !keep.has(name.split("/")[0]);
   });
@@ -91,6 +118,7 @@ async function commit(request: Request, env: Env, requestUrl: URL, slug: string,
     return problem(400, "invalid_body", "The body must be JSON like {\"files\": 12}.");
   }
 
+  if (await isDeleted(env, slug)) return gone();
   const uploaded = await listAll(env.APPS, `${appPrefix(slug)}${version}/`);
   const bytes = uploaded.reduce((sum, o) => sum + o.size, 0);
   if (uploaded.length !== files) {
@@ -102,14 +130,20 @@ async function commit(request: Request, env: Env, requestUrl: URL, slug: string,
     return problem(409, "source_missing", "No source is saved for this version. Save it with PUT /_source/<slug>/<version>, then commit.");
   }
 
-  const previous = await currentVersion(env, slug);
-  const manifest: LiveManifest = { version, ...(previous && previous !== version ? { previous } : {}), files, bytes, deployedAt: new Date().toISOString() };
+  // Committing the version that is already live again (a client retrying after a lost answer) keeps its predecessor.
+  const live = await liveManifest(env, slug);
+  const carried = live?.version === version ? live.previous : live?.version;
+  const previous = typeof carried === "string" ? carried : null;
+  const manifest: LiveManifest = { version, ...(previous ? { previous } : {}), files, bytes, deployedAt: new Date().toISOString() };
   await env.APPS.put(liveKey(slug), JSON.stringify(manifest), { httpMetadata: { contentType: "application/json" } });
+  if (await isDeleted(env, slug)) {
+    await wipe(env, slug);
+    return gone();
+  }
 
-  const keep = new Set([version, previous]);
   try {
-    await prune(env, appPrefix(slug), keep);
-    await prune(env, privatePrefix(slug), keep);
+    await prune(env, slug, appPrefix(slug), version, previous);
+    await prune(env, slug, privatePrefix(slug), version, previous);
   } catch (err) {
     console.error("member-apps: pruning old versions failed", slug, err);
   }
@@ -134,10 +168,9 @@ async function unpublish(request: Request, env: Env, slug: string): Promise<Resp
   }
   if (named !== slug) return problem(400, "invalid_body", "The signed body must be JSON naming the same slug.");
 
-  const keys = [...(await listAll(env.APPS, appPrefix(slug))), ...(await listAll(env.APPS, privatePrefix(slug)))].map((o) => o.key);
-  const artifacts = (await listAll(env.APPS, artifactPrefix(slug))).map((o) => o.key);
-  await deleteKeys(env, [liveKey(slug), ...keys.filter((k) => k !== liveKey(slug)), ...artifacts]);
-  return json(200, { ok: true, deleted: keys.length });
+  // The tombstone goes first, so a writer that is mid-request either sees it or leaves something the listing below finds.
+  await env.APPS.put(tombstoneKey(slug), new Date().toISOString(), { httpMetadata: { contentType: "text/plain" } });
+  return json(200, { ok: true, deleted: await wipe(env, slug) });
 }
 
 /**
@@ -193,11 +226,16 @@ export async function handleSource(request: Request, env: Env, rest: string): Pr
   }
 
   if (!VERSION_PATTERN.test(version)) return problem(400, "invalid_version", "The version is not allowed.");
+  if (await isDeleted(env, slug)) return gone();
   if (version === (await currentVersion(env, slug))) return problem(409, "version_live", "This version is already live. Save the source of a new version.");
   const bytes = await readLimited(request, MAX_SOURCE_BYTES);
   if (!bytes) return problem(413, "source_too_large", `The source is at most ${MAX_SOURCE_BYTES / 1024 / 1024} MB.`);
   if (bytes.byteLength < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return problem(400, "invalid_body", "The body must be a .tar.gz file.");
   await env.APPS.put(sourceKey(slug, version), bytes.buffer as ArrayBuffer, { httpMetadata: { contentType: "application/gzip" } });
+  if (await isDeleted(env, slug)) {
+    await env.APPS.delete(sourceKey(slug, version));
+    return gone();
+  }
   return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
 }
 
@@ -224,5 +262,9 @@ export async function handleArtifact(request: Request, env: Env, rest: string): 
   const bytes = await readLimited(request, MAX_ARTIFACT_BYTES);
   if (!bytes) return problem(413, "artifact_too_large", `A file is at most ${MAX_ARTIFACT_BYTES / 1024 / 1024} MB.`);
   await env.APPS.put(key, bytes.buffer as ArrayBuffer, { httpMetadata: { contentType: contentTypeFor(name) } });
+  if (await isDeleted(env, slug)) {
+    await env.APPS.delete(key);
+    return gone();
+  }
   return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
 }
