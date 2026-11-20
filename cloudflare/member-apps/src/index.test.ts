@@ -361,6 +361,16 @@ describe("serving in path mode", () => {
     expect((await get(`${PATH_HOST}/my-app/assets/old-hash.js`)).status).toBe(404);
   });
 
+  it("keeps the predecessor and its assets when a commit is repeated for the live version", async () => {
+    await deploy("my-app", "v2", { "index.html": "two", "assets/old-hash.js": "old" });
+    await deploy("my-app", "v3", { "index.html": "three", "assets/new-hash.js": "new" });
+    expect((await commit("my-app", "v3", 2)).status).toBe(200);
+    expect((await commit("my-app", "v3", 2)).status).toBe(200);
+    const live = JSON.parse(new TextDecoder().decode(bucket.objects.get("apps/my-app/live.json")!.bytes));
+    expect(live).toMatchObject({ version: "v3", previous: "v2" });
+    expect(await (await get(`${PATH_HOST}/my-app/assets/old-hash.js`)).text()).toBe("old");
+  });
+
   it("answers 404 when live.json is corrupt or names a bad version", async () => {
     await bucket.put("apps/my-app/live.json", "{");
     expect((await get(`${PATH_HOST}/my-app/`)).status).toBe(404);

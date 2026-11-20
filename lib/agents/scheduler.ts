@@ -187,14 +187,10 @@ export async function settleRun(db: Db, runId: string, deps?: SchedulerDeps | Pr
     .innerJoin(agentSandboxes, eq(agentSandboxes.id, agentRuns.sandboxRowId))
     .where(and(eq(agentRuns.id, runId), inArray(agentRuns.status, ["done", "failed", "cancelled"])));
   if (!held) return;
-  const [{ others }] = await db
-    .select({ others: sql<number>`count(*)`.mapWith(Number) })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.sandboxRowId, held.box.id), sql`${agentRuns.id} <> ${runId}`));
   const d = await (deps ?? (await import("./provider")).defaultSchedulerDeps());
   const now = d.now?.() ?? new Date();
   const gone = d.provider.name === "fake" || held.box.expiresAt.getTime() <= now.getTime();
-  if (others > 0 && !gone && held.run.tenantSlot !== null) {
+  if (!gone && held.run.tenantSlot !== null) {
     try {
       const result = await d.provider.exec(held.box.providerId, removeTenantScript(runId, held.run.tenantSlot), { user: "root", timeoutMs: 30_000 });
       if (result.exitCode !== 0) throw new Error(`tenant removal exited with ${result.exitCode}: ${result.stderr.slice(-500)}`);

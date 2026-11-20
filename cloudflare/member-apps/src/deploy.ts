@@ -28,12 +28,11 @@ async function deleteKeys(env: Env, keys: string[]): Promise<void> {
   for (let i = 0; i < keys.length; i += DELETE_BATCH) await env.APPS.delete(keys.slice(i, i + DELETE_BATCH));
 }
 
-async function currentVersion(env: Env, slug: string): Promise<string | null> {
+async function liveManifest(env: Env, slug: string): Promise<Partial<LiveManifest> | null> {
   const live = await env.APPS.get(liveKey(slug));
   if (!live) return null;
   try {
-    const manifest = JSON.parse(await live.text()) as Partial<LiveManifest>;
-    return typeof manifest.version === "string" ? manifest.version : null;
+    return JSON.parse(await live.text()) as Partial<LiveManifest>;
   } catch {
     return null;
   }
@@ -47,6 +46,11 @@ async function wipe(env: Env, slug: string): Promise<number> {
   const keys = [...(await listAll(env.APPS, appPrefix(slug))), ...(await listAll(env.APPS, privatePrefix(slug)))].map((o) => o.key);
   await deleteKeys(env, [liveKey(slug), ...keys.filter((k) => k !== liveKey(slug))]);
   return keys.length;
+}
+
+async function currentVersion(env: Env, slug: string): Promise<string | null> {
+  const version = (await liveManifest(env, slug))?.version;
+  return typeof version === "string" ? version : null;
 }
 
 /** Checks the bearer deploy token. A token for another app is a 403, a missing or bad one a 401. */
@@ -120,8 +124,11 @@ async function commit(request: Request, env: Env, requestUrl: URL, slug: string,
     return problem(409, "source_missing", "No source is saved for this version. Save it with PUT /_source/<slug>/<version>, then commit.");
   }
 
-  const previous = await currentVersion(env, slug);
-  const manifest: LiveManifest = { version, ...(previous && previous !== version ? { previous } : {}), files, bytes, deployedAt: new Date().toISOString() };
+  // Committing the version that is already live again (a client retrying after a lost answer) keeps its predecessor.
+  const live = await liveManifest(env, slug);
+  const carried = live?.version === version ? live.previous : live?.version;
+  const previous = typeof carried === "string" ? carried : null;
+  const manifest: LiveManifest = { version, ...(previous ? { previous } : {}), files, bytes, deployedAt: new Date().toISOString() };
   await env.APPS.put(liveKey(slug), JSON.stringify(manifest), { httpMetadata: { contentType: "application/json" } });
   if (await isDeleted(env, slug)) {
     await wipe(env, slug);
