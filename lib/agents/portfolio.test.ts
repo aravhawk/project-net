@@ -83,6 +83,21 @@ describe("checkAnswer", () => {
     expect(broken("resume", [{ text: "Tested the timer with 12 people.", sources: ["S1"] }, { text: "Added the start button.", sources: ["S2"] }])).toEqual([]);
   });
 
+  it("compares whole numbers, so a date or a longer number does not vouch for a part of it", () => {
+    const dated: PortfolioSource[] = [{ id: "S1", kind: "project", label: "Study timer", text: "Published: 2026-11-19\nBody: Used by 1,200 students, 3.5 hours a week.", url: null }];
+    const check = (text: string) => {
+      const checked = checkAnswer(job("common_app", { sources: dated }), answer([{ text, sources: ["S1"] }]));
+      return checked.ok ? [] : checked.violations;
+    };
+    expect(check("Built a timer for 20 people.").join(" ")).toContain("20");
+    expect(check("Built a timer for 19 people.")).toEqual([]);
+    expect(check("Built a timer for 1200 students.")).toEqual([]);
+    expect(check("Built a timer for 200 students.").join(" ")).toContain("200");
+    expect(check("Built a timer for 3 students.").join(" ")).toContain("3");
+    expect(check("Cut study time by 3.5 hours.")).toEqual([]);
+    expect(check("Shipped in 2026.")).toEqual([]);
+  });
+
   it("holds each Common App line to 150 characters", () => {
     expect(broken("common_app", [{ text: "a".repeat(151), sources: ["S1"] }])).toContain("Line 1 is 151 characters. The most is 150.");
     expect(broken("common_app", [{ text: "a".repeat(150), sources: ["S1"] }])).toEqual([]);

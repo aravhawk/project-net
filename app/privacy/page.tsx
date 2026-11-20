@@ -84,7 +84,7 @@ export default function PrivacyPage() {
             model gateway and the makers behind it (see below) the text of the projects you chose, their updates, and,
             when you connected GitHub and linked a public repository you own from a project, the first line of its latest
             commit messages. The draft, the list of what it came from and your note about what it is for stay in the
-            run&rsquo;s record on your account until you delete the run or the account. We do not send other members&rsquo;
+            run&rsquo;s record on your account until you delete your account; there is no way to delete a single run. We do not send other members&rsquo;
             projects, private repositories or anything you did not choose.
           </p>
           <p>

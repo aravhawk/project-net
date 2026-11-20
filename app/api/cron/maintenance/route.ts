@@ -5,9 +5,11 @@ import { accountPurgeDeps } from "@/lib/account/purge-deps";
 import { defaultSchedulerDeps } from "@/lib/agents/provider";
 import { maintainAgentRuns } from "@/lib/agents/scheduler";
 import { agentsMode } from "@/lib/agents/env";
+import { resumeQueuedPortfolios } from "@/lib/agents/portfolio-run";
 import { getDb } from "@/lib/db";
 import { rateLimits } from "@/lib/db/schema";
 import { cronSecret } from "@/lib/env";
+import { getGithubClient } from "@/lib/github/app";
 import { expireInvites } from "@/lib/invites/service";
 import { deliverPushes } from "@/lib/push/deliver";
 import { retryPendingUploads } from "@/lib/uploads/service";
@@ -29,7 +31,7 @@ function authorized(req: Request) {
  * flips expired invites, purges accounts whose 30 day deletion grace period is over (lib/account/deletion.ts), and
  * prunes rate-limit windows older than two days, and sends or retries push notifications the after-response sender
  * missed (lib/push/deliver.ts), and keeps the builder agent queue moving: fails overdue runs, frees finished runs' sandbox
- * places and starts what now fits (lib/agents/scheduler.ts). Each step is isolated so one failure doesn't block the rest.
+ * places and starts what now fits (lib/agents/scheduler.ts), then starts the Portfolio drafts that waited for the shared pool (lib/agents/portfolio-run.ts). Each step is isolated so one failure doesn't block the rest.
  */
 export async function GET(req: Request) {
   if (!authorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -50,6 +52,7 @@ export async function GET(req: Request) {
   await step("accountsPurged", () => purgeDueAccounts(db, accountPurgeDeps));
   await step("pushes", () => deliverPushes(db));
   if (agentsMode() !== "off") await step("agentRuns", async () => maintainAgentRuns(db, defaultSchedulerDeps()));
+  if (agentsMode() !== "off") await step("portfolios", () => resumeQueuedPortfolios(db, getGithubClient()));
   await step("rateLimitsPruned", async () => {
     const rows = await db
       .delete(rateLimits)

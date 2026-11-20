@@ -132,7 +132,8 @@ Launch Kit turns on when all five `GITHUB_APP_*` variables are set as well; with
 
 - **Pool.** Each member gets 2.25% of the Go pool a month and 10% stays in reserve, so one plan serves 40 members. New runs queue when the pool used more than 16% in the last five hours.
 - **Sandboxes.** E2B Hobby allows ten sandboxes at once and one hour each. When all ten are busy (or E2B refuses one), a run joins a sandbox with a free place and at least 25 minutes left, up to two runs per sandbox, so 20 at once. Past that, runs wait and the interface says "High load". Shared sandboxes isolate by Linux user, which is weaker than separate machines: fine for a friends test, revisit before opening wider.
-- **Maintenance.** The ten minute cron (`cron-maintenance`) fails overdue runs, frees places and starts queued runs, so builds keep moving even if a request was lost.
+- **Maintenance.** The ten minute cron (`cron-maintenance`) fails overdue runs, frees places and starts queued runs, so builds keep moving even if a request was lost. It also starts Portfolio drafts that waited for the pool.
+- **Portfolio drafts.** A draft runs in the LLM proxy Worker, but a Netlify server action stops at 60 seconds and the Worker keeps working only about 30 seconds after its caller hangs up. So the action hands the job to the Netlify background function `portfolio-background` (`netlify/functions`, up to 15 minutes, deployed with the site, no new service or variable beyond `LLM_PROXY_URL`, `AGENT_PROXY_SECRET` and the site URL Netlify provides), which holds the line to the Worker until the draft is done. Background functions are included on Netlify's credit based plans, free included.
 
 ## Search consoles
 

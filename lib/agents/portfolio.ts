@@ -153,7 +153,7 @@ export type Checked = { ok: true; lines: PortfolioLine[] } | { ok: false; violat
 
 /**
  * Checks a model answer against the job. Returns the lines when every rule holds, or each broken rule in plain words
- * so the model can be told once what to fix. A number in a line must appear in a source the line cites.
+ * so the model can be told once what to fix. A number in a line must appear as a whole number in a source the line cites.
  */
 export function checkAnswer(job: PortfolioJob, answer: string): Checked {
   const data = extractJson(answer);
@@ -175,8 +175,8 @@ export function checkAnswer(job: PortfolioJob, answer: string): Checked {
     if (text.includes("!")) violations.push("Line " + n + " has an exclamation mark.");
     if (EMOJI.test(text)) violations.push("Line " + n + " has an emoji.");
     if (job.format === "resume" && FIRST_PERSON.test(text)) violations.push("Line " + n + " uses I, my or me.");
-    const support = cited.map((id) => byId.get(id)?.text ?? "").join("\n").replace(/,/g, "");
-    const unsupported = numbersIn(text).filter((num) => !support.includes(num));
+    const supported = new Set(numbersIn(cited.map((id) => byId.get(id)?.text ?? "").join("\n")));
+    const unsupported = numbersIn(text).filter((num) => !supported.has(num));
     if (unsupported.length) violations.push("Line " + n + " has the number " + unsupported.join(", ") + ", which the sources it cites do not contain.");
     lines.push({ text, sources: [...new Set(cited.filter((id) => byId.has(id)))] });
   });

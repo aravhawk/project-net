@@ -379,7 +379,9 @@ async function sendEvents(env: Env, runId: string, events: unknown[]): Promise<v
 /**
  * Runs a Portfolio draft (docs/agents.md 7a: no sandbox). The app sends the member's sources, this Worker makes the model
  * call under the run's budget and posts the run's events back. The response stays open with a newline every few seconds
- * until the job ends, so the invocation lives as long as the app is listening; `waitUntil` covers an app that hangs up.
+ * until the job ends, so the invocation lives as long as the caller is listening. The caller is the app's Netlify
+ * background function (netlify/functions/portfolio-background.mts, up to 15 minutes), not a server action; `waitUntil`
+ * covers a caller that hangs up, for at most 30 more seconds.
  */
 async function handlePortfolio(request: Request, env: Env, ctx: WorkerContext, runId: string): Promise<Response> {
   const raw = await readLimited(request, MAX_PORTFOLIO_BODY_BYTES);

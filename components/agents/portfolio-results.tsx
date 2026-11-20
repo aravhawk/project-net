@@ -28,6 +28,21 @@ function SourceChip({ id, source }: { id: string; source: PortfolioDraft["source
   );
 }
 
+/** A source's name in the Sources list, as a link to the entry or commit when it has an address. */
+function SourceLink({ source }: { source: PortfolioDraft["sources"][number] }) {
+  const className = "text-ink underline decoration-rule-strong underline-offset-2 hover:decoration-ink";
+  if (!source.url) return <span>{source.label}</span>;
+  return source.url.startsWith("/") ? (
+    <Link href={source.url} className={className}>
+      {source.label}
+    </Link>
+  ) : (
+    <a href={source.url} target="_blank" rel="noopener noreferrer" className={className}>
+      {source.label}
+    </a>
+  );
+}
+
 /**
  * The finished Portfolio draft: every line with its length against the format's limit, the sources it came from as
  * links, and a copy button. "Save as PDF" prints only the block marked pn-print (see globals.css).
@@ -95,7 +110,7 @@ export function PortfolioResults({ artifacts, target }: { artifacts: ArtifactVie
           {draft.sources.map((s) => (
             <li key={s.id} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[13px] text-ink-2">
               <span className="font-mono text-[12px] text-ink-3">{s.id}</span>
-              <span>{s.label}</span>
+              <SourceLink source={s} />
               {s.url && !s.url.startsWith("/") ? <span className="hidden font-mono text-[12px] text-ink-3 print:inline">{s.url}</span> : null}
             </li>
           ))}
