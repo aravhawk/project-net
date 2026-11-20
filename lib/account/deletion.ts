@@ -1,6 +1,7 @@
 import "server-only";
 import { and, count, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
+import { releaseAppSlugs } from "@/lib/agents/app-slugs";
 import { lockWeekendsOf, settleBeforeErasure } from "@/lib/agents/weekends";
 import { lockMemberInstallation, queueRevocation, settleRevocation } from "@/lib/github/revocations";
 import {
@@ -196,6 +197,8 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
     .from(agentRuns)
     .where(and(eq(agentRuns.userId, userId), isNotNull(agentRuns.appSlug)));
   for (const { slug } of appSlugs) await deps.deleteApp(slug!);
+  // The addresses are held for a while before anyone else can take them (lib/agents/app-slug.ts), with no link left to the member.
+  await releaseAppSlugs(tx, userId);
 
   // ---- the identity provider account (already gone is fine)
   if (user.identityId && !user.identityId.startsWith("dev:")) await deps.deleteIdentity(user.identityId);

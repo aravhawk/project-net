@@ -1,7 +1,7 @@
 import { isLaunchKitArtifactName } from "../../../lib/agents/limits";
 import { verifyBody, verifyToken } from "../../../lib/agents/signing";
 import { appUrl, contentTypeFor } from "./serve";
-import { isValidSlug } from "./slug";
+import { isAppSlug, isArtifactSlug } from "./slug";
 import {
   appPrefix,
   artifactPrefix,
@@ -19,6 +19,7 @@ import {
   problem,
   readLimited,
   sourceKey,
+  TOMBSTONE_TTL_MS,
   tombstoneKey,
   VERSION_PATTERN,
   type Env,
@@ -42,7 +43,20 @@ async function liveManifest(env: Env, slug: string): Promise<Partial<LiveManifes
   }
 }
 
-const isDeleted = async (env: Env, slug: string) => Boolean(await env.APPS.head(tombstoneKey(slug)));
+/**
+ * True while a tombstone for the slug is in force. A tombstone only has to outlast the deploy tokens of the deleted app, which
+ * last under an hour, but the app holds the name for SLUG_HOLD_DAYS before anyone can claim it again (lib/agents/app-slugs.ts),
+ * so once a tombstone is older than that the slug belongs to its new owner: it is removed and no longer refuses writes.
+ * An unreadable time counts as deleted.
+ */
+async function isDeleted(env: Env, slug: string): Promise<boolean> {
+  const tombstone = await env.APPS.get(tombstoneKey(slug));
+  if (!tombstone) return false;
+  const at = Date.parse(await tombstone.text());
+  if (!Number.isFinite(at) || Date.now() - at <= TOMBSTONE_TTL_MS) return true;
+  await env.APPS.delete(tombstoneKey(slug));
+  return false;
+}
 const gone = () => problem(410, "app_deleted", "This app was deleted, so nothing more can be saved for it.");
 
 /** Removes everything stored for an app except its tombstone: its files, saved source and Launch Kit artifacts. */
@@ -191,8 +205,9 @@ export async function handleDeploy(request: Request, env: Env, requestUrl: URL, 
   const parts = rest.split("/");
   if (parts.length === 2 && parts[1] === "") parts.pop();
   const [slug, version, ...fileParts] = parts;
-  if (!isValidSlug(slug)) return problem(400, "invalid_slug", "The slug is not allowed.");
   const route = parts.length === 1 ? "delete" : fileParts.length === 1 && fileParts[0] === "commit" ? "commit" : "upload";
+  // A signed delete also removes the artifacts of a Launch Kit address; nothing else may be written to one.
+  if (!isAppSlug(slug) && !(route === "delete" && isArtifactSlug(slug))) return problem(400, "invalid_slug", "The slug is not allowed.");
   const method = { delete: "DELETE", commit: "POST", upload: "PUT" }[route];
   if (request.method !== method) return problem(405, "method_not_allowed", `Use ${method}.`, { allow: method });
 
@@ -221,7 +236,7 @@ export async function handleSource(request: Request, env: Env, rest: string): Pr
   const parts = rest.split("/");
   if (parts.length === 2 && parts[1] === "") parts.pop();
   const [slug, version] = parts;
-  if (!isValidSlug(slug)) return problem(400, "invalid_slug", "The slug is not allowed.");
+  if (!isAppSlug(slug)) return problem(400, "invalid_slug", "The slug is not allowed.");
   if (parts.length > 2) return problem(404, "not_found", "There is nothing at this address.");
   const method = parts.length === 1 ? "GET" : "PUT";
   if (request.method !== method) return problem(405, "method_not_allowed", `Use ${method}.`, { allow: method });
@@ -256,7 +271,7 @@ export async function handleSource(request: Request, env: Env, rest: string): Pr
  */
 export async function handleArtifact(request: Request, env: Env, rest: string): Promise<Response> {
   const [slug, name, ...extra] = rest.split("/");
-  if (!isValidSlug(slug)) return problem(400, "invalid_slug", "The slug is not allowed.");
+  if (!isArtifactSlug(slug)) return problem(400, "invalid_slug", "The slug is not allowed.");
   if (extra.length > 0 || !isLaunchKitArtifactName(name)) return problem(400, "invalid_name", "The file name is not allowed.");
   if (request.method !== "PUT" && request.method !== "GET") return problem(405, "method_not_allowed", "Use GET or PUT.", { allow: "GET, PUT" });
   const denied = await checkToken(request, env, slug, "artifact");

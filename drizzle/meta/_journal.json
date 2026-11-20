@@ -113,6 +113,13 @@
       "when": 1795132993866,
       "tag": "0015_agents_reserve_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795156273885,
+      "tag": "0016_agents_app_slugs",
+      "breakpoints": true
     }
   ]
 }

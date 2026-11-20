@@ -24,6 +24,7 @@ export function AgentComposer({
   onStop,
   running = false,
   disabled = false,
+  canSubmit = true,
   placeholder = "What should it do?",
   submitLabel = "Send",
   attachments = [],
@@ -40,6 +41,8 @@ export function AgentComposer({
   onStop?: () => void;
   running?: boolean;
   disabled?: boolean;
+  /** False holds back sending for a reason the caller shows itself, like an address that is not free yet. */
+  canSubmit?: boolean;
   placeholder?: string;
   submitLabel?: string;
   attachments?: readonly ComposerAttachment[];
@@ -54,7 +57,7 @@ export function AgentComposer({
   const inputId = useId();
   const area = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const canSend = !disabled && !running && value.trim().length > 0;
+  const canSend = !disabled && !running && canSubmit && value.trim().length > 0;
 
   useLayoutEffect(() => {
     const el = area.current;

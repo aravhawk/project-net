@@ -37,6 +37,7 @@ const PROBES: ((sql: Sql) => Promise<boolean>)[] = [
   async (sql) => exists(sql, "select to_regclass('public.github_installations') as t"),
   async (sql) => exists(sql, "select to_regclass('public.build_weekends') as t"),
   async (sql) => exists(sql, "select to_regclass('public.reserve_grants') as t"),
+  async (sql) => exists(sql, "select to_regclass('public.app_slugs') as t"),
 ];
 
 async function exists(sql: Sql, query: string): Promise<boolean> {

@@ -2,7 +2,7 @@
 
 Production runs on **Netlify** (the app, functions, edge middleware and scheduled functions) with **Neon** (Postgres), **Clerk** (sign-in), **Resend** (email), **OpenAI** (image moderation) and **Cloudflare** (the media hostname). Every variable is documented in [`.env.example`](../.env.example).
 
-The domains: `theprojectnet.com` is the site. `joinpn.com` is hosted entirely on Cloudflare: it redirects to the site, serves images at `media.joinpn.com`, and sends email.
+The domains: `theprojectnet.com` is the site. `joinpn.com` is hosted entirely on Cloudflare: it redirects to the site, serves images at `media.joinpn.com`, sends email, and serves each member's app at `<slug>.joinpn.com`.
 
 ## Order of work
 
@@ -85,6 +85,7 @@ Cloudflare's free CSAM Scanning Tool hashes images **as they enter Cloudflare's 
    - `CNAME` `media` to `theprojectnet.netlify.app`: **DNS only** until Netlify shows HTTPS provisioned for `media.joinpn.com`, then **Proxied**.
    - `A` `@` to `192.0.2.1` and `CNAME` `www` to `joinpn.com`, both **Proxied** (placeholders so Cloudflare can answer the redirect).
    - Resend and Email Routing records: **DNS only**.
+   - Member apps: `AAAA` `*` to `100::`, **Proxied** (see [Member app addresses](#member-app-addresses)). Every record you add to this zone needs its label in `RESERVED_SLUGS` (`lib/agents/app-slug.ts`) in the same change.
 3. **Redirect rule:** hostname is `joinpn.com` or `www.joinpn.com` redirects (301, preserve query string) to `concat("https://theprojectnet.com", http.request.uri.path)`. It must not match `media.joinpn.com`. The path must be kept: with `INVITE_LINK_BASE_URL=https://joinpn.com`, an invitation link is `https://joinpn.com/PN-XXXX-XXXX`, which Cloudflare sends to `https://theprojectnet.com/PN-XXXX-XXXX`, and the app (`proxy.ts`) sends on to `/join/PN-XXXX-XXXX`. Check `curl -sI https://joinpn.com/PN-TEST-0000` answers a redirect whose `location` ends in `/PN-TEST-0000`, and only then set the variable. A rule that redirects to a fixed URL drops the code.
 4. **SSL/TLS:** mode **Full (strict)**. Leave "Always Use HTTPS" off and do not redirect `media.joinpn.com`, because Netlify renews its certificate over HTTP.
 5. **Cache rule** for hostname `media.joinpn.com`: eligible for cache, Edge TTL "use cache-control header if present, bypass cache if not", Browser TTL "respect origin", and leave the **query string in the cache key** (the signature lives there).
@@ -106,7 +107,7 @@ Optional. Without the variables below the build pages say agents are not availab
 1. **OpenCode Go.** Subscribe to one Go plan and create an API key. In the workspace settings set **Privacy Regions** to Global and turn on **Allow paid endpoints that train on request data** (several of the models are served by endpoints that train; `/privacy` and `/terms` already say so). Without that setting some models answer 403.
 2. **E2B.** Create an account (Hobby is free with a one time $100 credit: one hour per sandbox, ten at once), create an API key, then build the runner and the template once: `pnpm --dir sandbox/runner install --frozen-lockfile && pnpm --dir sandbox/runner build`, then `E2B_API_KEY=<key> pnpm tsx sandbox/template/build.ts` (details in `sandbox/template/README.md`).
 3. **Cloudflare.** Free plan, one account. Deploy the two Workers from `cloudflare/llm-proxy` and `cloudflare/member-apps` following each README (`wrangler login`, `r2 bucket create pn-member-apps`, `wrangler secret put`, `wrangler deploy`). Both get the same `AGENT_PROXY_SECRET`.
-4. **Apps address.** Choose between a path on the free `workers.dev` address (`APPS_MODE=path`, free, but every app shares one browser origin) and per app subdomains on a domain you buy (`APPS_MODE=subdomain`, about $10 a year). Use a registrable domain that is not `theprojectnet.com` or `joinpn.com`. For subdomains, add a wildcard DNS record and a route `*.<domain>/*` to the member-apps Worker.
+4. **Apps address.** Production serves apps at `https://<slug>.joinpn.com` (`APPS_MODE=subdomain`, `APPS_DOMAIN=joinpn.com`); the steps are in [Member app addresses](#member-app-addresses). `APPS_MODE=path` serves `https://<worker>.<account>.workers.dev/<slug>/` for development, but every app then shares one browser origin.
 5. **Netlify.** Set the variables below, all with the Functions scope and Production context only. Deploy previews do not run the app.
 6. **Check.** The deploy log shows `Builder agents: on`. Start a build as a member and watch it reach the preview.
 7. **Launch Kit (optional).** Register a GitHub App under the account that should own it (Settings, Developer settings, GitHub Apps, New). Name it "Project Network"; Homepage URL the app's URL. Callback URL `<app url>/api/github/app/callback` and turn on **Request user authorization (OAuth) during installation** (this is how the app proves a member owns an installation; leave Setup URL empty). Turn **Webhook** off. Repository permissions: **Contents** read and write, **Pull requests** read and write, Metadata read. No account permissions. Where can this app be installed: **Any account**. Then generate a client secret and a private key, and set the five `GITHUB_APP_*` variables on Netlify (Production only, Functions scope). In the member-apps R2 bucket add a lifecycle rule that deletes objects under the `artifacts/` prefix after 30 days (`cloudflare/member-apps/README.md`); the privacy page promises it. Rebuild the sandbox template (`sandbox/template/README.md`) so it carries ffmpeg, which the demo GIF needs.
@@ -119,7 +120,7 @@ Optional. Without the variables below the build pages say agents are not availab
 | `E2B_API_KEY`, `E2B_TEMPLATE` | Netlify | Sandbox vendor key and template name (default `pn-builder`) |
 | `LLM_PROXY_URL` | Netlify | URL of the LLM proxy Worker |
 | `APPS_WORKER_URL` | Netlify | URL of the member-apps Worker (the deploy address) |
-| `APPS_DOMAIN`, `APPS_MODE` | Netlify, member-apps Worker | Where apps are served; `subdomain` (default) or `path`. The app's content security policy lets the run page frame this address and `https://*.e2b.app` (the sandbox's preview host), so nothing else needs configuring |
+| `APPS_DOMAIN`, `APPS_MODE` | Netlify (all contexts), member-apps Worker (`wrangler.toml`) | Where apps are served: `joinpn.com` and `subdomain` in production; `path` (with the workers.dev host as the domain) for development. The app's content security policy lets the run page frame this address and `https://*.e2b.app` (the sandbox's preview host), so nothing else needs configuring |
 | `OPENCODE_GO_API_KEY` | LLM proxy Worker only | The Go key. Never on Netlify, never in a sandbox |
 | `PN_APP_URL`, `GO_BASE_URL` | LLM proxy Worker (vars) | The app's URL (for the signed calls back) and Go's base URL |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | Netlify only | The PN GitHub App for Launch Kit. The private key never reaches a sandbox or a Worker; a sandbox only gets a one hour token that reads one repository |
@@ -127,6 +128,23 @@ Optional. Without the variables below the build pages say agents are not availab
 | `PN_AGENT_REPLAY_SPEED` | development | Speed of the fake sandbox's recorded run |
 
 The app needs all five of `E2B_API_KEY`, `AGENT_PROXY_SECRET`, `LLM_PROXY_URL`, `APPS_WORKER_URL` and `APPS_DOMAIN` (the host apps are served from, in either mode) to turn agents on. A partial set is reported as a warning at startup and leaves agents off. Launch Kit also needs all five `GITHUB_APP_*` variables. Without them the hub hides it and `/build/launch-kit` says it is not available yet.
+
+### Member app addresses
+
+A member's app lives at `https://<slug>.joinpn.com`. The slug comes from the name the member picks on the build form (lowercased, hyphenated, 3 to 39 characters), is unique across all members, and may not be a reserved name. The member sees a live "free or taken" check and renames the address, not the project. A name freed by a deleted app or account is held for 30 days (`SLUG_HOLD_DAYS` in `lib/agents/app-slug.ts`) before anyone else can take it. The `app_slugs` table (migration 0016) is the ownership record: the app mints a deploy token only for a slug the run's owner holds, so the name alone grants nothing. Edits keep their slug, a remix gets a new one, and Launch Kit artifacts use their own `lk-` namespace.
+
+**Cookies.** The app and sign-in stay on `theprojectnet.com`. Member code runs on `*.joinpn.com`, a different registrable domain, so it can never read or set the app's cookies. Never move the app or sign-in onto `joinpn.com`, and never put anything on that domain that relies on cookies (a member app can set cookies for the whole of `joinpn.com`).
+
+**Reserved names.** `RESERVED_SLUGS` in `lib/agents/app-slug.ts` is the one list, used by the app and the Worker. It holds everything in the `joinpn.com` zone, including `send` (a live CNAME to `send.forge.rmta.net` for mail, which an app named `send` would shadow) and `www`. **Any new DNS record in the `joinpn.com` zone must be added to that list, and to the zone list in `lib/agents/app-slug.test.ts`, in the same change.**
+
+**Steps after the migration and this code are deployed** (by hand, in this order):
+
+1. **Cloudflare DNS** (`joinpn.com`): add a record of type `AAAA`, name `*`, content `100::`, **Proxied**. Your existing records (`media`, `www`, the apex, mail) are more specific and keep winning.
+2. **Worker route and vars.** Both are in `cloudflare/member-apps/wrangler.toml`: the route `*.joinpn.com/*` on zone `joinpn.com`, `APPS_MODE=subdomain` and `APPS_DOMAIN=joinpn.com`. Run `npx wrangler deploy` from `cloudflare/member-apps` to apply them. (To do it in the dashboard instead: Workers & Pages > pn-member-apps > Settings > Domains & Routes > add route `*.joinpn.com/*`, zone `joinpn.com`; then Variables > `APPS_MODE=subdomain`, `APPS_DOMAIN=joinpn.com`. Keep `wrangler.toml` identical, or the next `wrangler deploy` undoes it.)
+3. **Netlify** (Site configuration > Environment variables, all contexts, Functions scope): `APPS_MODE=subdomain` and `APPS_DOMAIN=joinpn.com`. Redeploy so the new values and migration 0016 are live.
+4. **Check:** build an app and open `https://<slug>.joinpn.com/`; images at `https://media.joinpn.com` still load; `https://send.joinpn.com` is untouched (DNS only, never reaches the Worker); `https://joinpn.com/` still redirects to the app.
+
+Apps built before this change keep their old `<word>-<hex>` addresses, and the migration records their owners.
 
 ### Limits to know
 

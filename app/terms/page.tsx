@@ -95,7 +95,7 @@ export default function TermsPage() {
             What an agent makes is yours, and you are responsible for it as if you had written it. Your prompts and code
             are processed by the model gateway and the makers of the models behind it, and Meta may use them to train
             its models. An app is served at a public address that anyone with the link can open, so do not put secrets or
-            other people’s private information in it. We may take an app down, and may remove builds that break the rules
+            other people’s private information in it. The address of your app is a name you pick, and each address belongs to one member, first come first served. Do not pick one that passes as another person, project or the network itself. We may take an app down, take back an address that does, and remove builds that break the rules
             below. Generated code can be wrong or insecure. Check it before you rely on it.
           </p>
           <p>

@@ -8,6 +8,7 @@ import type { Db } from "@/lib/db/core";
 import {
   agentEvents,
   agentRuns,
+  appSlugs,
   agentSandboxes,
   appeals,
   auditLog,
@@ -615,6 +616,25 @@ describe("builder apps and their saved source", () => {
     expect([...d.apps].sort()).toEqual(["pomodoro-bbbbbb", "study-timer-aaaaaa"]);
     expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, member.id))).toEqual([]);
     expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, other.id))).toHaveLength(1);
+  });
+
+  it("frees the member's addresses with no owner left, holds them, and keeps everyone else's", async () => {
+    const member = await makeUser(db, { deletionRequestedAt: daysAgo(31) });
+    const other = await makeUser(db);
+    for (const [slug, userId] of [["study-timer", member.id], ["pomodoro", member.id], ["their-app", other.id]] as const) {
+      const row = await run(userId, slug);
+      await db.insert(appSlugs).values({ slug, userId, runId: row.id });
+    }
+    const failing = { ...deps(), deleteApp: async (slug: string) => { if (slug === "pomodoro") throw new Error("apps worker down"); } };
+    expect(await purgeDueAccounts(db, failing)).toEqual({ purged: 0, failed: 1 });
+    expect((await db.select().from(appSlugs).where(eq(appSlugs.userId, member.id))).map((r) => r.releasedAt)).toEqual([null, null]);
+
+    expect(await purgeAccount(db, member.id, deps())).toBe("purged");
+    const rows = Object.fromEntries((await db.select().from(appSlugs)).map((r) => [r.slug, r]));
+    expect(rows["study-timer"]).toMatchObject({ userId: null, runId: null });
+    expect(rows["pomodoro"]).toMatchObject({ userId: null, runId: null });
+    expect(rows["study-timer"].releasedAt).toBeInstanceOf(Date);
+    expect(rows["their-app"]).toMatchObject({ userId: other.id, releasedAt: null });
   });
 
   it("keeps the runs that name an app, and the account, until the Worker has deleted it, then finishes on a retry", async () => {

@@ -6,10 +6,11 @@
 
 import { handleArtifact, handleDeploy, handleSource } from "./deploy";
 import { notFound, serveApp } from "./serve";
+import { RESERVED_SLUGS } from "./slug";
 import type { Env } from "./types";
 
 export type { Env, R2BucketLike } from "./types";
-export { isValidSlug, RESERVED_SLUGS } from "./slug";
+export { isAppSlug, isArtifactSlug, RESERVED_SLUGS } from "./slug";
 
 const DEPLOY_PREFIX = "/_deploy/";
 const SOURCE_PREFIX = "/_source/";
@@ -29,6 +30,8 @@ const worker = {
       const host = url.hostname.toLowerCase();
       if (host.endsWith(`.${domain}`)) {
         const slug = host.slice(0, -(domain.length + 1));
+        // The route `*.<domain>/*` also catches our own proxied hosts (media, www). Those go to their origin as if this Worker were not here.
+        if (RESERVED_SLUGS.has(slug)) return fetch(request);
         return slug.includes(".") ? notFound(env) : serveApp(request, env, slug, url.pathname);
       }
       if (url.pathname.startsWith(DEPLOY_PREFIX)) return handleDeploy(request, env, url, url.pathname.slice(DEPLOY_PREFIX.length));

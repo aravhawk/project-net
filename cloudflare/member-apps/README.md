@@ -15,10 +15,18 @@ A request for `/<path>` reads `live.json` for the version, then the file. A path
 
 ## Serving modes
 
-- `APPS_MODE = "path"`: `https://<worker>.<account>.workers.dev/<slug>/<path>`. Free, nothing to buy. Member apps share the workers.dev origin, so one app can read another app's browser storage. Use subdomain mode before opening this up to members.
-- `APPS_MODE = "subdomain"`: `https://<slug>.<APPS_DOMAIN>/<path>`. Each app gets its own origin. It needs a domain on Cloudflare, separate from `theprojectnet.com` and `joinpn.com`.
+- `APPS_MODE = "subdomain"` (production, what `wrangler.toml` says): `https://<slug>.joinpn.com/<path>`. Each app gets its own origin, and because `joinpn.com` is a different registrable domain from the app (`theprojectnet.com`), member code can never read or set the app's cookies. Never move the app or sign-in onto `joinpn.com`, and never put anything on `joinpn.com` that relies on cookies.
+- `APPS_MODE = "path"` (development): `https://<worker>.<account>.workers.dev/<slug>/<path>`. Free, nothing to set up. Member apps share the workers.dev origin, so one app can read another app's browser storage.
 
 The deploy, source and artifact APIs live on the apex or the workers.dev host in both modes. On an app's own host `/_deploy`, `/_source` and `/_artifact` are not routed, so member code cannot reach them, and nothing under `private/` is ever served.
+
+## Addresses
+
+A slug is a DNS label of 3 to 39 characters of lowercase letters, digits and hyphens. The member picks it before the build starts; the app (not this Worker) makes it unique across members and holds it for 30 days after an app or account is deleted (`app_slugs`, `lib/agents/app-slugs.ts`). It only mints a deploy token for a slug the run's owner holds, so a name alone grants nothing here. This Worker enforces the same rules (`lib/agents/app-slug.ts`, one file for both): it refuses reserved names, a trailing or double hyphen, and the `lk-` prefix, which belongs to Launch Kit artifacts (`/_artifact` accepts only `lk-` slugs, `/_deploy` and app hosts never do).
+
+**Reserved names** are in `RESERVED_SLUGS` (`lib/agents/app-slug.ts`): the Worker's own routes, everything in the `joinpn.com` zone, and the names we may use (`send`, `www`, `media`, `clerk`, `accounts`, `mail`, `em`, `links`, `track`, `ses`, `bounce`, ...). **Any new DNS record in the `joinpn.com` zone must be added to that list, and to the zone list in `lib/agents/app-slug.test.ts`, in the same change.** `send.joinpn.com` is a live CNAME to `send.forge.rmta.net` for mail, so an app named `send` would break mail. The route `*.joinpn.com/*` also catches our proxied hosts (`media`, `www`); for a reserved name the Worker passes the request straight to that host's origin.
+
+A deleted app leaves a tombstone (`deleted/<slug>`) that refuses writes from a stale deploy token. It carries the time of the delete and stops counting after 30 days, the same hold the app puts on the name, so the next owner of the name is not refused.
 
 ## Deploy API
 
@@ -34,7 +42,7 @@ The source is kept per version, so the one `live.json` switches an app's files a
 | --- | --- | --- |
 | `AGENT_PROXY_SECRET` | secret | The same value the app and the proxy have. |
 | `APPS_MODE` | var | `path` or `subdomain`. |
-| `APPS_DOMAIN` | var | The apps domain in subdomain mode, for example `pnapps.example`. |
+| `APPS_DOMAIN` | var | The apps domain in subdomain mode: `joinpn.com`. |
 | `PN_APP_URL` | var | Origin of the app, used for `frame-ancestors`. |
 | `APPS` | R2 binding | Bucket `pn-member-apps`. |
 
@@ -52,7 +60,13 @@ npx wrangler secret put AGENT_PROXY_SECRET
 
 `wrangler deploy` prints the Worker address. Give it to the app as the apps deploy URL. In path mode, apps then live at `<that address>/<slug>/`.
 
-For subdomain mode, add the domain to Cloudflare, edit `wrangler.toml` (set `APPS_MODE = "subdomain"`, `APPS_DOMAIN`, and uncomment the `[[routes]]` block), run `npx wrangler deploy` again, and add a proxied DNS record `*` (an `AAAA` record for `100::` works) so the wildcard reaches the Worker. The apex of the domain does not match `*.<domain>`, so keep deploying through the workers.dev address.
+**Subdomain mode on `joinpn.com`.** The route and the vars are in `wrangler.toml`, so `npx wrangler deploy` applies them (set them there rather than in the dashboard: a dashboard-only var is overwritten by the next deploy). What is left by hand:
+
+1. Cloudflare dashboard, `joinpn.com` > DNS > add a record: type `AAAA`, name `*`, content `100::`, **Proxied**. (The address is a placeholder, never contacted: the Worker answers first.) Existing records (`media`, `www`, the apex, mail) are more specific and keep winning over the wildcard.
+2. Deploy: `npx wrangler deploy`. That creates the route `*.joinpn.com/*` and sets `APPS_MODE=subdomain` and `APPS_DOMAIN=joinpn.com`. Doing it in the dashboard instead (Workers & Pages > pn-member-apps > Settings > Domains & Routes, and Variables) works, but then keep `wrangler.toml` the same.
+3. Netlify: set `APPS_MODE=subdomain` and `APPS_DOMAIN=joinpn.com` (docs/deployment.md).
+
+TLS comes from Cloudflare's Universal certificate, which covers `*.joinpn.com` one level deep. The apex does not match `*.joinpn.com`, so it keeps redirecting to the app, and the app keeps deploying through the workers.dev address.
 
 ## Develop
 
