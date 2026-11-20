@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { agentRuns, type AgentRun } from "@/lib/db/schema";
 import { appsBase, getAgentProxySecret } from "./env";
+import { findRemixOrigin } from "./remix";
 import { RUN_TOKEN_TTL_SECONDS, STEP_CAPS } from "./limits";
 import type { RunnerConfig } from "./runner-config";
 import { describeTenant } from "./sandbox/tenancy";
@@ -70,6 +71,8 @@ export async function buildRunnerConfig(
 
   const remix = run.agent === "remix";
   const { slug, parentSlug } = await resolveAppSlug(db, run);
+  // A remix may wait in line while the original is hidden or blocked, and then its saved source is no longer the remixer's to read.
+  if (remix && run.parentRunId && !(await findRemixOrigin(db, run.userId, run.parentRunId))) throw new Error("The app to remix is no longer available.");
 
   const secret = getAgentProxySecret();
   const deployToken = await signToken(secret, "deploy", slug, RUN_TOKEN_TTL_SECONDS);

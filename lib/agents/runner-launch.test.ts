@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
+import { makeEntry } from "@/test/mod-fixtures";
 import type { Db } from "@/lib/db/core";
 import { agentRuns } from "@/lib/db/schema";
 import { getAgentProxySecret } from "./env";
@@ -72,7 +73,8 @@ describe("buildRunnerConfig", () => {
     const owner = await makeUser(db);
     const remixer = await makeUser(db);
     const original = await createRun(db, owner.id, { agent: "ship_it", prompt: "a study timer" }, NOW);
-    await db.update(agentRuns).set({ appSlug: "study-timer-abc123", status: "done" }).where(eq(agentRuns.id, original.id));
+    const project = await makeEntry(db, owner.id, { kind: "project", title: "Study timer" });
+    await db.update(agentRuns).set({ appSlug: "study-timer-abc123", status: "done", entryId: project.id }).where(eq(agentRuns.id, original.id));
     const remix = await createRun(db, remixer.id, { agent: "remix", prompt: "make it purple", parentRunId: original.id }, NOW);
     const config = await buildRunnerConfig(db, { ...launchInput, run: remix, slot: 0 });
     expect(config).toMatchObject({ mode: "edit", agent: "remix", caps: { steps: 80, minutes: 15 } });

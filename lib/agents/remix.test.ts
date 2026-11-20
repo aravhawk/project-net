@@ -8,6 +8,10 @@ vi.mock("@/lib/identity/screening", () => ({ screenText: () => ({ severity: "cle
 
 import { createEntry, deleteEntry } from "@/lib/entries/service";
 import { buildRemixTree, findRemixSource, linkRunToEntry, loadRemixOrigin, loadRemixTree, startRemix } from "./remix";
+import { getPublishDraft, loadRunPage } from "./run-page";
+import { buildRunnerConfig } from "./runner-launch";
+import type { SandboxProvider } from "./sandbox/types";
+import { createRun } from "./runs";
 
 let db: Db;
 let spaceId: string;
@@ -203,5 +207,121 @@ describe("remixing", () => {
     await db.transaction((tx) => linkRunToEntry(tx, grace.id, remixRun.id, remixId));
     expect(await db.select().from(remixes)).toHaveLength(1);
     expect(await db.select().from(notifications).where(eq(notifications.userId, ada.id))).toHaveLength(1);
+  });
+});
+
+
+describe("remix credit through changes", () => {
+  it("keeps the credit when an unpublished remix is changed before it is posted", async () => {
+    const ada = await mkUser("ada");
+    const grace = await mkUser("grace");
+    const run = await doneRun(ada);
+    const entryId = await publish(ada, run.id, "Tide table");
+    const remixRun = await doneRun(grace, { agent: "remix", parentRunId: run.id, appSlug: "purple-abc123" });
+    const firstEdit = await doneRun(grace, { agent: "ship_it", parentRunId: remixRun.id, appSlug: "purple-abc123" });
+    const secondEdit = await doneRun(grace, { agent: "ship_it", parentRunId: firstEdit.id, appSlug: "purple-abc123" });
+
+    const posted = await publish(grace, secondEdit.id, "Purple tide table");
+    expect(await db.select().from(remixes)).toEqual([expect.objectContaining({ entryId: posted, parentEntryId: entryId, runId: secondEdit.id, depth: 1 })]);
+    const [note] = await db.select().from(notifications).where(eq(notifications.userId, ada.id));
+    expect(note).toMatchObject({ type: "remix", actorId: grace.id, entryId: posted });
+    expect((await db.select().from(agentRuns).where(eq(agentRuns.id, secondEdit.id)))[0].entryId).toBe(posted);
+  });
+
+  it("does not credit anyone for a change to an app the member built from scratch", async () => {
+    const ada = await mkUser("ada");
+    const first = await doneRun(ada);
+    const edit = await doneRun(ada, { parentRunId: first.id });
+    await publish(ada, edit.id, "Tide table");
+    expect(await db.select().from(remixes)).toEqual([]);
+  });
+
+  it("changes a remix at the remixer's own address and offers the original's title in the draft", async () => {
+    vi.stubEnv("APPS_WORKER_URL", "https://apps-worker.example.workers.dev");
+    vi.stubEnv("APPS_DOMAIN", "pnapps.example");
+    const ada = await mkUser("ada");
+    const grace = await mkUser("grace");
+    const run = await doneRun(ada, { appSlug: "tide-aaa111" });
+    await publish(ada, run.id, "Tide table");
+    const remixRun = await doneRun(grace, { agent: "remix", parentRunId: run.id, appSlug: "purple-abc123" });
+    const edit = await createRun(db, grace.id, { agent: "ship_it", prompt: "make the buttons big", parentRunId: remixRun.id });
+    await db.update(agentRuns).set({ status: "done", appSlug: "purple-abc123", finishedAt: new Date() }).where(eq(agentRuns.id, edit.id));
+    const draft = await getPublishDraft(db, grace.id, edit.id);
+    expect(draft?.title).toBe("Tide table, remixed");
+    const queued = await createRun(db, grace.id, { agent: "ship_it", prompt: "and a dark mode", parentRunId: edit.id });
+    const config = await buildRunnerConfig(db, { run: queued, slot: 0, provider: { previewUrl: async () => null } as unknown as SandboxProvider, sandboxId: "sbx1", proxyUrl: "https://llm.example" });
+    expect(config.slug).toBe("purple-abc123");
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("the original after a remix started", () => {
+  const launchEnv = () => {
+    vi.stubEnv("APPS_WORKER_URL", "https://apps-worker.example.workers.dev");
+    vi.stubEnv("APPS_DOMAIN", "pnapps.example");
+  };
+  const provider = { previewUrl: async () => null } as unknown as SandboxProvider;
+
+  async function remixOfTide() {
+    const ada = await mkUser("ada");
+    const grace = await mkUser("grace");
+    const run = await doneRun(ada, { appSlug: "tide-aaa111" });
+    const entryId = await publish(ada, run.id, "Tide table");
+    const remix = await createRun(db, grace.id, { agent: "remix", prompt: "make it purple", parentRunId: run.id });
+    return { ada, grace, run, entryId, remix };
+  }
+
+  it("shows the original's current title and address only while the remixer may still see it", async () => {
+    const { ada, grace, entryId, remix } = await remixOfTide();
+    await db.update(agentRuns).set({ status: "done", finishedAt: new Date() }).where(eq(agentRuns.id, remix.id));
+    expect((await loadRunPage(db, grace.id, remix.id))?.remixOf).toMatchObject({ entryId, title: "Tide table", liveUrl: "https://app.example/" });
+    expect((await getPublishDraft(db, grace.id, remix.id))?.title).toBe("Tide table, remixed");
+
+    await db.update(entries).set({ title: "Renamed after the block" }).where(eq(entries.id, entryId));
+    await db.insert(blocks).values({ userId: ada.id, blockedId: grace.id });
+    expect((await loadRunPage(db, grace.id, remix.id))?.remixOf).toBeNull();
+    expect((await getPublishDraft(db, grace.id, remix.id))?.title).not.toContain("Renamed");
+
+    await db.delete(blocks);
+    await db.insert(blocks).values({ userId: grace.id, blockedId: ada.id });
+    expect((await loadRunPage(db, grace.id, remix.id))?.remixOf).toBeNull();
+
+    await db.delete(blocks);
+    await db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, entryId));
+    expect((await loadRunPage(db, grace.id, remix.id))?.remixOf).toBeNull();
+    expect((await getPublishDraft(db, grace.id, remix.id))?.title).not.toContain("Renamed");
+  });
+
+  it("does not hand a queued remix the original's source once it is hidden or blocked", async () => {
+    launchEnv();
+    try {
+      const { ada, grace, entryId, remix } = await remixOfTide();
+      const config = await buildRunnerConfig(db, { run: remix, slot: 0, provider, sandboxId: "sbx1", proxyUrl: "https://llm.example" });
+      expect(config.source?.slug).toBe("tide-aaa111");
+
+      await db.insert(blocks).values({ userId: ada.id, blockedId: grace.id });
+      await expect(buildRunnerConfig(db, { run: remix, slot: 0, provider, sandboxId: "sbx1", proxyUrl: "https://llm.example" })).rejects.toThrow("no longer available");
+      await db.delete(blocks);
+      await db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, entryId));
+      await expect(buildRunnerConfig(db, { run: remix, slot: 0, provider, sandboxId: "sbx1", proxyUrl: "https://llm.example" })).rejects.toThrow("no longer available");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps a finished remix's own files reachable after the original is hidden", async () => {
+    launchEnv();
+    try {
+      const { ada, grace, entryId, remix } = await remixOfTide();
+      await db.update(agentRuns).set({ status: "done", appSlug: "purple-abc123", finishedAt: new Date() }).where(eq(agentRuns.id, remix.id));
+      await db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, entryId));
+      await db.insert(blocks).values({ userId: ada.id, blockedId: grace.id });
+      const edit = await createRun(db, grace.id, { agent: "ship_it", prompt: "make the buttons big", parentRunId: remix.id });
+      const config = await buildRunnerConfig(db, { run: edit, slot: 0, provider, sandboxId: "sbx1", proxyUrl: "https://llm.example" });
+      expect(config.slug).toBe("purple-abc123");
+      expect(config.source?.slug).toBe("purple-abc123");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

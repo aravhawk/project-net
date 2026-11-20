@@ -20,6 +20,7 @@ import { MarkdownEditor } from "./markdown-editor";
 import { StatusControl } from "./status-control";
 import { TagsInput } from "./tags-input";
 import { haptic } from "@/lib/haptics";
+import { parseSavedDraft, serializeDraft } from "./draft-storage";
 
 export type Draft = {
   spaceId: string;
@@ -159,6 +160,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
   const [restored, setRestored] = useState(false);
   const [saved, setSaved] = useState(false);
   const [ready, setReady] = useState(false);
+  const [runId, setRunId] = useState(fromRunId);
   const formRef = useRef<HTMLFormElement>(null);
 
   const key = draftKey(viewerId, kind, base.parentId);
@@ -178,11 +180,12 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
       try {
         const raw = window.localStorage.getItem(key);
         if (raw) {
-          const parsed = JSON.parse(raw) as { draft?: Partial<Draft> };
+          const parsed = parseSavedDraft(raw);
           if (parsed.draft && !isBlank({ ...EMPTY, ...parsed.draft })) {
             // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
             setDraft({ ...base, ...parsed.draft, parentId: base.parentId || parsed.draft.parentId || "", spaceId: spaceFromUrl ? base.spaceId : (parsed.draft.spaceId ?? base.spaceId) });
             setRestored(true);
+            setRunId(parsed.runId);
           }
         }
       } catch {
@@ -200,7 +203,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
       try {
         if (isBlank(draft)) window.localStorage.removeItem(key);
         else {
-          window.localStorage.setItem(key, JSON.stringify({ draft, savedAt: Date.now() }));
+          window.localStorage.setItem(key, serializeDraft(draft, runId, Date.now()));
           setSaved(true);
         }
       } catch {
@@ -208,7 +211,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
       }
     }, 600);
     return () => window.clearTimeout(t);
-  }, [draft, key, mode, ready]);
+  }, [draft, key, mode, ready, runId]);
 
   function discardDraft() {
     try {
@@ -217,6 +220,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
       /* ignore */
     }
     setDraft(base);
+    setRunId(fromRunId);
     setRestored(false);
     setSaved(false);
     setErrors({});
@@ -249,7 +253,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
     }
     setPending(true);
     try {
-      const res = mode === "edit" && entryId ? await updateEntryAction(entryId, payload) : await createEntryAction(kind === "project" && fromRunId ? { ...payload, agentRunId: fromRunId } : payload);
+      const res = mode === "edit" && entryId ? await updateEntryAction(entryId, payload) : await createEntryAction(kind === "project" && runId ? { ...payload, agentRunId: runId } : payload);
       if (!res.ok) {
         haptic("error");
         const fields = (res as { fields?: Record<string, string> }).fields;
