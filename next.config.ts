@@ -59,6 +59,8 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: securityHeaders },
       // X-Robots-Tag: noindex on every path, except the public marketing and legal pages on production, whose robots
       // meta tag says index (lib/seo/indexing.ts).
+      // The development preview of a fake build is framed by the run page on this origin (the route answers 404 anywhere else).
+      { source: "/api/agents/dev-preview/:path*", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
       ...robotsHeaderRules(deployContext),
       // The service worker script (and the policy file it imports) must always be revalidated, or an update can be
       // missed for a day. These add to the security headers above; they do not replace them.

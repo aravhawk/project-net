@@ -33,7 +33,7 @@ describe("baselineJournal", () => {
     const db = newDb();
     expect(await baselineJournal(sqlFor(db), FULL)).toBeNull();
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
-    expect(await journalRows(db)).toBe(11);
+    expect(await journalRows(db)).toBe(16);
   });
 
   it("does nothing when Drizzle already has a journal", async () => {
@@ -46,9 +46,9 @@ describe("baselineJournal", () => {
     const db = newDb();
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     await db.exec('drop table "drizzle"."__drizzle_migrations"');
-    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0009_invite_reset");
+    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0015_agents_reserve_grants");
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL }); // would throw on 0000 if replayed
-    expect(await journalRows(db)).toBe(2); // the baseline row, then 0010, a data-only migration with no probe
+    expect(await journalRows(db)).toBe(1); // only the baseline row: every migration was already in place
   });
 
   it("baselines an older schema at the newest migration present, and migrate brings it up to date", async () => {
@@ -59,7 +59,20 @@ describe("baselineJournal", () => {
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     const fn = (await db.query("select prosrc from pg_proc where proname = 'pn_enforce_invite_cap'")).rows[0] as { prosrc: string };
     expect(fn.prosrc).toContain("founder"); // 0003 ran
-    expect(await journalRows(db)).toBe(9); // baseline row, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010
+    expect(await journalRows(db)).toBe(14); // baseline row, 0003 to 0015
+  });
+
+  it("does not count 0010 as applied from 0009's structure, so its cleanup still runs", async () => {
+    const db = newDb();
+    await migrate(drizzle({ client: db }), { migrationsFolder: truncatedFolder(10) }); // through 0009
+    await db.exec(
+      `insert into users (email, handle, legal_name, status, identity_id) values ('gone@example.org', 'gone_leaf', 'Gone Leaf', 'deleted', 'dev:gone')`,
+    );
+    await db.exec('drop table "drizzle"."__drizzle_migrations"');
+    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0009_invite_reset");
+    await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
+    expect((await db.query("select id from users where handle = 'gone_leaf'")).rows).toHaveLength(0);
+    expect(await journalRows(db)).toBe(7); // baseline row, 0010 to 0015
   });
 
   it("activates members left pending when 0004 runs", async () => {

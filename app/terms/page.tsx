@@ -71,11 +71,62 @@ export default function TermsPage() {
             deleted, apart from short-lived backups. An entry or comment you delete disappears from the network at once,
             but we keep the stored copy with your account until then, so moderators can still act on reports about it
             and your data download stays complete. We do not sell your content and we do not use it to train artificial
-            intelligence models.
+            intelligence models. Prompts and code you send to the builder agents are the exception, described below.
           </p>
           <p>
             Your work is visible to signed-in members, not to the public. Other members can still copy or screenshot
             what they can see, so do not post anything you need to keep confidential.
+          </p>
+        </>
+      ),
+    },
+    {
+      title: "Builder agents",
+      body: (
+        <>
+          <p>
+            The builder agents write and run code for you from a prompt. Each member draws on a shared monthly
+            allowance, shown in Settings &gt; Usage. A run that would go past your allowance does not start, and a run
+            in progress stops at the next model call once it is spent. Allowances reset each month and do not carry
+            over. We may queue, delay or cancel runs when the service is busy, and runs stop when an account is suspended
+            or removed.
+          </p>
+          <p>
+            What an agent makes is yours, and you are responsible for it as if you had written it. Your prompts and code
+            are processed by the model gateway and the makers of the models behind it, and Meta may use them to train
+            its models. An app is served at a public address that anyone with the link can open, so do not put secrets or
+            other people’s private information in it. We may take an app down, and may remove builds that break the rules
+            below. Generated code can be wrong or insecure. Check it before you rely on it.
+          </p>
+          <p>
+            Launch Kit works only on public repositories you own, and only through the GitHub app you install. You are
+            responsible for what it writes and for any pull request you open: it is opened under the app, on your
+            repository, and nothing merges unless you merge it. Do not point it at a repository whose code you may not
+            share with the model makers described above. Code and dependencies run inside the build and can access the
+            run&rsquo;s temporary credentials. Use a repository and dependencies you trust. You may remove the app from
+            GitHub at any time.
+          </p>
+          <p>
+            Portfolio drafts resume bullets, Common App activities and science fair abstracts from your own published projects.
+            Every line names the project, update or commit it came from, and a number the sources do not contain is
+            refused, but a draft can still be wrong or leave out something that matters. You are responsible for what you
+            submit to a school, a competition or an employer. Read each line against its source and correct it first.
+          </p>
+          <p>
+            In a Build Weekend you build a project during the window and enter it, alone or in a team room of up to four.
+            Only a project you posted since building started, and made by you or your room, can be entered, and one
+            project can be entered in one weekend. Members vote with the Signal, and a team&rsquo;s own Signals do not
+            count, and Signals count as they stood when voting ended. Projects that were hidden or deleted, or whose author is
+            no longer an active member, do not compete. The top three teams that got at least one Signal from another member receive extra usage for the month in which voting ended,
+            even if the result is processed a few minutes after the month changes, from a reserve that is capped each month, so the amount can be smaller than announced or none. We may remove
+            an entry, or the Signals behind it, if the rules were broken, and the result of a weekend can be corrected
+            after it is announced.
+          </p>
+          <p>
+            Anyone who can see a project made with a builder agent can remix it: they start from a copy of its code, which they
+            can read and keep, change it and post the result under their own name, with credit to yours shown on their project. Do not post an app
+            you do not want others to build on. A remix gets its own address and is the remixer&rsquo;s to keep, and you
+            cannot remove the credit from a remix of someone else&rsquo;s project.
           </p>
         </>
       ),
@@ -92,7 +143,8 @@ export default function TermsPage() {
             <li>break the law, or post content that exploits children, incites violence or infringes someone’s rights;</li>
             <li>upload malware, or try to probe, overload or get around the security of the service;</li>
             <li>scrape the network, or collect members’ information by automated means;</li>
-            <li>create accounts by automated means, or use the network to send spam.</li>
+            <li>create accounts by automated means, or use the network to send spam;</li>
+            <li>use the builder agents to make malware, phishing pages, spam or apps that impersonate someone, or to reach other members’ data.</li>
           </ul>
         </>
       ),
@@ -119,7 +171,8 @@ export default function TermsPage() {
             time, sign in and choose Cancel deletion. After that your profile, entries, comments, images and other content are
             deleted. If you invited someone, a bare record that the account existed, without your name, email or content, stays so that
             their invitation records remain intact. If you did not, nothing of the account stays, and the person who invited you gets their invitation back. If you ask us to remove an account right away, for example because you
-            made two by mistake, an administrator can delete it at once, with the same result and without the 30 days.
+            made two by mistake, an administrator can delete it without the 30 day grace period. If you connected our
+            GitHub app, we wait for GitHub to confirm its removal before erasing your account.
           </p>
           <p>
             We may suspend or end your access if you break these terms or the code of conduct, or if we have to in order

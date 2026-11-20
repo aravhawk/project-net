@@ -97,6 +97,44 @@ Cloudflare's free CSAM Scanning Tool hashes images **as they enter Cloudflare's 
 
 Locally, leave `MEDIA_BASE_URL` unset, or set `http://media.localhost:3000` to try the flow (browsers resolve `*.localhost` to your machine).
 
+## Builder agents
+
+Optional. Without the variables below the build pages say agents are not available yet and nothing else changes. How the pieces fit is in [agents-protocol.md](agents-protocol.md); the product is in [agents.md](agents.md). Everything runs on free tiers: E2B Hobby for sandboxes, two Cloudflare Workers and one R2 bucket on the free plan, and one OpenCode Go plan ($10 a month) as the shared model pool.
+
+### Order of work
+
+1. **OpenCode Go.** Subscribe to one Go plan and create an API key. In the workspace settings set **Privacy Regions** to Global and turn on **Allow paid endpoints that train on request data** (several of the models are served by endpoints that train; `/privacy` and `/terms` already say so). Without that setting some models answer 403.
+2. **E2B.** Create an account (Hobby is free with a one time $100 credit: one hour per sandbox, ten at once), create an API key, then build the runner and the template once: `pnpm --dir sandbox/runner install --frozen-lockfile && pnpm --dir sandbox/runner build`, then `E2B_API_KEY=<key> pnpm tsx sandbox/template/build.ts` (details in `sandbox/template/README.md`).
+3. **Cloudflare.** Free plan, one account. Deploy the two Workers from `cloudflare/llm-proxy` and `cloudflare/member-apps` following each README (`wrangler login`, `r2 bucket create pn-member-apps`, `wrangler secret put`, `wrangler deploy`). Both get the same `AGENT_PROXY_SECRET`.
+4. **Apps address.** Choose between a path on the free `workers.dev` address (`APPS_MODE=path`, free, but every app shares one browser origin) and per app subdomains on a domain you buy (`APPS_MODE=subdomain`, about $10 a year). Use a registrable domain that is not `theprojectnet.com` or `joinpn.com`. For subdomains, add a wildcard DNS record and a route `*.<domain>/*` to the member-apps Worker.
+5. **Netlify.** Set the variables below, all with the Functions scope and Production context only. Deploy previews do not run the app.
+6. **Check.** The deploy log shows `Builder agents: on`. Start a build as a member and watch it reach the preview.
+7. **Launch Kit (optional).** Register a GitHub App under the account that should own it (Settings, Developer settings, GitHub Apps, New). Name it "Project Network"; Homepage URL the app's URL. Callback URL `<app url>/api/github/app/callback` and turn on **Request user authorization (OAuth) during installation** (this is how the app proves a member owns an installation; leave Setup URL empty). Turn **Webhook** off. Repository permissions: **Contents** read and write, **Pull requests** read and write, Metadata read. No account permissions. Where can this app be installed: **Any account**. Then generate a client secret and a private key, and set the five `GITHUB_APP_*` variables on Netlify (Production only, Functions scope). In the member-apps R2 bucket add a lifecycle rule that deletes objects under the `artifacts/` prefix after 30 days (`cloudflare/member-apps/README.md`); the privacy page promises it. Rebuild the sandbox template (`sandbox/template/README.md`) so it carries ffmpeg, which the demo GIF needs.
+
+### Variables
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `AGENT_PROXY_SECRET` | Netlify, both Workers | 32+ random characters; signs run tokens, deploy tokens and Worker to app calls |
+| `E2B_API_KEY`, `E2B_TEMPLATE` | Netlify | Sandbox vendor key and template name (default `pn-builder`) |
+| `LLM_PROXY_URL` | Netlify | URL of the LLM proxy Worker |
+| `APPS_WORKER_URL` | Netlify | URL of the member-apps Worker (the deploy address) |
+| `APPS_DOMAIN`, `APPS_MODE` | Netlify, member-apps Worker | Where apps are served; `subdomain` (default) or `path`. The app's content security policy lets the run page frame this address and `https://*.e2b.app` (the sandbox's preview host), so nothing else needs configuring |
+| `OPENCODE_GO_API_KEY` | LLM proxy Worker only | The Go key. Never on Netlify, never in a sandbox |
+| `PN_APP_URL`, `GO_BASE_URL` | LLM proxy Worker (vars) | The app's URL (for the signed calls back) and Go's base URL |
+| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | Netlify only | The PN GitHub App for Launch Kit. The private key never reaches a sandbox or a Worker; a sandbox only gets a one hour token that reads one repository |
+| `DAYTONA_API_KEY` | optional | Second sandbox vendor, not used yet |
+| `PN_AGENT_REPLAY_SPEED` | development | Speed of the fake sandbox's recorded run |
+
+The app needs all five of `E2B_API_KEY`, `AGENT_PROXY_SECRET`, `LLM_PROXY_URL`, `APPS_WORKER_URL` and `APPS_DOMAIN` (the host apps are served from, in either mode) to turn agents on. A partial set is reported as a warning at startup and leaves agents off. Launch Kit also needs all five `GITHUB_APP_*` variables. Without them the hub hides it and `/build/launch-kit` says it is not available yet.
+
+### Limits to know
+
+- **Pool.** Each member gets 2.25% of the Go pool a month and 10% stays in reserve, so one plan serves 40 members. New runs queue when the pool used more than 16% in the last five hours.
+- **Sandboxes.** E2B Hobby allows ten sandboxes at once and one hour each. When all ten are busy (or E2B refuses one), a run joins a sandbox with a free place and at least 25 minutes left, up to two runs per sandbox, so 20 at once. Past that, runs wait and the interface says "High load". Shared sandboxes isolate by Linux user, which is weaker than separate machines: fine for a friends test, revisit before opening wider.
+- **Maintenance.** The ten minute cron (`cron-maintenance`) fails overdue runs, frees places and starts queued runs, so builds keep moving even if a request was lost. It also starts Portfolio drafts that waited for the pool.
+- **Portfolio drafts.** A draft runs in the LLM proxy Worker, but a Netlify server action stops at 60 seconds and the Worker keeps working only about 30 seconds after its caller hangs up. So the action hands the job to the Netlify background function `portfolio-background` (`netlify/functions`, up to 15 minutes, deployed with the site, no new service or variable beyond `LLM_PROXY_URL`, `AGENT_PROXY_SECRET` and the site URL Netlify provides), which holds the line to the Worker until the draft is done. Background functions are included on Netlify's credit based plans, free included.
+
 ## Search consoles
 
 Only the landing page, `/terms`, `/privacy` and `/conduct` are indexable, and only on the production deploy (`lib/seo/indexing.ts`).
@@ -148,4 +186,4 @@ When connecting GitHub or ORCID fails, the member sees a short code ("Error V110
 
 - **Backups:** Neon point-in-time restore. Members can export their own data.
 - **Credits:** watch Netlify usage; auto-recharge is off by default and the site pauses when credits run out.
-- **Costs to know:** Resend's free tier is 3,000 emails a month and 100 a day, Neon's free tier suspends compute under steady load, and passkeys need Clerk Pro.
+- **Builder agent costs:** E2B Hobby and Cloudflare are free; OpenCode Go is $10 a month; a domain for per app addresses is about $10 a year. **Costs to know:** Resend's free tier is 3,000 emails a month and 100 a day, Neon's free tier suspends compute under steady load, and passkeys need Clerk Pro.

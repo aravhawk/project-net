@@ -6,6 +6,7 @@ import { useEffect, useState, useSyncExternalStore, type MouseEvent } from "reac
 import {
   BellSimpleIcon,
   BookmarkSimpleIcon,
+  HammerIcon,
   HouseSimpleIcon,
   MagnifyingGlassIcon,
   PlusIcon,
@@ -41,6 +42,7 @@ export function navItems(v: NavViewer): Item[] {
     { href: "/spaces", label: "Spaces", icon: SquaresFourIcon, match: (p) => p.startsWith("/spaces") || p.startsWith("/s/") },
     // Search is the command palette, not a page: this row opens it.
     { href: "#search", label: "Search", icon: MagnifyingGlassIcon, palette: true },
+    { href: "/build", label: "Build", icon: HammerIcon },
     { href: "/notifications", label: "Notifications", icon: BellSimpleIcon, badge: "notifications" },
     { href: "/saved", label: "Saved", icon: BookmarkSimpleIcon },
     { href: "/invites", label: "Invites", icon: TicketIcon },

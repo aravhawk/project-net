@@ -14,11 +14,23 @@ const PROCESSORS: { name: string; job: string }[] = [
   { name: "Clerk", job: "sign-in: your email address and your sessions" },
   { name: "Neon", job: "our database, which holds the account and content described above" },
   { name: "Netlify", job: "hosting, and storage for uploaded images" },
-  { name: "Cloudflare", job: "serving images, scanning them for known child sexual abuse material, and receiving mail sent to our address" },
+  {
+    name: "Cloudflare",
+    job: "serving images, scanning them for known child sexual abuse material, receiving mail sent to our address, passing builder agent requests to the model gateway, and hosting the apps the builder agents make",
+  },
   { name: "Resend", job: "sending the emails we send you, such as sign-in links and digests" },
   { name: "OpenAI", job: "automated moderation: images you upload are sent to its moderation service" },
+  {
+    name: "OpenCode, DeepSeek, Zhipu AI and Meta",
+    job: "only if you use the builder agents: OpenCode is the gateway that sends your prompts and code to the models, which today are made by DeepSeek, Zhipu AI and Meta. Meta may use what it receives to train its models",
+  },
+  { name: "E2B", job: "only if you use the builder agents: the temporary computers where your project is built and run" },
   { name: "Google", job: "only if you choose to sign in or join with it, to confirm your email address" },
   { name: "GitHub and ORCID", job: "only if you choose to connect them to earn a verified checkmark" },
+  {
+    name: "GitHub (the Project Network app)",
+    job: "only if you use Launch Kit: you install our app on your own GitHub account, it reads the public repository you pick and, when you ask, opens a pull request there",
+  },
   {
     name: "Your browser’s push service (Google, Mozilla, Apple or Microsoft)",
     job: "only if you turn on push notifications, to deliver them to your device; each message is encrypted so only your device can read it",
@@ -46,6 +58,65 @@ export default function PrivacyPage() {
             out there, deletes them.
           </p>
           <p>
+            <strong className="font-medium text-ink">If you use the builder agents.</strong> What you ask for, the plan,
+            the code and files the agent writes, its progress log, and the app it builds. For each model call we keep
+            which model answered, how many tokens it used and what share of the shared allowance it cost, so your usage
+            can be shown and limited. A running total of tokens appears on your profile unless you hide it in Settings
+            &gt; Usage. Your prompts and code are sent to the model gateway and the model makers behind it (see below).
+            Code and dependencies that run during a build can access the temporary credentials for that run.
+            An app a builder agent makes is served from a separate apps address that anyone with the link can open, not
+            only members. We also keep a private copy of the source files of your app so you can ask for changes later; it is not
+            public and is deleted when the app is deleted or your account is.
+          </p>
+          <p>
+            <strong className="font-medium text-ink">If you use Launch Kit.</strong> When you connect GitHub we keep the
+            number of the installation and the name of your GitHub account. Your run records which repository you chose
+            and its GitHub identifier. We ask GitHub for temporary access to that public repository when the run starts.
+            The contents of the repository are read by the agent and sent to the model gateway and the makers behind it
+            (see below). Launch Kit does not read private repositories. What it makes is kept for you to review: the README text and the
+            launch posts stay in the run&rsquo;s record on your account, and the demo GIF, cover images and chart are
+            deleted after 30 days. Nothing is written to your repository until you press Open pull request, and
+            then only a branch, the README and the GIF, as you see them on the run page. We check that the repository
+            is still public and yours before comparing its README or opening the pull request. Disconnecting GitHub
+            blocks use of the connection right away. We keep the installation number and retry removal until GitHub
+            confirms it. You can also remove the app in your GitHub settings.
+          </p>
+          <p>
+            <strong className="font-medium text-ink">If you use Portfolio.</strong> When you ask for a draft we send the
+            model gateway and the makers behind it (see below) the text of the projects you chose, their updates, and,
+            when you connected GitHub and linked a public repository you own from a project, the first line of the latest
+            commit messages that your own GitHub account made in it (we check again, when the draft starts, that the
+            repository is still public and still yours, and send nothing if it is not). The draft, the list of what it came from and your note about what it is for stay in the
+            run&rsquo;s record on your account until you delete your account; there is no way to delete a single run. We do not send other members&rsquo;
+            projects, private repositories or anything you did not choose.
+          </p>
+          <p>
+            <strong className="font-medium text-ink">If you join a Build Weekend.</strong> We keep that you joined, the
+            team room you started or joined and its name, and which of your projects you entered. Signed-in members can
+            see the weekend&rsquo;s rooms with their members&rsquo; names, and the entries with their teams. Signal
+            counts are shown only after voting ends; the Signals themselves are the ones members give to projects
+            anyway. When voting ends the top three teams get extra usage for the month, and each member of a winning team
+            gets a notification. The winners and their teams stay listed in the archive of past weekends, for members who
+            can see the winning project. Withdrawing a Signal after voting ends does not change the result, which is
+            recorded when voting ends. We also keep one running total per month of the extra usage handed out, with no
+            names, so the monthly cap holds even after an account is deleted. Leaving a
+            weekend before building ends removes your place and your entry. When you delete your account your places,
+            entries and rooms you were the last member of are deleted, and a weekend you scheduled stays without your
+            name.
+          </p>
+          <p>
+            <strong className="font-medium text-ink">If you remix a project, or someone remixes yours.</strong> Any
+            member who can see a project made with a builder agent can start from a copy of its saved source. The
+            copy goes into the remixer&rsquo;s own build, where they can read and keep it: files the agent changes are
+            shown to them as differences that include the original&rsquo;s lines, and those differences are part of their
+            data export. When they post the result,
+            we record which project it came from and its place in the chain of remixes. That credit, the original&rsquo;s
+            title and author, and the list of remixes on the original are visible to signed-in members. The author of
+            the original gets a notification. We never show who invited whom. When you delete your account your
+            remix records are deleted with it, and a project of yours that others remixed keeps its own record of
+            where it came from.
+          </p>
+          <p>
             <strong className="font-medium text-ink">What we record.</strong> When you registered and accepted these
             policies, when you were last active, which invitation you joined with, and an audit log of significant actions
             such as moderation decisions. To limit abuse we keep short-lived rate limit counters keyed to a hashed form of
@@ -64,7 +135,7 @@ export default function PrivacyPage() {
       body: (
         <>
           <p>
-            Your name, handle, profile and posts are visible to signed-in members, not to the public. Your real name is
+            Your name, handle, profile and posts are visible to signed-in members, not to the public (apps made with the builder agents are the exception: they are served at their own public address). Your real name is
             always shown. We never show publicly who invited whom. Your email address is not shown to other members, though moderators can see it when they handle a report.
             Saves, mutes, blocks and private collections are visible only to you.
           </p>
@@ -87,7 +158,10 @@ export default function PrivacyPage() {
       body: (
         <p>
           We do not sell or rent personal information, we show no ads, and we do not use your content to train
-          artificial intelligence models. There is no algorithmic ranking built on profiles of you.
+          artificial intelligence models. There is no algorithmic ranking built on profiles of you. The one
+          exception is outside our hands: if you use the builder agents, the prompts and code you send go to model
+          makers, and Meta may use them to train its models. Do not put anything in a prompt that you would not want
+          used that way.
         </p>
       ),
     },
@@ -118,14 +192,14 @@ export default function PrivacyPage() {
             We keep your account and content while your account exists. An entry or comment you delete disappears from
             the network at once, but its stored copy stays with your account. When you ask to delete your account,
             nothing is removed for 30 days, so you can change your mind. After that we delete your profile, entries,
-            comments, images, saves, settings and push notification devices, and your sign-in account at Clerk, and we
+            comments, images, saves, settings, builder agent runs, the apps they made and the private copy of their source, usage records, Build Weekend places and push notification devices, and your sign-in account at Clerk, and we
             clear the earlier names, handles and email addresses from our record of changes to your account. If you
             invited someone, a bare record that the account existed, with no name, email or content, stays so the
             invitation records of the people you invited remain intact. If you did not, nothing of the account stays, and
             the invitation you joined with is deleted, which gives your inviter the place back.
-            An administrator can also delete an account straight away, for example when someone asks us to remove a duplicate
-            account. The same things are deleted at once, and the GitHub, ORCID and domain connections it held are freed
-            to be connected to another account.
+            An administrator can also delete an account without the grace period, for example when someone asks us to
+            remove a duplicate account. Account erasure waits for GitHub to confirm that our app has been removed, so a
+            GitHub outage can delay deletion. ORCID and domain connections are freed to be connected to another account.
             Short-lived counters and backups age out on their own, and some records of moderation decisions may be kept
             where needed for safety or the law.
           </p>

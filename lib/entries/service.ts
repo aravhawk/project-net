@@ -19,6 +19,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { renderMarkdown } from "@/lib/markdown";
 import { screenText } from "@/lib/identity/screening";
 import { isStaff } from "@/lib/auth/viewer";
+import { linkRunToEntry } from "@/lib/agents/remix";
 import { isBlockedEitherWay, resolveMentionTargets } from "./mentions";
 import { assertEntryLinks, assertEntryNotSpam } from "./spam";
 import { parseEntryInput, type EntryInput } from "./validation";
@@ -158,6 +159,7 @@ export async function createEntry(db: Db, actor: Actor, rawInput: unknown): Prom
     if (input.kind === "project") {
       // Owners watch their own projects by default.
       await tx.insert(projectWatches).values({ userId: actor.id, entryId: row.id }).onConflictDoNothing();
+      if (input.agentRunId) await linkRunToEntry(tx, actor.id, input.agentRunId, row.id);
     }
 
     const notified = new Set<string>([actor.id]);

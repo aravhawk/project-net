@@ -1,6 +1,7 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { buildCsp, generateNonce } from "@/lib/security/csp";
+import { agentPreviewOrigins } from "@/lib/agents/env";
 import { getMediaBase, isMediaHost } from "@/lib/media-config";
 import { SHORT_CODE_PATH } from "@/lib/invites/link";
 
@@ -11,8 +12,9 @@ const dev = process.env.NODE_ENV === "development";
  * Paths that never carry a session and must not be touched by auth middleware:
  *  - /api/webhooks/*: authenticated by a Svix signature over the raw body (verifyWebhook), not by cookies.
  *  - /api/cron/*: authenticated by the CRON_SECRET bearer token.
+ *  - /api/agents/internal/*: called by the LLM proxy Worker, authenticated by an HMAC over the body (lib/agents/signing.ts).
  */
-const BYPASS = ["/api/webhooks/", "/api/cron/"];
+const BYPASS = ["/api/webhooks/", "/api/cron/", "/api/agents/internal/"];
 /** JSON, images and other non-document responses: no CSP needed, and /media sets its own tighter policy. */
 const NON_DOCUMENT = ["/api/", "/media/"];
 
@@ -26,7 +28,7 @@ function withCsp(req: NextRequest): NextResponse {
   if (NON_DOCUMENT.some((p) => pathname.startsWith(p))) return NextResponse.next();
 
   const nonce = generateNonce();
-  const csp = buildCsp({ nonce, dev, clerkPublishableKey: publishableKey || null, mediaOrigin: getMediaBase()?.origin });
+  const csp = buildCsp({ nonce, dev, clerkPublishableKey: publishableKey || null, mediaOrigin: getMediaBase()?.origin, previewOrigins: agentPreviewOrigins() });
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);

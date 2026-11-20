@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { ArrowUpRightIcon, CheckCircleIcon, EyeSlashIcon } from "@phosphor-icons/react/dist/ssr";
+import { ArrowUpRightIcon, CheckCircleIcon, EyeSlashIcon, GitForkIcon } from "@phosphor-icons/react/dist/ssr";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
@@ -35,6 +35,9 @@ import { LeaveProject } from "@/components/entry/leave-project";
 import { Discussion } from "@/components/entry/discussion";
 import { InlineUpdate } from "@/components/entry/inline-update";
 import { VerifiedMark } from "@/components/member/verified-mark";
+import { ProjectAppBar } from "@/components/agents/project-app-bar";
+import { RemixTree } from "@/components/agents/remix-tree";
+import { findRemixSource, loadRemixOrigin, loadRemixTreePage } from "@/lib/agents/remix";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -208,12 +211,15 @@ export default async function EntryPage({ params }: Props) {
   const kind = entry.kind;
 
   // Each branch chains its own second step, so none waits for the slowest first step. At most two round trips deep.
-  const [updateCards, backlinkCards, signalers, tree, bodyHtml] = await Promise.all([
+  const [updateCards, backlinkCards, signalers, tree, bodyHtml, app, origin, remixItems] = await Promise.all([
     kind === "project" ? listUpdateIds(db, dv, entry.id).then((ids) => hydrateEntryCards(db, ids, viewer.id)) : Promise.resolve([]),
     loadBacklinkCards(db, dv, entry.id),
     flags.isAuthor ? listSignalers(db, entry.id) : Promise.resolve([]),
     loadCommentTree(db, dv, entry).then((t) => resolveTreeMedia(db, t)),
     resolveInlineMedia(db, entry.bodyHtml),
+    kind === "project" ? findRemixSource(db, dv, entry.id) : Promise.resolve(null),
+    kind === "project" ? loadRemixOrigin(db, dv, entry.id) : Promise.resolve(null),
+    kind === "project" ? loadRemixTreePage(db, dv, entry.id) : Promise.resolve({ items: [], more: false }),
   ]);
   const accepted = kind === "ask" ? findComment(tree, entry.acceptedCommentId) : null;
   const answered = kind === "ask" && Boolean(entry.acceptedCommentId);
@@ -288,6 +294,24 @@ export default async function EntryPage({ params }: Props) {
             ) : (
               <p className="text-[13px] text-ink-3">The project this update belongs to is no longer available.</p>
             )
+          ) : null}
+
+          {origin ? (
+            <p className="flex w-fit max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-ink-3">
+              <GitForkIcon aria-hidden className="size-3.5 shrink-0" />
+              {origin.parent ? (
+                <>
+                  <span>Remixed from</span>
+                  <Link href={`/e/${origin.parent.id}`} className="text-ink-2 underline-offset-4 hover:underline">
+                    {origin.parent.title ?? "a project"}
+                  </Link>
+                  <span>by</span>
+                  <MemberName member={origin.parent.author} showHandle={false} />
+                </>
+              ) : (
+                <span>Remixed from a project that is no longer available</span>
+              )}
+            </p>
           ) : null}
 
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
@@ -391,6 +415,8 @@ export default async function EntryPage({ params }: Props) {
           </figure>
         ) : null}
 
+        {app ? <ProjectAppBar entryId={entry.id} liveUrl={app.liveUrl} builtWith={app.builtWith} /> : null}
+
         {kind === "project" ? <LinkList links={entry.links} label="Links" /> : null}
 
         {kind === "research" ? (
@@ -426,6 +452,8 @@ export default async function EntryPage({ params }: Props) {
         <Tags tags={entry.tags} />
 
         {kind === "project" ? <UpdatesTimeline cards={updateCards} canPost={flags.canPostUpdate} projectId={entry.id} /> : null}
+
+        {kind === "project" ? <RemixTree items={remixItems.items} more={remixItems.more} /> : null}
 
         <div className="px-4 sm:px-6">
           <Discussion

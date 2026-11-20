@@ -1,9 +1,12 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  boolean,
   customType,
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   primaryKey,
@@ -48,6 +51,9 @@ export const flagTargetEnum = pgEnum("flag_target", ["entry", "comment", "user"]
 export const flagReasonEnum = pgEnum("flag_reason", ["spam", "abuse", "off_topic", "unsafe", "impersonation", "other"]);
 export const flagOutcomeEnum = pgEnum("flag_outcome", ["upheld", "dismissed"]);
 export const reviewStatusEnum = pgEnum("review_status", ["pending", "approved", "rejected"]);
+export const agentKindEnum = pgEnum("agent_kind", ["ship_it", "remix", "launch_kit", "portfolio", "weekend_recap"]);
+export const agentRunStatusEnum = pgEnum("agent_run_status", ["queued", "running", "needs_input", "done", "failed", "cancelled"]);
+export const agentSandboxStatusEnum = pgEnum("agent_sandbox_status", ["active", "closing", "closed"]);
 export const notificationTypeEnum = pgEnum("notification_type", [
   "comment", // someone commented on your entry
   "reply", // someone replied to your comment
@@ -58,6 +64,8 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "project_update", // a project you watch posted an update
   "answer_accepted",
   "collaborator_added",
+  "remix", // someone remixed your project
+  "weekend_win", // your Build Weekend entry placed
   "moderation", // content hidden/restored, name review outcome, etc.
 ]);
 
@@ -100,6 +108,9 @@ export const users = pgTable(
     activatedAt: ts("activated_at"),
     onboardedAt: ts("onboarded_at"),
     lastSeenAt: ts("last_seen_at"),
+    /** Tokens built with the agents, all kinds summed (cache of sum(agent_requests)). Shown on the profile unless hidden. */
+    lifetimeTokens: bigint("lifetime_tokens", { mode: "number" }).notNull().default(0),
+    hideLifetimeTokens: boolean("hide_lifetime_tokens").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -545,7 +556,293 @@ export const appeals = pgTable(
   (t) => [index("appeals_status_idx").on(t.status, t.createdAt)],
 );
 
+// ---------------------------------------------------------------- builder agents (docs/agents.md)
+const pct = (name: string) => numeric(name, { precision: 10, scale: 6, mode: "number" });
+
+/**
+ * One E2B sandbox and how many runs currently share it (at most two; docs/agents.md 7b). `closing` means its last
+ * tenant has left but the provider has not yet confirmed it destroyed; the maintenance pass keeps retrying until it has.
+ */
+export const agentSandboxes = pgTable(
+  "agent_sandboxes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    provider: text("provider").notNull(),
+    providerId: text("provider_id").notNull(),
+    status: agentSandboxStatusEnum("status").notNull().default("active"),
+    tenants: integer("tenants").notNull().default(0),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("agent_sandboxes_status_idx").on(t.status, t.expiresAt)],
+);
+
+export type AgentRunOptions = {
+  portfolio?: { format: "common_app" | "resume" | "science_fair"; entryIds: string[]; target: string | null };
+  launchKit?: {
+    repo: string;
+    repoId?: number;
+    branch: string;
+    installationId: number;
+    outputs: { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
+  };
+};
+
+export const agentRuns = pgTable(
+  "agent_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    agent: agentKindEnum("agent").notNull(),
+    /** The run this one continues or forks (an edit of a build, a remix of a project). */
+    parentRunId: uuid("parent_run_id"),
+    entryId: uuid("entry_id"),
+    /** For a remix run: the project it copies, so its credit does not depend on the original's run still existing. */
+    remixOfEntryId: uuid("remix_of_entry_id"),
+    status: agentRunStatusEnum("status").notNull().default("queued"),
+    title: text("title"),
+    prompt: text("prompt").notNull(),
+    plan: jsonb("plan").$type<{ summary?: string; steps: { id: string; title: string }[] }>(),
+    sandboxRowId: uuid("sandbox_row_id"),
+    /** Which of the two tenant slots of the shared sandbox this run uses; null when it has a sandbox to itself. */
+    tenantSlot: integer("tenant_slot"),
+    snapshotId: text("snapshot_id"),
+    appSlug: text("app_slug"),
+    liveUrl: text("live_url"),
+    repoUrl: text("repo_url"),
+    /** What a Launch Kit run was asked to make, and from which repository. Null for the other agents. */
+    options: jsonb("options").$type<AgentRunOptions>(),
+    /** The pull request a finished Launch Kit run opened with the member's go-ahead. */
+    prUrl: text("pr_url"),
+    stepCount: integer("step_count").notNull().default(0),
+    /** Share of the whole OpenCode Go pool this run used, in percent (a member's month is 2.25 of these). */
+    usagePct: pct("usage_pct").notNull().default(0),
+    /** What the member was told it would use, as a range in percent of their own month. */
+    estimateLowPct: pct("estimate_low_pct"),
+    estimateHighPct: pct("estimate_high_pct"),
+    tokensIn: bigint("tokens_in", { mode: "number" }).notNull().default(0),
+    tokensOut: bigint("tokens_out", { mode: "number" }).notNull().default(0),
+    tokensCacheRead: bigint("tokens_cache_read", { mode: "number" }).notNull().default(0),
+    tokensCacheWrite: bigint("tokens_cache_write", { mode: "number" }).notNull().default(0),
+    /** Created during DeepSeek's peak hours, when a build costs about twice as much. */
+    peak: boolean("peak").notNull().default(false),
+    /** For a queued run that waits for off-peak hours; the dispatcher does not start it before then. */
+    scheduledFor: ts("scheduled_for"),
+    error: text("error"),
+    queuedAt: ts("queued_at").notNull().defaultNow(),
+    startedAt: ts("started_at"),
+    finishedAt: ts("finished_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("agent_runs_user_idx").on(t.userId, t.createdAt.desc()),
+    index("agent_runs_status_idx").on(t.status, t.scheduledFor, t.queuedAt),
+    index("agent_runs_sandbox_idx").on(t.sandboxRowId),
+    index("agent_runs_entry_idx").on(t.entryId),
+  ],
+);
+
+/**
+ * One row per project that was remixed from another project's app: `entryId` is the remix, `parentEntryId` what it came from,
+ * `runId` the remix run, `depth` how many remixes deep (1 for a remix of an original). No foreign keys, like the rest of the
+ * schema: a deleted parent keeps its rows, and the page says the original is no longer available.
+ */
+export const remixes = pgTable(
+  "remixes",
+  {
+    entryId: uuid("entry_id").primaryKey(),
+    parentEntryId: uuid("parent_entry_id").notNull(),
+    runId: uuid("run_id"),
+    depth: integer("depth").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("remixes_parent_idx").on(t.parentEntryId, t.createdAt)],
+);
+
+/**
+ * A Build Weekend: a theme, a window to build in, and a window after it to vote with the Signal (docs/agents.md section 0).
+ * Its phase comes from the three times, never from a stored status. `rewardedAt` makes handing out the winners' extra usage
+ * happen once.
+ */
+export const buildWeekends = pgTable(
+  "build_weekends",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    theme: text("theme").notNull(),
+    brief: text("brief").notNull(),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    votingEndsAt: ts("voting_ends_at").notNull(),
+    rewardedAt: ts("rewarded_at"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("build_weekends_starts_idx").on(t.startsAt)],
+);
+
+/** A team room in a weekend: up to four members who share one entry. */
+export const weekendRooms = pgTable(
+  "weekend_rooms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    weekendId: uuid("weekend_id").notNull(),
+    name: text("name").notNull(),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("weekend_rooms_weekend_idx").on(t.weekendId)],
+);
+
+/** A member's place in a weekend: alone (no room) or in a room. One place per member per weekend. */
+export const weekendMembers = pgTable(
+  "weekend_members",
+  {
+    weekendId: uuid("weekend_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    roomId: uuid("room_id"),
+    joinedAt: ts("joined_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.weekendId, t.userId] }), index("weekend_members_room_idx").on(t.roomId), index("weekend_members_user_idx").on(t.userId)],
+);
+
+/** The project a member or a room entered. A member alone enters one, and so does a room. */
+export const weekendEntries = pgTable(
+  "weekend_entries",
+  {
+    entryId: uuid("entry_id").primaryKey(),
+    weekendId: uuid("weekend_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    roomId: uuid("room_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("weekend_entries_weekend_idx").on(t.weekendId),
+    uniqueIndex("weekend_entries_room_idx").on(t.weekendId, t.roomId).where(sql`${t.roomId} is not null`),
+    uniqueIndex("weekend_entries_solo_idx").on(t.weekendId, t.userId).where(sql`${t.roomId} is null`),
+  ],
+);
+
+/** The top entries of a closed weekend and the extra usage each member of the team got, in percent of the whole pool. */
+export const weekendAwards = pgTable(
+  "weekend_awards",
+  {
+    weekendId: uuid("weekend_id").notNull(),
+    rank: integer("rank").notNull(),
+    entryId: uuid("entry_id").notNull(),
+    signals: integer("signals").notNull(),
+    bonusPct: pct("bonus_pct").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.weekendId, t.rank] })],
+);
+
+/**
+ * Extra usage handed out of the reserve in one month (yyyy-mm in UTC), in percent of the whole pool. It holds no member's
+ * id and is never erased with an account, so deleting a winner cannot make spent reserve available again.
+ */
+export const reserveGrants = pgTable("reserve_grants", {
+  period: text("period").primaryKey(),
+  grantedPct: pct("granted_pct").notNull().default(0),
+});
+
+/**
+ * A member's connection to the PN GitHub App: the installation they made on their own account. Only the id and the account
+ * name are stored; installation tokens are made on demand and never kept.
+ */
+export const githubInstallations = pgTable(
+  "github_installations",
+  {
+    userId: uuid("user_id").primaryKey(),
+    installationId: bigint("installation_id", { mode: "number" }).notNull(),
+    accountLogin: text("account_login").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("github_installations_installation_idx").on(t.installationId)],
+);
+
+/**
+ * Installations awaiting removal after a disconnect, a replacement, an account purge or a refused callback.
+ * The queue holds only the installation ID and time. Any linked connection is unusable until GitHub confirms removal,
+ * then the connection and queue row are deleted together (lib/github/revocations.ts).
+ */
+export const githubRevocations = pgTable("github_revocations", {
+  installationId: bigint("installation_id", { mode: "number" }).primaryKey(),
+  createdAt: createdAt(),
+});
+
+export const agentEvents = pgTable(
+  "agent_events",
+  {
+    runId: uuid("run_id").notNull(),
+    seq: integer("seq").notNull(),
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.seq] })],
+);
+
+/** Delivery ids of the event batches already stored, so a batch the runner sends again after a lost answer is stored once. */
+export const agentEventBatches = pgTable(
+  "agent_event_batches",
+  {
+    runId: uuid("run_id").notNull(),
+    batchId: text("batch_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.batchId] })],
+);
+
+/** One row per model call: the audit trail and the calibration data for estimates. */
+export const agentRequests = pgTable(
+  "agent_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id").notNull(),
+    /** Chosen by the LLM proxy for one model call and kept across its report retries; a second report with the same id is ignored. */
+    callId: text("call_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    model: text("model").notNull(),
+    role: text("role").notNull(),
+    /** Go's own allowance for the call. Zero, with `unreported` set, when Go sent none: nothing is debited then. */
+    usagePct: pct("usage_pct").notNull(),
+    /** True when Go sent no allowance for the call (an upstream failure or a response without usage). */
+    unreported: boolean("unreported").notNull().default(false),
+    /** HTTP status the provider answered with, or 502 when it could not be reached. */
+    status: integer("status"),
+    tokensIn: integer("tokens_in").notNull().default(0),
+    tokensOut: integer("tokens_out").notNull().default(0),
+    tokensCacheRead: integer("tokens_cache_read").notNull().default(0),
+    tokensCacheWrite: integer("tokens_cache_write").notNull().default(0),
+    latencyMs: integer("latency_ms"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("agent_requests_call_idx").on(t.runId, t.callId),
+    index("agent_requests_run_idx").on(t.runId),
+    index("agent_requests_user_idx").on(t.userId, t.createdAt),
+    index("agent_requests_created_idx").on(t.createdAt),
+  ],
+);
+
+/** A member's monthly allowance in percent of the pool. `period` is yyyy-mm in UTC. */
+export const usageLedger = pgTable(
+  "usage_ledger",
+  {
+    userId: uuid("user_id").notNull(),
+    period: text("period").notNull(),
+    grantedPct: pct("granted_pct").notNull(),
+    usedPct: pct("used_pct").notNull().default(0),
+    bonusPct: pct("bonus_pct").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.period] })],
+);
+
 export type User = typeof users.$inferSelect;
+export type AgentRun = typeof agentRuns.$inferSelect;
+export type BuildWeekend = typeof buildWeekends.$inferSelect;
+export type Remix = typeof remixes.$inferSelect;
+export type GithubInstallation = typeof githubInstallations.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 export type Entry = typeof entries.$inferSelect;
 export type Comment = typeof comments.$inferSelect;

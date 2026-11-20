@@ -18,7 +18,7 @@ Rules carried over from PN: real names, receipts over claims (Portfolio never in
 ## 1. Usage: the pool, what members see
 - One OpenCode Go plan ($10/mo) is one shared allowance pool. Each member gets **2.25% of the pool per month**, and **10% stays in reserve** (testing, overruns). That's 40 members per plan.
 - Per member weekly cap: half the monthly share (1.125%), matching Go's 50% weekly limit. Platform guard: if the pool's 5-hour window passes 16% (Go's cap is 20%), new runs queue.
-- Metering: every Go response reports `opencode.allowance` (the share of the pool that request used). We store it per request and debit the member. No estimates in the ledger.
+- Metering: every Go response reports `opencode.allowance` (the share of the pool that request used). We store it per request and debit the member. No estimates in the ledger: a call whose response carries no allowance (an unreachable provider, a failed call) is stored as unreported and debits nothing.
 - **Members never see dollars or model names.** They see:
   - **Usage left** this month as a percent of their own 2.25% (shown as 0 to 100%), with the reset date.
   - **Before a run:** an estimated range ("This build usually uses 3 to 6% of your month"), from our rolling median and p90 per agent and step type. After the run: the exact amount.
@@ -64,12 +64,12 @@ PN app (Netlify, Next.js)          Agent worker (long-running Node)           Sa
 - **Secrets:** the Go key, GitHub App key and sandbox key live only on the worker. Members connect GitHub through a PN GitHub App (fine-grained, the repos they pick) for Launch Kit PRs and pushing Ship It code to their account.
 
 ## 4. Data (Drizzle, new migration)
-- `agent_runs`: id, user_id, agent (`ship_it`|`remix`|`launch_kit`|`portfolio`|`weekend_recap`), parent_run_id, entry_id, status (`queued`|`running`|`needs_input`|`done`|`failed`|`cancelled`), prompt, plan (jsonb), sandbox_id, snapshot_id, app_slug, live_url, repo_url, step_count, usage_pct (numeric 10,6), tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, peak (bool), scheduled_for, error, timestamps.
+- `agent_runs`: id, user_id, agent (`ship_it`|`remix`|`launch_kit`|`portfolio`|`weekend_recap`), parent_run_id, entry_id, remix_of_entry_id (a remix's original project), status (`queued`|`running`|`needs_input`|`done`|`failed`|`cancelled`), prompt, plan (jsonb), sandbox_id, snapshot_id, app_slug, live_url, repo_url, step_count, usage_pct (numeric 10,6), tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, peak (bool), scheduled_for, error, timestamps.
 - `agent_events`: run_id, seq, kind (`plan`|`step`|`file`|`log`|`screenshot`|`message`|`done`|`error`), payload jsonb, created_at.
 - `agent_requests`: run_id, model, role, usage_pct, tokens (4 kinds), latency_ms, created_at. One row per Go call (audit + calibration).
 - `usage_ledger`: user_id, period (yyyy-mm), granted_pct, used_pct, bonus_pct. Lifetime token total = sum over `agent_requests`; cache it on `users.lifetime_tokens`.
 - `remixes`: entry_id, parent_entry_id, depth. Public remix tree shows names only, never invite lineage.
-- `build_weekends`: id, theme, brief, starts_at, ends_at, status; `weekend_entries`: weekend_id, entry_id, team room id.
+- `build_weekends`: id, theme, brief, starts_at, ends_at, voting_ends_at, rewarded_at; `weekend_rooms`, `weekend_members` (one place per member per weekend, solo or in a room), `weekend_entries` (one per room or solo member), `weekend_awards` (rank, signals, bonus_pct), `reserve_grants` (period, granted_pct: the month's total of reserve handed out, no member ids, kept when accounts are erased). Built as `lib/agents/weekends.ts`.
 - `github_installations`: user_id, installation_id, repos (jsonb).
 Legal: `/privacy` and `/terms` updated in the same PR (agent prompts and code processed by OpenCode, DeepSeek, Zhipu and Meta; Meta may train on them; generated apps are public at the apps domain; the GitHub App's scope), with `LEGAL_UPDATED` bumped.
 

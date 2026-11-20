@@ -1,6 +1,7 @@
 import { DEV_SESSION_SECRET, isProductionRuntime, onNetlifyDeployment, onPreviewDeployment } from "@/lib/env";
 import { parseInviteLinkBase } from "@/lib/invites/link";
 import { parseMediaBase } from "@/lib/media-config";
+import { checkAgentEnv } from "@/lib/agents/config";
 import { checkPushEnv } from "@/lib/push/config";
 
 /**
@@ -145,6 +146,11 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
   if (push.state === "invalid") warnings.push(`Push notifications are off: ${push.problems.join(" ")}`);
   else if (push.state === "on") info.push("Push notifications: members can turn them on in Settings > Preferences.");
   else warnings.push("Push notifications are not configured (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT). See docs/deployment.md.");
+
+  const agents = checkAgentEnv(env);
+  if (agents.state === "on") info.push("Builder agents: on (E2B sandboxes, the LLM proxy and the apps Worker are configured).");
+  else if (agents.state === "off") info.push("Builder agents: off (no E2B_API_KEY, AGENT_PROXY_SECRET, LLM_PROXY_URL, APPS_WORKER_URL or APPS_DOMAIN). The build pages say they are not available yet.");
+  else warnings.push(`Builder agents are off because the configuration is incomplete: ${agents.problems.join(" ")}`);
 
   return { errors, warnings, info };
 }

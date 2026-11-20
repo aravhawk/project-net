@@ -41,6 +41,14 @@ export function describeNotification(n: {
       return { actor, verb: "accepted your answer on", object: title ?? "an ask" };
     case "collaborator_added":
       return { actor, verb: "added you as a collaborator on", object: title ?? "a project" };
+    case "remix":
+      return { actor, verb: "remixed your project into", object: title ?? "a new project" };
+    case "weekend_win": {
+      const rank = typeof n.data?.rank === "number" ? n.data.rank : 0;
+      const place = rank === 1 ? "first" : rank === 2 ? "second" : rank === 3 ? "third" : "among the first";
+      const theme = typeof n.data?.theme === "string" ? n.data.theme : null;
+      return { actor: null, verb: "Your project took " + place + " place in the Build Weekend", object: theme };
+    }
     case "moderation":
       if (message) return { actor: null, verb: message, object: null };
       return title

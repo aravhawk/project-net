@@ -72,6 +72,8 @@ export const projectInput = z.object({
   coverUploadId: optionalUpload,
   tags: tagsSchema.default([]),
   body: bodyOptional,
+  /** The finished build this project is published from (/build). The service links it to the project and records a remix. */
+  agentRunId: z.uuid().nullish(),
 });
 
 export const updateInput = z.object({

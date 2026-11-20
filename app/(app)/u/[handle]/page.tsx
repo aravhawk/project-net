@@ -180,6 +180,13 @@ function ProfileHeader({ profile }: { profile: Profile }) {
         ) : null}
       </div>
 
+      {profile.lifetimeTokens !== null ? (
+        <p className="type-meta mt-4">
+          {profile.lifetimeTokens.toLocaleString("en-US")} tokens built with
+          {profile.isSelf && profile.hideLifetimeTokens ? " (only you see this)" : ""}
+        </p>
+      ) : null}
+
       {profile.badges.length > 0 ? (
         <ul aria-label="Verifications" className="mt-5 flex flex-wrap gap-2">
           {profile.badges.map((b) => (

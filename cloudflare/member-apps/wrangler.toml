@@ -1,0 +1,27 @@
+# The member-apps Worker. Free plan: one Worker and one R2 bucket (R2 needs a payment method on the account but the
+# free allowance covers this use; see README.md).
+# Deploy with: npx wrangler deploy (see README.md)
+name = "pn-member-apps"
+main = "src/index.ts"
+compatibility_date = "2026-11-18"
+workers_dev = true
+
+[vars]
+# "path" serves https://<worker>.<account>.workers.dev/<slug>/ and needs nothing else.
+# "subdomain" serves https://<slug>.<APPS_DOMAIN>/ and needs a domain on Cloudflare plus the route below.
+APPS_MODE = "path"
+APPS_DOMAIN = ""
+# Origin of the app, used for the frame-ancestors header so only the app can embed a member app.
+PN_APP_URL = "https://theprojectnet.com"
+
+[[r2_buckets]]
+binding = "APPS"
+bucket_name = "pn-member-apps"
+
+# Subdomain mode only. Uncomment, replace the domain, and set APPS_MODE and APPS_DOMAIN above.
+# [[routes]]
+# pattern = "*.pnapps.example/*"
+# zone_name = "pnapps.example"
+
+# Secret, set with `npx wrangler secret put AGENT_PROXY_SECRET` and never written here:
+#   AGENT_PROXY_SECRET   the same value the app has in AGENT_PROXY_SECRET.

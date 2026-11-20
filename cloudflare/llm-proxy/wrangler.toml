@@ -1,0 +1,16 @@
+# The LLM proxy Worker. Free plan: no paid bindings, no Durable Objects, no Queues.
+# Deploy with: npx wrangler deploy (see README.md)
+name = "pn-llm-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-11-18"
+workers_dev = true
+
+[vars]
+# Origin of the app that authorizes calls and receives usage and events.
+PN_APP_URL = "https://theprojectnet.com"
+# Base of OpenCode Go's OpenAI API. The Worker appends /chat/completions.
+GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
+
+# Secrets, set with `npx wrangler secret put <NAME>` and never written here:
+#   OPENCODE_GO_API_KEY  the OpenCode Go key. Held by this Worker only.
+#   AGENT_PROXY_SECRET   the same value the app has in AGENT_PROXY_SECRET.

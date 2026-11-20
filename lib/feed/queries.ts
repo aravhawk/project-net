@@ -100,7 +100,7 @@ export function mutedOut(viewer: FeedViewer, scope: MuteScope = "all"): SQL | un
 }
 
 /** Same rule, expressed for member rows (people search, rails). */
-function visibleMembers(viewer: FeedViewer): SQL {
+export function visibleMembers(viewer: FeedViewer): SQL {
   return and(
     eq(users.status, "active"),
     isNull(users.deletionRequestedAt),

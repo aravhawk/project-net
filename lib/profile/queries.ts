@@ -34,6 +34,9 @@ export type Profile = {
   viewerFollows: boolean;
   viewerBlocked: boolean;
   viewerMuted: boolean;
+  /** Tokens built with the agents, or null when there are none or the member hid the number. The owner always sees theirs. */
+  lifetimeTokens: number | null;
+  hideLifetimeTokens: boolean;
   /** Private: only populated for the profile owner. */
   counts: { followers: number; following: number } | null;
 };
@@ -146,6 +149,8 @@ export async function getProfile(
     viewerFollows,
     viewerBlocked,
     viewerMuted,
+    lifetimeTokens: u.lifetimeTokens > 0 && (isSelf || !u.hideLifetimeTokens) ? u.lifetimeTokens : null,
+    hideLifetimeTokens: u.hideLifetimeTokens,
     counts,
   };
 }

@@ -5,6 +5,7 @@ import type { Db } from "@/lib/db";
 import { entries, notificationPrefs, notifications, users } from "@/lib/db/schema";
 import { APP_NAME, APP_URL } from "@/lib/env";
 import { loadMemberRefs } from "@/lib/members/refs";
+import { entryVisibleToRecipient } from "./queries";
 import { describeNotification, notificationHref, plainSentence } from "./text";
 
 export type Mailer = (m: { to: string; subject: string; text: string; html: string }) => Promise<unknown>;
@@ -117,7 +118,7 @@ export async function runDigest(db: Db, send: Mailer, now = new Date()): Promise
       available: sql<boolean>`${entries.id} is not null`,
     })
     .from(notifications)
-    .leftJoin(entries, and(eq(entries.id, notifications.entryId), isNull(entries.deletedAt), isNull(entries.hiddenAt)))
+    .leftJoin(entries, and(eq(entries.id, notifications.entryId), entryVisibleToRecipient))
     .leftJoin(parent, eq(parent.id, entries.parentId))
     .where(
       and(

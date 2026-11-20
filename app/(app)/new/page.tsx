@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
 import { z } from "zod";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
+import { getPublishDraft } from "@/lib/agents/run-page";
 import { listJoinedSpaceIds, listOpenSpaces, listPostableProjects, pickDefaultSpaceId } from "@/lib/entries/composer-data";
 import { Page, PageHeader, EmptyState } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
@@ -16,7 +18,7 @@ export const metadata: Metadata = { title: "New entry" };
 
 const kindParam = z.enum(["project", "update", "research", "ask", "note"]);
 
-export default async function NewEntryPage({ searchParams }: { searchParams: Promise<{ kind?: string; project?: string; space?: string }> }) {
+export default async function NewEntryPage({ searchParams }: { searchParams: Promise<{ kind?: string; project?: string; space?: string; fromRun?: string }> }) {
   const viewer = await requireActiveMember();
   const sp = await searchParams;
   const db = await getDb();
@@ -30,6 +32,11 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
   ]);
 
   const requested = projectId.success && projects.some((p) => p.id === projectId.data) ? "update" : kindParam.safeParse(sp.kind).data;
+
+  const fromRun = z.uuid().safeParse(sp.fromRun);
+  const publish = requested === "project" && fromRun.success ? await getPublishDraft(db, viewer.id, fromRun.data) : null;
+
+  if (publish?.postedAs) redirect(`/e/${publish.postedAs}`);
 
   const spaceQuery = typeof sp.space === "string" && /^[a-z0-9-]+$/.test(sp.space) ? `&space=${sp.space}` : "";
 
@@ -108,7 +115,8 @@ export default async function NewEntryPage({ searchParams }: { searchParams: Pro
       kind={requested as EntryKind}
       spaces={open}
       projects={projects.map((p) => ({ id: p.id, title: p.title }))}
-      initial={{ spaceId: requestedSpace?.id ?? pickDefaultSpaceId(open, joined), parentId }}
+      initial={{ spaceId: requestedSpace?.id ?? pickDefaultSpaceId(open, joined), parentId, ...(publish && { title: publish.title, summary: publish.summary, links: publish.links }) }}
+      fromRunId={publish ? fromRun.data : undefined}
       spaceFromUrl={Boolean(requestedSpace)}
       inheritedSpaceName={inheritedSpaceName ?? null}
     />

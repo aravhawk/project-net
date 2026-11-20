@@ -63,6 +63,14 @@ describe("buildCsp", () => {
     expect(prod).not.toMatch(/stripe|google|maps/);
   });
 
+  it("frames and loads images from the preview origins it is given, and nothing else", () => {
+    const csp = buildCsp({ nonce, previewOrigins: ["https://*.e2b.app", "https://*.apps.example"] });
+    expect(directive(csp, "frame-src")).toEqual(["'self'", "https://*.e2b.app", "https://*.apps.example"]);
+    expect(directive(csp, "img-src")).toEqual(["'self'", "data:", "blob:", "https://*.e2b.app", "https://*.apps.example"]);
+    expect(directive(csp, "script-src")).not.toContain("https://*.e2b.app");
+    expect(directive(csp, "frame-ancestors")).toEqual(["'none'"]);
+  });
+
   it("without Clerk configured adds no third-party origins at all", () => {
     const bare = buildCsp({ nonce });
     expect(bare).not.toContain("clerk");
