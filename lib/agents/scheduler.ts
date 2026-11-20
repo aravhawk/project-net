@@ -42,6 +42,7 @@ export async function dispatchQueuedRuns(db: Db, deps: SchedulerDeps | Promise<S
     if (await poolIsBusy(db, now)) break;
     const claimed = await claimNext(db, d, now);
     if (!claimed) break;
+    if (claimed === "failed") continue;
     started += 1;
     await launch(db, d, claimed, now);
   }
@@ -57,7 +58,8 @@ async function cancelIneligibleQueuedRuns(db: Db, now: Date) {
     .where(and(eq(agentRuns.status, "queued"), inArray(agentRuns.userId, inactive)));
 }
 
-async function claimNext(db: Db, d: SchedulerDeps, now: Date): Promise<Claimed | null> {
+/** The next queued run placed in a sandbox, null when nothing can start now, or "failed" when the sandbox could not be created and the run was failed instead of left waiting. */
+async function claimNext(db: Db, d: SchedulerDeps, now: Date): Promise<Claimed | "failed" | null> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_KEY})`);
     const [claimed] = await tx
@@ -108,7 +110,14 @@ async function claimNext(db: Db, d: SchedulerDeps, now: Date): Promise<Claimed |
             .returning();
           target = { rowId: row.id, providerId: created.id, slot: 0, created: true };
         } catch (err) {
-          if (!d.provider.isCapacityError(err)) throw err;
+          if (!d.provider.isCapacityError(err)) {
+            console.error("agent sandbox could not be created", run.id, err);
+            await tx
+              .update(agentRuns)
+              .set({ status: "failed", error: "The build could not start. Nothing was charged. Try again.", finishedAt: now })
+              .where(eq(agentRuns.id, run.id));
+            return "failed";
+          }
           placement = planPlacement({ sandboxes, now: now.getTime(), capacityError: true, minRemainingMs: MIN_JOIN_REMAINING_MS });
         }
         continue;

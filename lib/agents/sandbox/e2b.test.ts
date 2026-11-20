@@ -84,12 +84,12 @@ describe("E2BSandboxProvider", () => {
     expect(opts).toMatchObject({
       apiKey: "test-key",
       timeoutMs: 3_600_000,
-      cpuCount: 2,
       envs: { NODE_ENV: "production" },
       metadata: { runId: "run-1" },
       allowPublicTraffic: true,
     });
     expect(opts).not.toHaveProperty("memoryMb");
+    expect(opts).not.toHaveProperty("cpuCount");
     expect(opts.network.denyOut).toEqual(["0.0.0.0/0"]);
     expect(opts.network.dnsServers).toEqual([]);
     expect(opts.network.allowOut).toEqual([
@@ -213,13 +213,13 @@ describe("E2BSandboxProvider", () => {
     expect(await provider.snapshot("sbx-1")).toBe("snap-1:latest");
     expect(mocks.createSnapshot).toHaveBeenCalledWith("sbx-1", { apiKey: "test-key" });
 
-    const forked = await provider.fork("snap-1:latest", { timeoutMs: 600_000, cpuCount: 2, metadata: { runId: "r2" } });
+    const forked = await provider.fork("snap-1:latest", { timeoutMs: 600_000, metadata: { runId: "r2" } });
     expect(forked.id).toBe("sbx-fork");
     const [template, opts] = mocks.create.mock.calls[0];
     expect(template).toBe("snap-1:latest");
     expect(opts.network.denyOut).toEqual(["0.0.0.0/0"]);
     expect(opts.network.dnsServers).toEqual([]);
-    expect(opts).toMatchObject({ timeoutMs: 600_000, cpuCount: 2, metadata: { runId: "r2" } });
+    expect(opts).toMatchObject({ timeoutMs: 600_000, metadata: { runId: "r2" } });
   });
 
   it("builds the preview URL from the sandbox host and destroys by id", async () => {

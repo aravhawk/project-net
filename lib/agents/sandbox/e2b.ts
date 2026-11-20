@@ -45,7 +45,6 @@ export class E2BSandboxProvider implements SandboxProvider {
     return {
       apiKey: this.config.apiKey,
       timeoutMs: options.timeoutMs,
-      cpuCount: options.cpuCount,
       envs: options.envs,
       metadata: options.metadata,
       allowPublicTraffic: true,

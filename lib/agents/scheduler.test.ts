@@ -248,6 +248,26 @@ function scriptedProvider(script: { exec?: (call: ExecCall, n: number) => ExecRe
 }
 
 describe("starting a run in a real sandbox", () => {
+  it("fails a queued run, and goes on to the next, when the sandbox cannot be created for a reason other than capacity", async () => {
+    const a = await makeUser(db);
+    const b = await makeUser(db);
+    const first = await createRun(db, a.id, { agent: "ship_it", prompt: "first" }, NOW);
+    const second = await createRun(db, b.id, { agent: "ship_it", prompt: "second" }, new Date(NOW.getTime() + 1000));
+    const world = scriptedProvider();
+    let calls = 0;
+    const create = world.provider.create.bind(world.provider);
+    world.provider.create = async (options) => {
+      calls += 1;
+      if (calls === 1) throw new Error("400: template not available");
+      return create(options);
+    };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await dispatchQueuedRuns(db, { ...deps, provider: world.provider })).toEqual({ started: 1 });
+    error.mockRestore();
+    expect(await statusOf(first.id)).toMatchObject({ status: "failed", error: "The build could not start. Nothing was charged. Try again." });
+    expect((await statusOf(second.id)).status).toBe("running");
+  });
+
   it("does not launch the runner when tenant setup or the file ownership change exits nonzero, and releases the place", async () => {
     for (const failing of ["useradd", "chown"]) {
       const user = await makeUser(db);

@@ -7,8 +7,8 @@
 export type SandboxCreateOptions = {
   /** Template name or id. Defaults to the provider's own (E2B_TEMPLATE, `pn-builder`). */
   template?: string;
+  /** Advisory. E2B fixes CPU and memory in the template (sandbox/template/build.ts), and a team without resizable templates is refused when a size is sent, so the adapter sends neither. */
   cpuCount?: number;
-  /** Advisory. E2B fixes memory in the template, so the adapter does not send it. */
   memoryMb?: number;
   /** Lifetime of the sandbox. E2B Hobby allows at most one hour. */
   timeoutMs: number;
