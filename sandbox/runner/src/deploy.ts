@@ -57,6 +57,8 @@ export type DeployOptions = {
   fetch?: typeof fetch;
   concurrency?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** The project's source (a .tar.gz). It is staged for this version before the commit, so the version goes live only with its source. */
+  source?: Buffer;
   /** Called after each file with the count so far. */
   onProgress?: (done: number, total: number) => void;
 };
@@ -65,7 +67,9 @@ export type DeployResult = { files: number; bytes: number; url?: string };
 
 /**
  * Uploads every file of `dir` to `<appsUrl>/_deploy/<slug>/<version>/<path>` (a few at a time, each retried on a network
- * error or a 5xx), then posts the commit with the file count, which is what makes the version live.
+ * error or a 5xx), stages the source at `<appsUrl>/_source/<slug>/<version>`, then posts the commit with the file count,
+ * which is what makes the version live. The commit is the only step that changes what people see, and it names the staged
+ * source, so a failure anywhere before it leaves the live app and its saved source exactly as they were.
  */
 export async function deployDirectory(o: DeployOptions): Promise<DeployResult> {
   const files = await listFiles(o.dir);
@@ -90,9 +94,23 @@ export async function deployDirectory(o: DeployOptions): Promise<DeployResult> {
   await Promise.all(Array.from({ length: Math.min(o.concurrency ?? 4, files.length) }, worker));
   if (failed) throw failed;
 
+  if (o.source) {
+    try {
+      const saved = await retryFetch(
+        `${o.appsUrl}/_source/${o.slug}/${o.version}`,
+        { method: "PUT", headers: { ...headers, "content-type": "application/gzip" }, body: new Uint8Array(o.source) },
+        { fetch: o.fetch, sleep: o.sleep },
+      );
+      if (!saved.ok) throw await failure(saved, "saving the source");
+    } catch (err) {
+      if (err instanceof DeployError) throw err;
+      throw new DeployError(`Publishing failed while saving the source: ${err instanceof Error ? err.message : "the connection dropped"}.`);
+    }
+  }
+
   let res: Response;
   try {
-    res = await retryFetch(`${base}/commit`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ files: files.length }) }, { fetch: o.fetch, sleep: o.sleep });
+    res = await retryFetch(`${base}/commit`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ files: files.length, ...(o.source ? { source: true } : {}) }) }, { fetch: o.fetch, sleep: o.sleep });
   } catch (err) {
     throw new DeployError(`Publishing failed at the last step: ${err instanceof Error ? err.message : "the connection dropped"}.`);
   }

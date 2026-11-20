@@ -21,20 +21,51 @@ export type EventSenderOptions = {
   log?: (line: string) => void;
 };
 
+/** The text limits of the app's event schema (lib/agents/event-schema.ts); sender.test.ts checks that they still match it. */
+export const TEXT_LIMITS = { reasoning: 4000, message: 8000, log: 4000 } as const;
+
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const size = (event: AgentEvent) => Buffer.byteLength(JSON.stringify(event));
 
-/** Joins an event to the one before it when both continue the same text block or the same stream of output. */
+/**
+ * Cuts the text of a reasoning, message or log event into pieces the app accepts. Pieces of one text block keep its id, in
+ * order, and only the last carries `done` and `ms`, so the block ends once, where it ended. A cut never splits a surrogate pair.
+ */
+function split(event: AgentEvent): AgentEvent[] {
+  if (event.kind !== "reasoning" && event.kind !== "message" && event.kind !== "log") return [event];
+  const limit = TEXT_LIMITS[event.kind];
+  if (event.text.length <= limit) return [event];
+  const pieces: string[] = [];
+  for (let start = 0; start < event.text.length; ) {
+    let end = Math.min(start + limit, event.text.length);
+    const last = event.text.charCodeAt(end - 1);
+    if (end < event.text.length && last >= 0xd800 && last <= 0xdbff) end--;
+    pieces.push(event.text.slice(start, end));
+    start = end;
+  }
+  return pieces.map((text, i): AgentEvent => {
+    if (event.kind === "log" || i === pieces.length - 1) return { ...event, text };
+    const open = { ...event, text };
+    delete (open as { done?: boolean }).done;
+    delete (open as { ms?: number }).ms;
+    return open;
+  });
+}
+
+/**
+ * Joins an event to the one before it when both continue the same text block or the same stream of output, as long as the
+ * joined text stays within the app's limit for that kind.
+ */
 function merge(previous: AgentEvent | undefined, next: AgentEvent): AgentEvent | null {
   if (!previous || previous.kind !== next.kind) return null;
   if (next.kind === "reasoning" && previous.kind === "reasoning" && previous.id === next.id && !previous.done) {
-    return { ...next, text: previous.text + next.text, ms: next.ms ?? previous.ms };
+    return previous.text.length + next.text.length > TEXT_LIMITS.reasoning ? null : { ...next, text: previous.text + next.text, ms: next.ms ?? previous.ms };
   }
   if (next.kind === "message" && previous.kind === "message" && previous.id === next.id && !previous.done) {
-    return { ...next, text: previous.text + next.text };
+    return previous.text.length + next.text.length > TEXT_LIMITS.message ? null : { ...next, text: previous.text + next.text };
   }
   if (next.kind === "log" && previous.kind === "log" && previous.stream === next.stream) {
-    return { ...next, text: previous.text + next.text };
+    return previous.text.length + next.text.length > TEXT_LIMITS.log ? null : { ...next, text: previous.text + next.text };
   }
   return null;
 }
@@ -43,7 +74,8 @@ function merge(previous: AgentEvent | undefined, next: AgentEvent): AgentEvent |
  * Sends the run's events to the proxy in order. Events are batched every `intervalMs`, at most 50 and about 240 KB a call,
  * and a failed call (a 5xx, a 429 or a network error) is retried with a growing delay before anything after it is sent, so
  * order never changes. Text chunks of one block and consecutive log lines are joined while they wait, which keeps the
- * stored event count down. A batch the proxy refuses for good (a 4xx) is dropped and logged, and so is one that has failed
+ * stored event count down, but never past what the app accepts for one event (4,000 characters of reasoning or log, 8,000
+ * of a message); longer text is cut into several events. A batch the proxy refuses for good (a 4xx) is dropped and logged, and so is one that has failed
  * for `giveUpAfterMs`: the run goes on either way, because losing progress is better than losing the app.
  */
 export class EventSender {
@@ -69,9 +101,11 @@ export class EventSender {
   }
 
   push(event: AgentEvent): void {
-    const joined = merge(this.queue[this.queue.length - 1], event);
-    if (joined) this.queue[this.queue.length - 1] = joined;
-    else this.queue.push(event);
+    for (const piece of split(event)) {
+      const joined = merge(this.queue[this.queue.length - 1], piece);
+      if (joined) this.queue[this.queue.length - 1] = joined;
+      else this.queue.push(piece);
+    }
     if (this.timer || this.pump) return;
     this.timer = setTimeout(() => {
       this.timer = null;

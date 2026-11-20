@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AgentEvent } from "../../../lib/agents/events";
 import type { RunnerConfig } from "../../../lib/agents/runner-config";
+import { eventBatchSchema } from "../../../lib/agents/event-schema";
 import { signToken } from "../../../lib/agents/signing";
 import { FakeR2 } from "../../../cloudflare/member-apps/src/fake-r2";
 import worker from "../../../cloudflare/member-apps/src/index";
@@ -33,7 +34,7 @@ cpSync("style.css", "dist/assets/style.css");
 writeFileSync("dist/assets/app.js", "console.log('timer');\\n");
 console.log("built 3 files");
 `;
-const INDEX_HTML = '<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Study timer</title><link rel="stylesheet" href="/assets/style.css"></head>\n<body><h1>Study timer</h1></body>\n</html>\n';
+const INDEX_HTML = '<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8"><title>Study timer</title><link rel="stylesheet" href="./assets/style.css"></head>\n<body><h1>Study timer</h1></body>\n</html>\n';
 const STYLE_CSS = "body { font-family: system-ui; color: #111; }\n";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
@@ -41,9 +42,11 @@ type World = {
   llm: FakeLlm;
   bucket: FakeR2;
   batches: Array<{ auth: string | undefined; events: AgentEvent[] }>;
+  /** Batches the real app would refuse (lib/agents/event-schema.ts). The fake endpoint refuses them too. */
+  invalid: unknown[];
   origin: string;
   events: () => AgentEvent[];
-  down: { events: boolean };
+  down: { events: boolean; sourcePut: boolean };
   close: () => Promise<void>;
 };
 
@@ -51,7 +54,8 @@ type World = {
 async function startWorld(): Promise<World> {
   const bucket = new FakeR2();
   const batches: World["batches"] = [];
-  const down = { events: false };
+  const invalid: unknown[] = [];
+  const down = { events: false, sourcePut: false };
   let origin = "";
   const llm = await startFakeLlm({
     extra: async (req, body, res) => {
@@ -60,8 +64,18 @@ async function startWorld(): Promise<World> {
           res.writeHead(503).end();
           return true;
         }
-        batches.push({ auth: req.headers.authorization, events: JSON.parse(body.toString("utf8")).events });
+        const parsed = JSON.parse(body.toString("utf8"));
+        if (!eventBatchSchema.safeParse(parsed).success) {
+          invalid.push(parsed);
+          res.writeHead(400).end();
+          return true;
+        }
+        batches.push({ auth: req.headers.authorization, events: parsed.events });
         res.writeHead(204).end();
+        return true;
+      }
+      if (down.sourcePut && req.method === "PUT" && req.url?.startsWith("/_source/")) {
+        res.writeHead(503).end();
         return true;
       }
       const env = { APPS: bucket, APPS_MODE: "path", PN_APP_URL: "https://app.test/", AGENT_PROXY_SECRET: SECRET };
@@ -73,7 +87,7 @@ async function startWorld(): Promise<World> {
     },
   });
   origin = llm.url;
-  return { llm, bucket, batches, origin, events: () => batches.flatMap((b) => b.events), down, close: llm.close };
+  return { llm, bucket, batches, invalid, origin, events: () => batches.flatMap((b) => b.events), down, close: llm.close };
 }
 
 async function configFor(world: World, extra: Partial<RunnerConfig> = {}): Promise<RunnerConfig> {
@@ -170,6 +184,7 @@ describe.skipIf(!installed)("pn-runner end to end (in process, real Pi session)"
     expect(world.batches.every((b) => b.auth === undefined || b.auth === `Bearer ${TOKEN}`)).toBe(true);
     expect(world.batches.every((b) => b.auth === `Bearer ${TOKEN}`)).toBe(true);
     expect(world.batches.every((b) => b.events.length <= 50)).toBe(true);
+    expect(world.invalid).toEqual([]);
 
     // the model was asked by role, with the run token, and the plan call had no tools
     const [planCall, firstBuild] = world.llm.requests;
@@ -226,11 +241,16 @@ describe.skipIf(!installed)("pn-runner end to end (in process, real Pi session)"
     expect(Buffer.from(world.bucket.objects.get("apps/study-timer/run-e2e-1/_pn/cover.png")!.bytes)).toEqual(PNG);
     const live = await fetch(`${config.appUrl}`);
     expect(live.status).toBe(200);
-    expect(await live.text()).toBe(INDEX_HTML);
-    expect(await (await fetch(`${config.appUrl}assets/style.css`)).text()).toContain("margin: 2rem;");
+    const html = await live.text();
+    expect(html).toBe(INDEX_HTML);
+    // the address the page itself names, resolved the way a browser does, must serve the stylesheet
+    const href = /href="([^"]+)"/.exec(html)![1];
+    const sheet = await fetch(new URL(href, config.appUrl));
+    expect(sheet.status).toBe(200);
+    expect(await sheet.text()).toContain("margin: 2rem;");
 
     // the source that was saved
-    const saved = world.bucket.objects.get("private/study-timer/source.tgz");
+    const saved = world.bucket.objects.get("private/study-timer/run-e2e-1/source.tgz");
     expect(saved).toBeDefined();
     const unpack = mkdtempSync(path.join(tmpdir(), "pn-unpack-"));
     writeFileSync(path.join(unpack, "s.tgz"), saved!.bytes);
@@ -260,6 +280,32 @@ describe.skipIf(!installed)("pn-runner end to end (in process, real Pi session)"
     expect(builds.map((t) => t.state)).toEqual(["failed", "done"]);
     expect(builds[0].error).toContain("the build is broken");
     expect(events[events.length - 1]).toMatchObject({ kind: "done", summary: "Fixed the build." });
+  });
+
+  it("sends a build back to the model when its pages point to files from the root of the domain", async () => {
+    const rooted = INDEX_HTML.replace('"./assets/style.css"', '"/assets/style.css"');
+    world.llm.script.plan = [plan()];
+    world.llm.script.build = [
+      { toolCalls: [write("index.html", rooted), write("style.css", STYLE_CSS), write("build.mjs", BUILD_JS)] },
+      { toolCalls: [complete("s1"), complete("s2"), complete("s3")] },
+      { content: "Built the page." },
+      (request) => {
+        const last = JSON.stringify(request.body.messages.at(-1));
+        expect(last).toContain("address that starts with a slash");
+        expect(last).toContain("fix attempt 1 of 2");
+        return { toolCalls: [write("index.html", INDEX_HTML)] };
+      },
+      { content: "Made the addresses relative." },
+    ];
+    const config = await configFor(world);
+    const { ok } = await runInProcess(config);
+    expect(ok).toBe(true);
+    const builds = tools_(world.events()).filter((t) => t.label === "Build the app" && t.state !== "running");
+    expect(builds).toHaveLength(2);
+    expect(world.llm.requests.filter((r) => r.role === "build")).toHaveLength(5);
+    const html = await (await fetch(config.appUrl)).text();
+    expect(html).not.toContain('href="/assets');
+    expect((await fetch(new URL(/href="([^"]+)"/.exec(html)![1], config.appUrl))).status).toBe(200);
   });
 
   it("hands a loop to the rescue model once and still finishes", async () => {
@@ -331,8 +377,8 @@ describe.skipIf(!installed)("pn-runner end to end (in process, real Pi session)"
     expect(world.bucket.keys("apps/study-timer/").length).toBe(5);
   });
 
-  it("edits an app: downloads the saved source of one slug, changes it, deploys to another and saves the new source", async () => {
-    // the source app was published earlier; its source is in R2
+  /** An app published earlier: one live version with its source, the way a finished run leaves it. Returns the source bytes. */
+  async function seedApp(slug: string, version: string): Promise<Buffer> {
     const sourceDir = mkdtempSync(path.join(tmpdir(), "pn-old-"));
     writeFileSync(path.join(sourceDir, "index.html"), INDEX_HTML);
     writeFileSync(path.join(sourceDir, "style.css"), STYLE_CSS);
@@ -340,15 +386,24 @@ describe.skipIf(!installed)("pn-runner end to end (in process, real Pi session)"
     writeFileSync(path.join(sourceDir, "package.json"), '{"name":"timer"}\n');
     const { bytes } = await buildSourceTarball(sourceDir);
     rmSync(sourceDir, { recursive: true, force: true });
-    const put = await fetch(`${world.origin}/_source/old-timer`, { method: "PUT", headers: { authorization: `Bearer ${await signToken(SECRET, "deploy", "old-timer", 600)}` }, body: new Uint8Array(bytes) });
-    expect(put.status).toBe(204);
+    const headers = { authorization: `Bearer ${await signToken(SECRET, "deploy", slug, 600)}` };
+    expect((await fetch(`${world.origin}/_deploy/${slug}/${version}/index.html`, { method: "PUT", headers, body: INDEX_HTML })).status).toBe(200);
+    expect((await fetch(`${world.origin}/_source/${slug}/${version}`, { method: "PUT", headers, body: new Uint8Array(bytes) })).status).toBe(204);
+    expect((await fetch(`${world.origin}/_deploy/${slug}/${version}/commit`, { method: "POST", headers, body: JSON.stringify({ files: 1, source: true }) })).status).toBe(200);
+    return bytes;
+  }
 
-    world.llm.script.build = [
-      { reasoning: "One custom property.", content: '{"summary":"Make the heading red.","steps":["Change the heading color","Check the build"]}' },
-      { toolCalls: [{ name: "read", args: { path: "style.css" } }, { name: "edit", args: { path: "style.css", edits: [{ oldText: "color: #111;", newText: "color: #c00;" }] } }, complete("s1")] },
-      { toolCalls: [{ name: "bash", args: { command: "node build.mjs" } }, complete("s2")] },
-      { content: "The heading is red now." },
-    ];
+  const redHeading = (): FakeTurn[] => [
+    { reasoning: "One custom property.", content: '{"summary":"Make the heading red.","steps":["Change the heading color","Check the build"]}' },
+    { toolCalls: [{ name: "read", args: { path: "style.css" } }, { name: "edit", args: { path: "style.css", edits: [{ oldText: "color: #111;", newText: "color: #c00;" }] } }, complete("s1")] },
+    { toolCalls: [{ name: "bash", args: { command: "node build.mjs" } }, complete("s2")] },
+    { content: "The heading is red now." },
+  ];
+
+  it("edits an app: downloads the saved source of one slug, changes it, deploys to another and saves the new source", async () => {
+    await seedApp("old-timer", "old-1");
+
+    world.llm.script.build = redHeading();
     const config = await configFor(world, {
       mode: "edit",
       prompt: "make the heading red",
@@ -374,14 +429,45 @@ describe.skipIf(!installed)("pn-runner end to end (in process, real Pi session)"
 
     expect(await (await fetch(`${config.appUrl}assets/style.css`)).text()).toContain("color: #c00;");
     expect(world.bucket.keys("apps/new-timer/")).toContain("apps/new-timer/live.json");
-    expect(world.bucket.objects.has("private/new-timer/source.tgz")).toBe(true);
-    expect(world.bucket.objects.has("private/old-timer/source.tgz")).toBe(true);
-    expect(world.bucket.keys("apps/old-timer/")).toEqual([]);
+    expect(world.bucket.objects.has("private/new-timer/run-edit-1/source.tgz")).toBe(true);
+    expect(world.bucket.objects.has("private/old-timer/old-1/source.tgz")).toBe(true);
+    expect(world.bucket.keys("apps/old-timer/")).toEqual(["apps/old-timer/live.json", "apps/old-timer/old-1/index.html"]);
     const unpack = mkdtempSync(path.join(tmpdir(), "pn-unpack-"));
-    writeFileSync(path.join(unpack, "s.tgz"), world.bucket.objects.get("private/new-timer/source.tgz")!.bytes);
+    writeFileSync(path.join(unpack, "s.tgz"), world.bucket.objects.get("private/new-timer/run-edit-1/source.tgz")!.bytes);
     execFileSync("tar", ["-xzf", path.join(unpack, "s.tgz"), "-C", unpack]);
     expect(readFileSync(path.join(unpack, "style.css"), "utf8")).toContain("color: #c00;");
     rmSync(unpack, { recursive: true, force: true });
+  });
+
+  it("keeps the live app and its saved source as they were, and says so, when the new source cannot be saved", async () => {
+    const before = await seedApp("old-timer", "old-1");
+    world.down.sourcePut = true;
+    world.llm.script.build = redHeading();
+    const config = await configFor(world, {
+      mode: "edit",
+      prompt: "make the heading red",
+      slug: "old-timer",
+      version: "run-edit-2",
+      source: { slug: "old-timer", token: await signToken(SECRET, "deploy", "old-timer", 600) },
+      caps: { steps: 40, minutes: 8 },
+    });
+    const { ok } = await runInProcess(config);
+    const events = world.events();
+    expect(ok).toBe(false);
+    const last = events.at(-1) as { kind: string; message: string; retryable: boolean };
+    expect(last).toMatchObject({ kind: "error", retryable: true });
+    expect(last.message).toMatch(/saving the source/);
+    expect(last.message).toMatch(/app is unchanged/);
+    expect(kinds(events)).not.toContain("done");
+    expect(events.some((e) => e.kind === "screenshot")).toBe(false);
+
+    // the app people see is still the old version, and the source an edit would start from is still the old one
+    expect(await (await fetch(config.appUrl)).text()).toBe(INDEX_HTML);
+    expect(JSON.parse(Buffer.from(world.bucket.objects.get("apps/old-timer/live.json")!.bytes).toString("utf8")).version).toBe("old-1");
+    world.down.sourcePut = false;
+    const read = await fetch(`${world.origin}/_source/old-timer`, { headers: { authorization: `Bearer ${config.source!.token}` } });
+    expect(read.status).toBe(200);
+    expect(Buffer.from(await read.arrayBuffer()).equals(before)).toBe(true);
   });
 });
 
@@ -425,7 +511,7 @@ describe.skipIf(!installed)("pn-runner binary (the esbuild bundle, run as a proc
     expect(events.at(-1)).toMatchObject({ kind: "done", liveUrl: config.appUrl });
     expect(events.some((e) => e.kind === "preview")).toBe(false);
     expect(world.bucket.keys("apps/study-timer/").length).toBeGreaterThanOrEqual(4);
-    expect(world.bucket.objects.has("private/study-timer/source.tgz")).toBe(true);
+    expect(world.bucket.objects.has("private/study-timer/run-e2e-1/source.tgz")).toBe(true);
     expect(world.batches.every((b) => b.auth === `Bearer ${TOKEN}`)).toBe(true);
   }, 60_000);
 

@@ -53,7 +53,7 @@ export const flagOutcomeEnum = pgEnum("flag_outcome", ["upheld", "dismissed"]);
 export const reviewStatusEnum = pgEnum("review_status", ["pending", "approved", "rejected"]);
 export const agentKindEnum = pgEnum("agent_kind", ["ship_it", "remix", "launch_kit", "portfolio", "weekend_recap"]);
 export const agentRunStatusEnum = pgEnum("agent_run_status", ["queued", "running", "needs_input", "done", "failed", "cancelled"]);
-export const agentSandboxStatusEnum = pgEnum("agent_sandbox_status", ["active", "closed"]);
+export const agentSandboxStatusEnum = pgEnum("agent_sandbox_status", ["active", "closing", "closed"]);
 export const notificationTypeEnum = pgEnum("notification_type", [
   "comment", // someone commented on your entry
   "reply", // someone replied to your comment
@@ -558,7 +558,10 @@ export const appeals = pgTable(
 // ---------------------------------------------------------------- builder agents (docs/agents.md)
 const pct = (name: string) => numeric(name, { precision: 10, scale: 6, mode: "number" });
 
-/** One E2B sandbox and how many runs currently share it (at most two; docs/agents.md 7b). */
+/**
+ * One E2B sandbox and how many runs currently share it (at most two; docs/agents.md 7b). `closing` means its last
+ * tenant has left but the provider has not yet confirmed it destroyed; the maintenance pass keeps retrying until it has.
+ */
 export const agentSandboxes = pgTable(
   "agent_sandboxes",
   {
@@ -678,18 +681,34 @@ export const agentEvents = pgTable(
   (t) => [primaryKey({ columns: [t.runId, t.seq] })],
 );
 
+/** Delivery ids of the event batches already stored, so a batch the runner sends again after a lost answer is stored once. */
+export const agentEventBatches = pgTable(
+  "agent_event_batches",
+  {
+    runId: uuid("run_id").notNull(),
+    batchId: text("batch_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.batchId] })],
+);
+
 /** One row per model call: the audit trail and the calibration data for estimates. */
 export const agentRequests = pgTable(
   "agent_requests",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     runId: uuid("run_id").notNull(),
+    /** Chosen by the LLM proxy for one model call and kept across its report retries; a second report with the same id is ignored. */
+    callId: text("call_id").notNull(),
     userId: uuid("user_id").notNull(),
     model: text("model").notNull(),
     role: text("role").notNull(),
+    /** Go's own allowance for the call. Zero, with `unreported` set, when Go sent none: nothing is debited then. */
     usagePct: pct("usage_pct").notNull(),
-    /** True when Go sent no allowance and the figure is our median for the role instead. */
-    estimated: boolean("estimated").notNull().default(false),
+    /** True when Go sent no allowance for the call (an upstream failure or a response without usage). */
+    unreported: boolean("unreported").notNull().default(false),
+    /** HTTP status the provider answered with, or 502 when it could not be reached. */
+    status: integer("status"),
     tokensIn: integer("tokens_in").notNull().default(0),
     tokensOut: integer("tokens_out").notNull().default(0),
     tokensCacheRead: integer("tokens_cache_read").notNull().default(0),
@@ -698,6 +717,7 @@ export const agentRequests = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    uniqueIndex("agent_requests_call_idx").on(t.runId, t.callId),
     index("agent_requests_run_idx").on(t.runId),
     index("agent_requests_user_idx").on(t.userId, t.createdAt),
     index("agent_requests_created_idx").on(t.createdAt),

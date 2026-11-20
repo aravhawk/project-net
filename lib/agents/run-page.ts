@@ -3,9 +3,10 @@ import type { DbOrTx } from "@/lib/db";
 import type { AgentRun } from "@/lib/db/schema";
 import type { StoredAgentEvent } from "./events";
 import { foldStoredEvents, type RunView } from "./run-view";
-import { and, desc, eq, isNull } from "drizzle-orm";
-import { agentEvents, agentRuns, entries } from "@/lib/db/schema";
+import { and, desc, eq } from "drizzle-orm";
+import { agentEvents } from "@/lib/db/schema";
 import { LIMITS } from "@/lib/entries/limits";
+import { findRemixOrigin, findRemixRoot } from "./remix";
 import { getQueueInfo, getRun, readEvents, type QueueInfo } from "./runs";
 
 const PAGE = 500;
@@ -38,18 +39,11 @@ export async function loadRunPage(db: DbOrTx, userId: string, runId: string): Pr
   // A remix's parent run belongs to another member, so it is described by the project it was published as, never by the run.
   const remix = run.agent === "remix";
   const parent = run.parentRunId && !remix ? await getRun(db, userId, run.parentRunId) : null;
-  const [origin] =
-    run.parentRunId && remix
-      ? await db
-          .select({ entryId: entries.id, title: entries.title, liveUrl: agentRuns.liveUrl })
-          .from(agentRuns)
-          .innerJoin(entries, eq(entries.id, agentRuns.entryId))
-          .where(and(eq(agentRuns.id, run.parentRunId), isNull(entries.deletedAt)))
-      : [];
+  const origin = run.parentRunId && remix ? await findRemixOrigin(db, userId, run.parentRunId) : null;
   return {
     run,
     parent: parent && { id: parent.id, title: parent.title, prompt: parent.prompt, liveUrl: parent.liveUrl },
-    remixOf: origin ?? null,
+    remixOf: origin,
     view: foldStoredEvents(events),
     lastSeq: events.length ? events[events.length - 1].seq : 0,
     queue: await getQueueInfo(db, run),
@@ -75,12 +69,9 @@ export async function getPublishDraft(db: DbOrTx, userId: string, runId: string)
     .limit(1);
   const summary = typeof done?.payload.summary === "string" ? done.payload.summary : run.prompt;
   let title = clip(run.prompt, LIMITS.title);
-  if (run.agent === "remix" && run.parentRunId) {
-    const [origin] = await db
-      .select({ title: entries.title })
-      .from(agentRuns)
-      .innerJoin(entries, eq(entries.id, agentRuns.entryId))
-      .where(eq(agentRuns.id, run.parentRunId));
+  const root = await findRemixRoot(db, run);
+  if (root?.parentRunId) {
+    const origin = await findRemixOrigin(db, userId, root.parentRunId);
     if (origin?.title) title = clip(`${origin.title}, remixed`, LIMITS.title);
   }
   const links = [

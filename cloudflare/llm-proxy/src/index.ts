@@ -35,6 +35,7 @@ const USER_AGENT = "projectnet-agents/1.0";
 const APP_CALL_TIMEOUT_MS = 10_000;
 const MAX_SSE_LINE_CHARS = 1024 * 1024;
 const MAX_JSON_SCAN_CHARS = 4 * 1024 * 1024;
+const DELIVERY_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 const PASSTHROUGH_HEADERS = ["content-type", "cache-control", "retry-after", "x-request-id"];
 
 type Route = { model: string; effort?: string | null };
@@ -227,6 +228,7 @@ async function reportUsage(env: Env, payload: Record<string, unknown>): Promise<
 
 async function handleChat(request: Request, env: Env, ctx: WorkerContext, runId: string): Promise<Response> {
   const started = Date.now();
+  const callId = crypto.randomUUID();
   const raw = await readLimited(request, MAX_CHAT_BODY_BYTES);
   if (raw === null) return errorResponse(413, `The request body is larger than ${MAX_CHAT_BODY_BYTES / 1024 / 1024} MB.`, "invalid_request_error", "request_too_large");
 
@@ -277,7 +279,7 @@ async function handleChat(request: Request, env: Env, ctx: WorkerContext, runId:
   }
 
   const report = (status: number, usage: UsageInfo) =>
-    reportUsage(env, { runId, role, model: used.model, usagePct: usage.usagePct, tokens: usage.tokens, latencyMs: Date.now() - started, status });
+    reportUsage(env, { runId, callId, role, model: used.model, usagePct: usage.usagePct, tokens: usage.tokens, latencyMs: Date.now() - started, status });
 
   if (!response) {
     ctx.waitUntil(report(502, { usagePct: null, tokens: NO_TOKENS }));
@@ -320,9 +322,13 @@ async function handleEvents(request: Request, env: Env, runId: string): Promise<
   if (!events.every((e) => isObject(e) && typeof e.kind === "string" && (EVENT_KINDS as readonly string[]).includes(e.kind))) {
     return errorResponse(400, "Every event needs a known kind.", "invalid_request_error", "invalid_events");
   }
+  const batchId = isObject(body) ? body.batchId : undefined;
+  if (batchId !== undefined && !(typeof batchId === "string" && DELIVERY_ID_PATTERN.test(batchId))) {
+    return errorResponse(400, "The batchId must be 8 to 64 letters, digits, hyphens or underscores.", "invalid_request_error", "invalid_batch_id");
+  }
   let res: Response;
   try {
-    res = await postToApp(env, `/api/agents/internal/runs/${encodeURIComponent(runId)}/events`, JSON.stringify({ events }));
+    res = await postToApp(env, `/api/agents/internal/runs/${encodeURIComponent(runId)}/events`, JSON.stringify(batchId ? { batchId, events } : { events }));
   } catch {
     return errorResponse(502, "The app did not answer. Send the batch again.", "api_error", "app_unreachable");
   }

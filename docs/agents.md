@@ -18,7 +18,7 @@ Rules carried over from PN: real names, receipts over claims (Portfolio never in
 ## 1. Usage: the pool, what members see
 - One OpenCode Go plan ($10/mo) is one shared allowance pool. Each member gets **2.25% of the pool per month**, and **10% stays in reserve** (testing, overruns). That's 40 members per plan.
 - Per member weekly cap: half the monthly share (1.125%), matching Go's 50% weekly limit. Platform guard: if the pool's 5-hour window passes 16% (Go's cap is 20%), new runs queue.
-- Metering: every Go response reports `opencode.allowance` (the share of the pool that request used). We store it per request and debit the member. No estimates in the ledger.
+- Metering: every Go response reports `opencode.allowance` (the share of the pool that request used). We store it per request and debit the member. No estimates in the ledger: a call whose response carries no allowance (an unreachable provider, a failed call) is stored as unreported and debits nothing.
 - **Members never see dollars or model names.** They see:
   - **Usage left** this month as a percent of their own 2.25% (shown as 0 to 100%), with the reset date.
   - **Before a run:** an estimated range ("This build usually uses 3 to 6% of your month"), from our rolling median and p90 per agent and step type. After the run: the exact amount.

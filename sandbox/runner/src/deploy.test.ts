@@ -58,6 +58,35 @@ describe("deployDirectory", () => {
     expect(result).toMatchObject({ files: 4, url: "https://apps.test/my-app/" });
   });
 
+  it("stages the source for the version after the files and before the commit, and the commit names it", async () => {
+    put("index.html", "<h1>hi</h1>");
+    const { fetchStub, seen } = stub();
+    await deployDirectory({ ...options(fetchStub), source: Buffer.from([0x1f, 0x8b, 1]) });
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([
+      "PUT https://apps.test/_deploy/my-app/run-1/index.html",
+      "PUT https://apps.test/_source/my-app/run-1",
+      "POST https://apps.test/_deploy/my-app/run-1/commit",
+    ]);
+    expect(seen[1].auth).toBe("Bearer dep-tok");
+    expect(JSON.parse(seen[2].body)).toEqual({ files: 1, source: true });
+  });
+
+  it("does not commit when the source cannot be saved, so nothing goes live", async () => {
+    put("index.html", "x");
+    const { fetchStub, seen } = stub((s) => (s.url.includes("/_source/") ? new Response("{}", { status: 503 }) : new Response("{}", { status: 200 })));
+    const error = await deployDirectory({ ...options(fetchStub), source: Buffer.from([0x1f, 0x8b]) }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DeployError);
+    expect((error as Error).message).toMatch(/while saving the source \(503\)/);
+    expect(seen.some((s) => s.url.endsWith("/commit"))).toBe(false);
+  });
+
+  it("does not commit when the source upload loses its connection", async () => {
+    put("index.html", "x");
+    const { fetchStub, seen } = stub((s) => (s.url.includes("/_source/") ? "network" : new Response("{}", { status: 200 })));
+    await expect(deployDirectory({ ...options(fetchStub), source: Buffer.from([0x1f, 0x8b]) })).rejects.toThrow(/while saving the source/);
+    expect(seen.some((s) => s.url.endsWith("/commit"))).toBe(false);
+  });
+
   it("retries an upload on a 5xx and a network error, and still commits", async () => {
     put("index.html", "x");
     let tries = 0;

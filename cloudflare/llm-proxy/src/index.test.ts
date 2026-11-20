@@ -339,6 +339,26 @@ describe("streaming and usage", () => {
     await flush();
     expect(attempts).toBe(2);
   });
+
+  it("gives every call its own id and keeps it across the report retry", async () => {
+    const seen: string[] = [];
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).endsWith("/usage")) {
+        seen.push(JSON.parse(String(init?.body)).callId);
+        if (seen.length === 1) return new Response("no", { status: 500 });
+      }
+      return base(input, init);
+    });
+    await (await chat(basic())).text();
+    await flush();
+    await (await chat(basic())).text();
+    await flush();
+    expect(seen).toHaveLength(3);
+    expect(seen[0]).toBe(seen[1]);
+    expect(seen[2]).not.toBe(seen[0]);
+    expect(seen[0]).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+  });
 });
 
 describe("fallbacks", () => {
@@ -428,6 +448,15 @@ describe("events", () => {
     expect(call.json?.events).toHaveLength(3);
     const ok = await verifyBody(SECRET, String(call.init.body), { timestamp: call.headers.get("x-pn-timestamp"), signature: call.headers.get("x-pn-signature") });
     expect(ok).toBe(true);
+  });
+
+  it("forwards the batch id unchanged so a resent batch can be recognised, and refuses a malformed one", async () => {
+    expect((await postEvents({ ...batch(1), batchId: "batch-0001-abcd" })).status).toBe(204);
+    expect((await postEvents({ ...batch(1), batchId: "batch-0001-abcd" })).status).toBe(204);
+    expect(calls.map((c) => c.json?.batchId)).toEqual(["batch-0001-abcd", "batch-0001-abcd"]);
+    expect((await postEvents({ ...batch(1), batchId: "no" })).status).toBe(400);
+    expect((await postEvents({ ...batch(1), batchId: 7 })).status).toBe(400);
+    expect(calls).toHaveLength(2);
   });
 
   it("takes the run id from the token, not the body", async () => {

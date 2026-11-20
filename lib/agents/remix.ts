@@ -49,6 +49,43 @@ export async function findRemixSource(db: DbOrTx, viewer: FeedViewer, entryId: s
   return { ...row, runId: run.id, liveUrl: run.liveUrl, builtWith: run.agent === "remix" ? "remix" : "ship_it" };
 }
 
+/**
+ * The project a remix run copies, as its remixer may see it right now: the same visibility rule as `findRemixSource`, so a
+ * project that was hidden or deleted, or whose author blocked the remixer (or the other way round) since the remix was
+ * started, reads as gone. Null then, and for a run that is not a remix of a published project.
+ */
+export async function findRemixOrigin(db: DbOrTx, remixerId: string, parentRunId: string): Promise<{ entryId: string; title: string | null; liveUrl: string | null } | null> {
+  const [row] = await db
+    .select({ entryId: entries.id, title: entries.title, liveUrl: agentRuns.liveUrl })
+    .from(agentRuns)
+    .innerJoin(entries, eq(entries.id, agentRuns.entryId))
+    .where(and(eq(agentRuns.id, parentRunId), visibleEntries({ id: remixerId, staff: false })))
+    .limit(1);
+  return row ?? null;
+}
+
+const MAX_CONTINUATIONS = 50;
+
+/**
+ * The remix run a build descends from: the run itself when it is a remix, or the remix that a chain of changes
+ * (`ship_it` runs continuing the member's own app) started from. Null for a build that is not a remix.
+ */
+export async function findRemixRoot(db: DbOrTx, run: AgentRun): Promise<AgentRun | null> {
+  let current = run;
+  for (let i = 0; i < MAX_CONTINUATIONS; i++) {
+    if (current.agent === "remix") return current;
+    if (!current.parentRunId) return null;
+    const [parent] = await db
+      .select()
+      .from(agentRuns)
+      .where(and(eq(agentRuns.id, current.parentRunId), eq(agentRuns.userId, run.userId)))
+      .limit(1);
+    if (!parent) return null;
+    current = parent;
+  }
+  return null;
+}
+
 /** Starts a remix of a project's app for a member. It queues like any run and gets an address of its own. */
 export async function startRemix(db: Db, viewer: FeedViewer, input: { entryId: string; prompt: string } & Pick<NewRun, "offPeak">): Promise<AgentRun> {
   const source = await findRemixSource(db, viewer, input.entryId);
@@ -60,7 +97,8 @@ export async function startRemix(db: Db, viewer: FeedViewer, input: { entryId: s
  * Publishing a finished run as a project ties the two together: the run now belongs to the project (so the project's page
  * can offer the app and Remix), and a remix is recorded under the project it came from, one level deeper, with a
  * notification for that project's author. Does nothing for a run that is not the member's, is not finished, or is already
- * published, so a second project made from the same run is just a project.
+ * published, so a second project made from the same run is just a project. A change made to an unpublished remix before it is
+ * posted still counts as that remix, so the credit survives any number of edits.
  */
 export async function linkRunToEntry(tx: DbOrTx, actorId: string, runId: string, entryId: string): Promise<void> {
   const [run] = await tx
@@ -74,9 +112,11 @@ export async function linkRunToEntry(tx: DbOrTx, actorId: string, runId: string,
     .set({ entryId })
     .where(and(eq(agentRuns.id, run.id), sql`${agentRuns.entryId} is null`))
     .returning({ id: agentRuns.id });
-  if (claimed.length === 0 || run.agent !== "remix" || !run.parentRunId) return;
+  if (claimed.length === 0) return;
+  const root = await findRemixRoot(tx, run);
+  if (!root?.parentRunId) return;
 
-  const [source] = await tx.select({ entryId: agentRuns.entryId }).from(agentRuns).where(eq(agentRuns.id, run.parentRunId));
+  const [source] = await tx.select({ entryId: agentRuns.entryId }).from(agentRuns).where(eq(agentRuns.id, root.parentRunId));
   if (!source?.entryId) return;
   const [above] = await tx.select({ depth: remixes.depth }).from(remixes).where(eq(remixes.entryId, source.entryId));
   await tx

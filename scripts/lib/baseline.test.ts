@@ -62,6 +62,19 @@ describe("baselineJournal", () => {
     expect(await journalRows(db)).toBe(12); // baseline row, 0003 to 0013
   });
 
+  it("does not count 0010 as applied from 0009's structure, so its cleanup still runs", async () => {
+    const db = newDb();
+    await migrate(drizzle({ client: db }), { migrationsFolder: truncatedFolder(10) }); // through 0009
+    await db.exec(
+      `insert into users (email, handle, legal_name, status, identity_id) values ('gone@example.org', 'gone_leaf', 'Gone Leaf', 'deleted', 'dev:gone')`,
+    );
+    await db.exec('drop table "drizzle"."__drizzle_migrations"');
+    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0009_invite_reset");
+    await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
+    expect((await db.query("select id from users where handle = 'gone_leaf'")).rows).toHaveLength(0);
+    expect(await journalRows(db)).toBe(5); // baseline row, 0010 to 0013
+  });
+
   it("activates members left pending when 0004 runs", async () => {
     const db = newDb();
     await migrate(drizzle({ client: db }), { migrationsFolder: truncatedFolder(4) }); // through 0003

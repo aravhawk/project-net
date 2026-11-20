@@ -5,7 +5,7 @@ Sits between the build sandbox and OpenCode Go. The sandbox holds a short-lived 
 | Route | What it does |
 | --- | --- |
 | `POST /v1/chat/completions` | OpenAI-compatible. `model` is a role (`plan`, `build`, `read`, `write`, `write_formal`, `rescue`). Body limit 4 MB. |
-| `POST /events` | A batch of up to 50 run events, 256 KB at most, forwarded signed to the app. Answers 204. |
+| `POST /events` | A batch of up to 50 run events, 256 KB at most, with an optional `batchId` the runner reuses when it resends, forwarded signed to the app. Answers 204. |
 | `GET /health` | `{ "ok": true }` |
 
 There is no CORS: the caller is a server, so browsers are never allowed to call it. Errors use the OpenAI shape, `{ "error": { "message", "type", "param", "code" } }`.

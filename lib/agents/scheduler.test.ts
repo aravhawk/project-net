@@ -3,14 +3,15 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { agentEvents, agentRequests, agentRuns, agentSandboxes } from "@/lib/db/schema";
+import { agentEvents, agentRequests, agentRuns, agentSandboxes, users } from "@/lib/db/schema";
 import { FAKE_ACCOUNT } from "@/lib/github/fake";
 import { saveConnection } from "./launch-kit";
 import { isRole } from "./models";
 import { recordRequest } from "./metering";
 import { createRun, ingestEvents } from "./runs";
-import { dispatchQueuedRuns, maintainAgentRuns, settleRun, type SchedulerDeps } from "./scheduler";
+import { dispatchQueuedRuns, maintainAgentRuns, runDeadlineMinutes, settleRun, type SchedulerDeps } from "./scheduler";
 import { FakeSandboxProvider } from "./sandbox/fake";
+import type { ExecOptions, ExecResult, SandboxProvider } from "./sandbox/types";
 
 const NOW = new Date("2026-11-18T15:00:00Z");
 let db: Db;
@@ -45,12 +46,16 @@ async function until<T>(read: () => Promise<T | null | false>, timeoutMs = 5000)
 const statusOf = async (id: string) => (await db.select().from(agentRuns).where(eq(agentRuns.id, id)))[0];
 
 beforeEach(async () => {
+  vi.stubEnv("APPS_WORKER_URL", "https://apps-worker.example.workers.dev");
+  vi.stubEnv("APPS_DOMAIN", "pnapps.example");
+  vi.stubEnv("LLM_PROXY_URL", "https://llm-proxy.example.workers.dev");
   db = await createTestDb();
   provider = makeProvider();
   deps = { provider, now: () => NOW, mintRunToken: async () => "token" };
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   provider = undefined as never;
 });
 
@@ -203,5 +208,147 @@ describe("settleRun and maintenance", () => {
     expect(result).toMatchObject({ failed: 1, started: 1 });
     expect(await statusOf(stuck.id)).toMatchObject({ status: "failed", error: "The build took longer than allowed. Try again." });
     await until(async () => (await statusOf(next.id)).status === "done");
+  });
+});
+
+type ExecCall = { id: string; command: string; options: ExecOptions };
+
+/** A provider that is not the fake one, so the scheduler runs the real tenant setup and teardown paths against scripted answers. */
+function scriptedProvider(script: { exec?: (call: ExecCall, n: number) => ExecResult | Promise<ExecResult>; destroy?: (id: string, n: number) => Promise<void>; capacity?: boolean } = {}) {
+  const execs: ExecCall[] = [];
+  const destroyed: string[] = [];
+  let sandboxes = 0;
+  const ok: ExecResult = { exitCode: 0, stdout: "", stderr: "" };
+  const provider = {
+    name: "e2b",
+    create: async () => {
+      if (script.capacity && sandboxes > 0) throw new Error("capacity");
+      sandboxes += 1;
+      return { id: `sbx-${sandboxes}`, expiresAt: new Date(NOW.getTime() + 60 * 60 * 1000) };
+    },
+    exec: async (id: string, command: string, options: ExecOptions = {}) => {
+      execs.push({ id, command, options });
+      if (options.background) return { pid: 1, wait: async () => ok, kill: async () => true };
+      return script.exec ? script.exec({ id, command, options }, execs.length) : ok;
+    },
+    writeFiles: async () => {},
+    previewUrl: async (id: string, port: number) => `https://${port}-${id}.sandbox.example`,
+    destroy: async (id: string) => {
+      destroyed.push(id);
+      await script.destroy?.(id, destroyed.length);
+    },
+    isCapacityError: () => script.capacity === true,
+  } as unknown as SandboxProvider;
+  return { provider, execs, destroyed };
+}
+
+describe("starting a run in a real sandbox", () => {
+  it("does not launch the runner when tenant setup or the file ownership change exits nonzero, and releases the place", async () => {
+    for (const failing of ["useradd", "chown"]) {
+      const user = await makeUser(db);
+      const run = await createRun(db, user.id, { agent: "ship_it", prompt: `failing ${failing}` }, NOW);
+      const world = scriptedProvider({ exec: ({ command }) => ({ exitCode: command.includes(failing) ? 1 : 0, stdout: "", stderr: `${failing} failed` }) });
+      expect(await dispatchQueuedRuns(db, { ...deps, provider: world.provider })).toEqual({ started: 1 });
+      expect(world.execs.some((e) => e.options.background)).toBe(false);
+      expect(await statusOf(run.id)).toMatchObject({ status: "failed", sandboxRowId: null, tenantSlot: null, error: "The build could not start. Nothing was charged. Try again." });
+      expect(world.destroyed).toHaveLength(1);
+    }
+  });
+
+  it("gives the background runner an explicit lifetime instead of the provider's one minute default", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a timer" }, NOW);
+    const world = scriptedProvider();
+    await dispatchQueuedRuns(db, { ...deps, provider: world.provider });
+    const runner = world.execs.filter((e) => e.options.background);
+    expect(runner).toHaveLength(1);
+    expect(runner[0].options.timeoutMs).toBe(runDeadlineMinutes(run) * 60_000);
+    expect(runner[0].options.timeoutMs).toBeGreaterThan(60_000);
+    expect((await statusOf(run.id)).status).toBe("running");
+  });
+});
+
+describe("teardown that fails", () => {
+  async function finishedSolo(world: ReturnType<typeof scriptedProvider>) {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a timer" }, NOW);
+    await dispatchQueuedRuns(db, { ...deps, provider: world.provider });
+    await db.update(agentRuns).set({ status: "cancelled" }).where(eq(agentRuns.id, run.id));
+    return run;
+  }
+
+  it("keeps the sandbox on record until the provider has destroyed it, and a later pass finishes the job", async () => {
+    const world = scriptedProvider({
+      destroy: async (_id, n) => {
+        if (n === 1) throw new Error("provider is down");
+      },
+    });
+    const d = { ...deps, provider: world.provider };
+    const run = await finishedSolo(world);
+    await settleRun(db, run.id, d);
+    await settleRun(db, run.id, d);
+    expect(await statusOf(run.id)).toMatchObject({ sandboxRowId: null, tenantSlot: null });
+    expect((await db.select().from(agentSandboxes))[0]).toMatchObject({ status: "closing", tenants: 0 });
+    expect(world.destroyed).toHaveLength(1);
+    await maintainAgentRuns(db, d);
+    expect(world.destroyed).toHaveLength(2);
+    expect((await db.select().from(agentSandboxes))[0]).toMatchObject({ status: "closed" });
+    await maintainAgentRuns(db, d);
+    expect(world.destroyed).toHaveLength(2);
+  });
+
+  it("keeps a shared tenant's place taken until its removal succeeds, then frees it for the next run", async () => {
+    let failRemoval = true;
+    const world = scriptedProvider({
+      capacity: true,
+      exec: ({ command }) => (command.includes("userdel") && failRemoval ? { exitCode: 1, stdout: "", stderr: "busy" } : { exitCode: 0, stdout: "", stderr: "" }),
+    });
+    const d = { ...deps, provider: world.provider };
+    const [a, b, c] = [await makeUser(db), await makeUser(db), await makeUser(db)];
+    const first = await createRun(db, a.id, { agent: "ship_it", prompt: "first" }, NOW);
+    const second = await createRun(db, b.id, { agent: "ship_it", prompt: "second" }, new Date(NOW.getTime() + 1000));
+    await dispatchQueuedRuns(db, d);
+    const [box] = await db.select().from(agentSandboxes);
+    expect(await statusOf(second.id)).toMatchObject({ status: "running", sandboxRowId: box.id, tenantSlot: 1 });
+    const third = await createRun(db, c.id, { agent: "ship_it", prompt: "third" }, new Date(NOW.getTime() + 2000));
+
+    await db.update(agentRuns).set({ status: "cancelled" }).where(eq(agentRuns.id, second.id));
+    await settleRun(db, second.id, d);
+    expect(await statusOf(second.id)).toMatchObject({ sandboxRowId: box.id, tenantSlot: 1 });
+    expect(await dispatchQueuedRuns(db, d)).toEqual({ started: 0 });
+    expect((await statusOf(third.id)).status).toBe("queued");
+    expect(world.destroyed).toHaveLength(0);
+
+    failRemoval = false;
+    expect(await maintainAgentRuns(db, d)).toMatchObject({ settled: 1, started: 1 });
+    expect(await statusOf(second.id)).toMatchObject({ sandboxRowId: null, tenantSlot: null });
+    expect(await statusOf(third.id)).toMatchObject({ status: "running", sandboxRowId: box.id, tenantSlot: 1 });
+    expect((await statusOf(first.id)).sandboxRowId).toBe(box.id);
+    expect((await db.select().from(agentSandboxes))[0]).toMatchObject({ status: "active", tenants: 2 });
+  });
+});
+
+describe("members who are no longer active", () => {
+  it("cancels their queued runs without holding up eligible runs behind them, and never starts them", async () => {
+    const [gone, fine] = [await makeUser(db), await makeUser(db)];
+    const blocked = await createRun(db, gone.id, { agent: "ship_it", prompt: "queued first" }, NOW);
+    const waiting = await createRun(db, fine.id, { agent: "ship_it", prompt: "queued second" }, new Date(NOW.getTime() + 1000));
+    await db.update(users).set({ status: "suspended" }).where(eq(users.id, gone.id));
+    expect(await dispatchQueuedRuns(db, deps)).toEqual({ started: 1 });
+    expect(await statusOf(blocked.id)).toMatchObject({ status: "cancelled", sandboxRowId: null, startedAt: null });
+    await until(async () => (await statusOf(waiting.id)).status === "done");
+  });
+
+  it("ends a live run when its owner is banned, and releases its place", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "live" }, NOW);
+    const world = scriptedProvider();
+    const d = { ...deps, provider: world.provider };
+    await dispatchQueuedRuns(db, d);
+    expect((await statusOf(run.id)).status).toBe("running");
+    await db.update(users).set({ status: "banned" }).where(eq(users.id, user.id));
+    expect(await maintainAgentRuns(db, d)).toMatchObject({ failed: 1 });
+    expect(await statusOf(run.id)).toMatchObject({ status: "failed", sandboxRowId: null, error: "This build stopped because the account is no longer active." });
+    expect(world.destroyed).toHaveLength(1);
   });
 });
