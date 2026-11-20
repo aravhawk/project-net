@@ -25,7 +25,7 @@ export interface R2BucketLike {
 }
 
 export interface Env {
-  /** R2 binding. Holds apps/<slug>/<version>/<path>, apps/<slug>/live.json and private/<slug>/source.tgz. */
+  /** R2 binding. Holds apps/<slug>/<version>/<path>, apps/<slug>/live.json and private/<slug>/<version>/source.tgz. */
   APPS: R2BucketLike;
   /** Var. "subdomain" serves <slug>.<APPS_DOMAIN>, "path" serves <worker host>/<slug>/. */
   APPS_MODE: string;
@@ -39,6 +39,8 @@ export interface Env {
 
 export interface LiveManifest {
   version: string;
+  /** The version that was live before this one. Its files are kept, so assets that older cached pages and open clients still ask for keep resolving. */
+  previous?: string;
   files: number;
   bytes: number;
   deployedAt: string;
@@ -52,8 +54,12 @@ export const VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export const appPrefix = (slug: string) => `apps/${slug}/`;
 export const liveKey = (slug: string) => `apps/${slug}/live.json`;
-/** The saved source of an app: a .tar.gz of the project, outside the `apps/` prefix so nothing that serves an app can reach it. */
-export const sourceKey = (slug: string) => `private/${slug}/source.tgz`;
+/**
+ * Everything private to an app, outside the `apps/` prefix so nothing that serves an app can reach it. The saved source is
+ * kept per version (`private/<slug>/<version>/source.tgz`), so the one `live.json` names a version's files and its source together.
+ */
+export const privatePrefix = (slug: string) => `private/${slug}/`;
+export const sourceKey = (slug: string, version: string) => `private/${slug}/${version}/source.tgz`;
 
 /** Lists every object under a prefix, following R2's pages. */
 export async function listAll(bucket: R2BucketLike, prefix: string): Promise<R2ObjectLike[]> {

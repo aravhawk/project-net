@@ -6,6 +6,7 @@ import type { Db } from "@/lib/db/core";
 import { agentRequests, agentRuns, users } from "@/lib/db/schema";
 import { getAllowance } from "./ledger";
 import { authorizeRequest, poolIsBusy, recordRequest } from "./metering";
+import type { AgentEvent } from "./events";
 import { cancelRun, createRun, getQueueInfo, getRun, ingestEvents, readEvents } from "./runs";
 
 let db: Db;
@@ -49,6 +50,18 @@ describe("createRun", () => {
     await expect(createRun(db, user.id, { agent: "ship_it", prompt: "three" }, OFF_PEAK)).rejects.toMatchObject({ code: "too_many_active" });
   });
 
+  it("lets at most two of five simultaneous submissions through, and members do not wait on each other", async () => {
+    const [a, b] = [await makeUser(db), await makeUser(db)];
+    const attempt = (userId: string, n: number) => createRun(db, userId, { agent: "ship_it", prompt: `build number ${n}` }, OFF_PEAK).then(
+      () => "ok",
+      (err: { code?: string }) => err.code,
+    );
+    const results = await Promise.all([...[1, 2, 3, 4, 5].map((n) => attempt(a.id, n)), attempt(b.id, 1)]);
+    expect(results.slice(0, 5).filter((r) => r === "ok")).toHaveLength(2);
+    expect(results.slice(0, 5).filter((r) => r === "too_many_active")).toHaveLength(3);
+    expect(results[5]).toBe("ok");
+  });
+
   it("refuses when the month is spent", async () => {
     const user = await makeUser(db);
     const run = await startRun(user.id);
@@ -81,13 +94,39 @@ describe("metering", () => {
     expect(member.t).toBe(2 * 560);
   });
 
-  it("estimates a call that came back without an allowance and marks it", async () => {
+  it("records a call without an allowance as unreported and debits the member nothing", async () => {
     const user = await makeUser(db);
     const run = await startRun(user.id);
-    const result = await recordRequest(db, { runId: run.id, role: "build", model: "m", usagePct: null, tokens }, OFF_PEAK);
-    expect(result).toMatchObject({ estimated: true, usagePct: 0.0025 });
-    const [row] = await db.select().from(agentRequests);
-    expect(row.estimated).toBe(true);
+    const result = await recordRequest(db, { runId: run.id, role: "build", model: "m", usagePct: null, tokens, status: 200 }, OFF_PEAK);
+    expect(result).toMatchObject({ unreported: true, usagePct: 0 });
+    await recordRequest(db, { runId: run.id, role: "build", model: "m", usagePct: null, tokens: { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 }, status: 502 }, OFF_PEAK);
+    const rows = await db.select().from(agentRequests);
+    expect(rows.map((r) => [r.unreported, r.usagePct, r.status])).toEqual([
+      [true, 0, 200],
+      [true, 0, 502],
+    ]);
+    const [updated] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+    expect(updated.usagePct).toBe(0);
+    expect(updated.tokensCacheRead).toBe(400);
+    expect((await getAllowance(db, user.id, OFF_PEAK)).usedPct).toBe(0);
+    expect(await poolIsBusy(db, OFF_PEAK)).toBe(false);
+  });
+
+  it("stores a report that is sent again once, however it arrives", async () => {
+    const user = await makeUser(db);
+    const run = await startRun(user.id);
+    const call = { runId: run.id, callId: "call-0001-aaaa", role: "build" as const, model: "m", usagePct: 0.02, tokens };
+    expect(await recordRequest(db, call, OFF_PEAK)).toMatchObject({ duplicate: false });
+    expect(await recordRequest(db, call, OFF_PEAK)).toMatchObject({ duplicate: true });
+    await Promise.all([recordRequest(db, call, OFF_PEAK), recordRequest(db, call, OFF_PEAK)]);
+    await recordRequest(db, { ...call, callId: "call-0002-bbbb", usagePct: 0.01 }, OFF_PEAK);
+    expect(await db.select().from(agentRequests)).toHaveLength(2);
+    const [updated] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+    expect(updated.usagePct).toBeCloseTo(0.03);
+    expect(updated.tokensIn).toBe(200);
+    expect((await getAllowance(db, user.id, OFF_PEAK)).usedPct).toBeCloseTo(0.03);
+    const [member] = await db.select({ t: users.lifetimeTokens }).from(users).where(eq(users.id, user.id));
+    expect(member.t).toBe(2 * 560);
   });
 
   it("ignores an unknown run", async () => {
@@ -112,6 +151,16 @@ describe("metering", () => {
     expect(await authorizeRequest(db, run.id, "plan", OFF_PEAK)).toMatchObject({ allowed: true, route: { model: "glm-5.3" } });
     await cancelRun(db, user.id, run.id);
     expect(await authorizeRequest(db, run.id, "plan", OFF_PEAK)).toMatchObject({ allowed: false, reason: "run_ended" });
+  });
+
+  it("refuses further calls once the owner is no longer active, even on a live run", async () => {
+    const user = await makeUser(db);
+    const run = await startRun(user.id);
+    expect(await authorizeRequest(db, run.id, "build", OFF_PEAK)).toMatchObject({ allowed: true });
+    await db.update(users).set({ status: "suspended" }).where(eq(users.id, user.id));
+    expect(await authorizeRequest(db, run.id, "build", OFF_PEAK)).toMatchObject({ allowed: false, reason: "ineligible" });
+    await db.update(users).set({ status: "banned" }).where(eq(users.id, user.id));
+    expect(await authorizeRequest(db, run.id, "build", OFF_PEAK)).toMatchObject({ allowed: false, reason: "ineligible" });
   });
 
   it("flags a busy pool above 16 percent in five hours", async () => {
@@ -146,6 +195,26 @@ describe("events", () => {
     expect(stored.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5]);
     expect((await readEvents(db, run.id, 3)).map((e) => e.seq)).toEqual([4, 5]);
     expect(stored[1].event).toMatchObject({ kind: "tool", callId: "a" });
+  });
+
+  it("stores a batch that is sent again once: events, sequence numbers, text and step count", async () => {
+    const user = await makeUser(db);
+    const run = await startRun(user.id);
+    const batch: AgentEvent[] = [
+      { kind: "message", id: "m1", text: "Hello", done: false },
+      { kind: "tool", callId: "a", tool: "bash", label: "Install", state: "done" },
+    ];
+    expect(await ingestEvents(db, run.id, batch, new Date(), "batch-0001-aaaa")).toEqual({ accepted: 2, finished: false });
+    expect(await ingestEvents(db, run.id, batch, new Date(), "batch-0001-aaaa")).toEqual({ accepted: 0, finished: false, duplicate: true });
+    await Promise.all([ingestEvents(db, run.id, batch, new Date(), "batch-0001-aaaa"), ingestEvents(db, run.id, batch, new Date(), "batch-0001-aaaa")]);
+    expect((await readEvents(db, run.id)).map((e) => e.seq)).toEqual([1, 2]);
+    expect((await getRun(db, user.id, run.id))?.stepCount).toBe(1);
+    await ingestEvents(db, run.id, batch, new Date(), "batch-0002-bbbb");
+    expect((await readEvents(db, run.id)).map((e) => e.seq)).toEqual([1, 2, 3, 4]);
+    expect((await getRun(db, user.id, run.id))?.stepCount).toBe(2);
+    await ingestEvents(db, run.id, batch);
+    await ingestEvents(db, run.id, batch);
+    expect((await readEvents(db, run.id)).map((e) => e.seq)).toHaveLength(8);
   });
 
   it("drops events for queued, cancelled and finished runs", async () => {

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildSourceTarball, downloadSource, extractSourceTarball, MAX_SOURCE_BYTES, SourceTooLargeError, uploadSource } from "./source";
+import { buildSourceTarball, downloadSource, extractSourceTarball, MAX_SOURCE_BYTES, SourceTooLargeError } from "./source";
 
 let dir: string;
 let out: string;
@@ -113,7 +113,7 @@ describe("extractSourceTarball", () => {
   });
 });
 
-describe("downloadSource and uploadSource", () => {
+describe("downloadSource", () => {
   it("downloads from <appsUrl>/_source/<slug> with the source token", async () => {
     const fetchStub = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))) as unknown as typeof fetch;
     const bytes = await downloadSource({ appsUrl: "https://apps.test", slug: "old-app", token: "tok-old", fetch: fetchStub });
@@ -126,20 +126,5 @@ describe("downloadSource and uploadSource", () => {
   it("says plainly when no source is saved", async () => {
     const fetchStub = vi.fn(async () => new Response("{}", { status: 404 })) as unknown as typeof fetch;
     await expect(downloadSource({ appsUrl: "https://apps.test", slug: "old-app", token: "t", fetch: fetchStub })).rejects.toThrow(/not saved/);
-  });
-
-  it("uploads to the new slug with the deploy token and accepts 204", async () => {
-    const fetchStub = vi.fn(async () => new Response(null, { status: 204 })) as unknown as typeof fetch;
-    await uploadSource({ appsUrl: "https://apps.test", slug: "new-app", token: "tok-new", bytes: Buffer.from([0x1f, 0x8b, 1]), fetch: fetchStub });
-    const [url, init] = (fetchStub as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://apps.test/_source/new-app");
-    expect(init.method).toBe("PUT");
-    expect(new Headers(init.headers).get("authorization")).toBe("Bearer tok-new");
-    expect([...(init.body as Uint8Array)]).toEqual([0x1f, 0x8b, 1]);
-  });
-
-  it("fails with a plain error when the save is refused", async () => {
-    const fetchStub = vi.fn(async () => new Response("{}", { status: 403 })) as unknown as typeof fetch;
-    await expect(uploadSource({ appsUrl: "https://apps.test", slug: "new-app", token: "t", bytes: Buffer.from("x"), fetch: fetchStub })).rejects.toThrow(/Saving the source failed \(403\)/);
   });
 });

@@ -1,6 +1,13 @@
 CREATE TYPE "public"."agent_kind" AS ENUM('ship_it', 'remix', 'launch_kit', 'portfolio', 'weekend_recap');--> statement-breakpoint
 CREATE TYPE "public"."agent_run_status" AS ENUM('queued', 'running', 'needs_input', 'done', 'failed', 'cancelled');--> statement-breakpoint
-CREATE TYPE "public"."agent_sandbox_status" AS ENUM('active', 'closed');--> statement-breakpoint
+CREATE TYPE "public"."agent_sandbox_status" AS ENUM('active', 'closing', 'closed');--> statement-breakpoint
+CREATE TABLE "agent_event_batches" (
+	"run_id" uuid NOT NULL,
+	"batch_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "agent_event_batches_run_id_batch_id_pk" PRIMARY KEY("run_id","batch_id")
+);
+--> statement-breakpoint
 CREATE TABLE "agent_events" (
 	"run_id" uuid NOT NULL,
 	"seq" integer NOT NULL,
@@ -13,11 +20,13 @@ CREATE TABLE "agent_events" (
 CREATE TABLE "agent_requests" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"run_id" uuid NOT NULL,
+	"call_id" text NOT NULL,
 	"user_id" uuid NOT NULL,
 	"model" text NOT NULL,
 	"role" text NOT NULL,
 	"usage_pct" numeric(10, 6) NOT NULL,
-	"estimated" boolean DEFAULT false NOT NULL,
+	"unreported" boolean DEFAULT false NOT NULL,
+	"status" integer,
 	"tokens_in" integer DEFAULT 0 NOT NULL,
 	"tokens_out" integer DEFAULT 0 NOT NULL,
 	"tokens_cache_read" integer DEFAULT 0 NOT NULL,
@@ -80,6 +89,7 @@ CREATE TABLE "usage_ledger" (
 --> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "lifetime_tokens" bigint DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "hide_lifetime_tokens" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "agent_requests_call_idx" ON "agent_requests" USING btree ("run_id","call_id");--> statement-breakpoint
 CREATE INDEX "agent_requests_run_idx" ON "agent_requests" USING btree ("run_id");--> statement-breakpoint
 CREATE INDEX "agent_requests_user_idx" ON "agent_requests" USING btree ("user_id","created_at");--> statement-breakpoint
 CREATE INDEX "agent_requests_created_idx" ON "agent_requests" USING btree ("created_at");--> statement-breakpoint

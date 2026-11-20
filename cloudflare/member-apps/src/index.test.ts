@@ -341,6 +341,26 @@ describe("serving in path mode", () => {
     expect((await get(`${PATH_HOST}/my-app/style.css`)).status).toBe(404);
   });
 
+  it("keeps the previous version's assets reachable, including chunks the old page never loaded, but not its pages", async () => {
+    await deploy("my-app", "v2", { "index.html": "<script src=assets/old-hash.js>", "assets/old-hash.js": "old", "assets/lazy-old.js": "lazy" });
+    const html = await get(`${PATH_HOST}/my-app/`);
+    expect(await html.text()).toContain("old-hash.js");
+    await deploy("my-app", "v3", { "index.html": "<script src=assets/new-hash.js>", "assets/new-hash.js": "new" });
+
+    const old = await get(`${PATH_HOST}/my-app/assets/old-hash.js`);
+    expect(old.status).toBe(200);
+    expect(await old.text()).toBe("old");
+    expect(old.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(await (await get(`${PATH_HOST}/my-app/assets/lazy-old.js`)).text()).toBe("lazy");
+    expect((await get(`${PATH_HOST}/my-app/assets/lazy-old.js`, { method: "HEAD" })).status).toBe(200);
+    expect(await (await get(`${PATH_HOST}/my-app/assets/new-hash.js`)).text()).toBe("new");
+
+    expect((await get(`${PATH_HOST}/my-app/assets/never-existed.js`)).status).toBe(404);
+    expect(await (await get(`${PATH_HOST}/my-app/`)).text()).toContain("new-hash.js");
+    await deploy("my-app", "v4", { "index.html": "four" });
+    expect((await get(`${PATH_HOST}/my-app/assets/old-hash.js`)).status).toBe(404);
+  });
+
   it("answers 404 when live.json is corrupt or names a bad version", async () => {
     await bucket.put("apps/my-app/live.json", "{");
     expect((await get(`${PATH_HOST}/my-app/`)).status).toBe(404);
@@ -390,19 +410,19 @@ describe("configuration", () => {
 });
 
 describe("saved source", () => {
-  const gzip = (size = 100) => {
+  const gzip = (size = 100, fill = 0) => {
     const bytes = new Uint8Array(size);
     bytes[0] = 0x1f;
     bytes[1] = 0x8b;
-    for (let i = 2; i < size; i++) bytes[i] = i % 251;
+    for (let i = 2; i < size; i++) bytes[i] = (i + fill) % 251;
     return bytes;
   };
 
-  async function putSource(slug: string, body: BodyInit | null, init: { token?: string | null; host?: string; env?: Env; headers?: Record<string, string> } = {}) {
+  async function putSource(slug: string, version: string, body: BodyInit | Uint8Array | null, init: { token?: string | null; host?: string; env?: Env; headers?: Record<string, string> } = {}) {
     const token = init.token === undefined ? await deployToken(slug) : init.token;
     const headers: Record<string, string> = { ...init.headers };
     if (token) headers.authorization = `Bearer ${token}`;
-    return run(new Request(`${init.host ?? PATH_HOST}/_source/${slug}`, { method: "PUT", headers, body }), init.env);
+    return run(new Request(`${init.host ?? PATH_HOST}/_source/${slug}/${version}`, { method: "PUT", headers, body: body as BodyInit | null }), init.env);
   }
 
   async function getSource(slug: string, init: { token?: string | null; host?: string; env?: Env } = {}) {
@@ -410,18 +430,32 @@ describe("saved source", () => {
     return run(new Request(`${init.host ?? PATH_HOST}/_source/${slug}`, { headers: token ? { authorization: `Bearer ${token}` } : {} }), init.env);
   }
 
-  it("stores the body at private/<slug>/source.tgz and answers 204 with no body", async () => {
-    const res = await putSource("my-app", gzip());
+  /** A version with its files and source, committed the way the runner does. */
+  async function release(slug: string, version: string, source: Uint8Array) {
+    expect((await put(slug, version, "index.html", version)).status).toBe(200);
+    expect((await putSource(slug, version, source)).status).toBe(204);
+    return run(
+      new Request(`${PATH_HOST}/_deploy/${slug}/${version}/commit`, { method: "POST", headers: { authorization: `Bearer ${await deployToken(slug)}` }, body: JSON.stringify({ files: 1, source: true }) }),
+    );
+  }
+
+  it("stages the body at private/<slug>/<version>/source.tgz and answers 204 with no body", async () => {
+    const res = await putSource("my-app", "v1", gzip());
     expect(res.status).toBe(204);
     expect(await res.text()).toBe("");
-    expect(bucket.keys()).toEqual(["private/my-app/source.tgz"]);
-    expect(bucket.objects.get("private/my-app/source.tgz")?.contentType).toBe("application/gzip");
+    expect(bucket.keys()).toEqual(["private/my-app/v1/source.tgz"]);
+    expect(bucket.objects.get("private/my-app/v1/source.tgz")?.contentType).toBe("application/gzip");
   });
 
-  it("returns the saved bytes as application/gzip and replaces them on a second save", async () => {
-    await putSource("my-app", gzip(40));
+  it("serves the source of the live version, and answers 404 until a version with a source is live", async () => {
+    await putSource("my-app", "v1", gzip(40));
+    const staged = await getSource("my-app");
+    expect(staged.status).toBe(404);
+    expect((await jsonOf(staged)).error?.code).toBe("no_source");
+
+    expect((await release("my-app", "v1", gzip(40))).status).toBe(200);
     const bytes = gzip(64);
-    await putSource("my-app", bytes);
+    expect((await release("my-app", "v2", bytes)).status).toBe(200);
     const res = await getSource("my-app");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/gzip");
@@ -430,13 +464,13 @@ describe("saved source", () => {
   });
 
   it("lets a source token read but never write, and only for its own slug", async () => {
-    await putSource("my-app", gzip(32));
+    expect((await release("my-app", "v1", gzip(32))).status).toBe(200);
     const source = await signToken(SECRET, "source", "my-app", 600);
     expect((await getSource("my-app", { token: source })).status).toBe(200);
-    expect((await putSource("my-app", gzip(8), { token: source })).status).toBe(401);
+    expect((await putSource("my-app", "v2", gzip(8), { token: source })).status).toBe(401);
     expect((await getSource("other-app", { token: source })).status).toBe(403);
     expect((await getSource("my-app", { token: await signToken(SECRET, "source", "my-app", -5) })).status).toBe(401);
-    const upload = await put("my-app", "v1", "index.html", "x", { token: source });
+    const upload = await put("my-app", "v2", "index.html", "x", { token: source });
     expect(upload.status).toBe(401);
   });
 
@@ -446,51 +480,94 @@ describe("saved source", () => {
     expect((await jsonOf(res)).error?.code).toBe("no_source");
   });
 
+  it("keeps the live version and its source together when the next version never commits", async () => {
+    const first = gzip(50, 1);
+    expect((await release("my-app", "v1", first)).status).toBe(200);
+
+    // an edit stages its source, but its commit never arrives (or is refused)
+    expect((await putSource("my-app", "v2", gzip(60, 2))).status).toBe(204);
+    expect((await put("my-app", "v2", "index.html", "v2")).status).toBe(200);
+    expect((await commit("my-app", "v2", 5)).status).toBe(409);
+
+    expect((await (await get(`${PATH_HOST}/my-app/`)).text())).toBe("v1");
+    expect(new Uint8Array(await (await getSource("my-app")).arrayBuffer())).toEqual(first);
+  });
+
+  it("refuses a commit that names a source nobody saved, and leaves the live version as it was", async () => {
+    expect((await release("my-app", "v1", gzip(50))).status).toBe(200);
+    expect((await put("my-app", "v2", "index.html", "v2")).status).toBe(200);
+    const res = await run(
+      new Request(`${PATH_HOST}/_deploy/my-app/v2/commit`, { method: "POST", headers: { authorization: `Bearer ${await deployToken("my-app")}` }, body: JSON.stringify({ files: 1, source: true }) }),
+    );
+    expect(res.status).toBe(409);
+    expect((await jsonOf(res)).error?.code).toBe("source_missing");
+    expect(await (await get(`${PATH_HOST}/my-app/`)).text()).toBe("v1");
+  });
+
+  it("still commits a version that names no source, and then has none to serve", async () => {
+    await release("my-app", "v1", gzip(50));
+    await deploy("my-app", "v2", { "index.html": "2" });
+    expect((await getSource("my-app")).status).toBe(404);
+  });
+
+  it("refuses to replace the source of the version that is live", async () => {
+    await release("my-app", "v1", gzip(50, 1));
+    const res = await putSource("my-app", "v1", gzip(50, 2));
+    expect(res.status).toBe(409);
+    expect((await jsonOf(res)).error?.code).toBe("version_live");
+  });
+
   it("requires a deploy token whose subject is the slug in the URL, for both methods", async () => {
-    await putSource("my-app", gzip());
+    await release("my-app", "v1", gzip());
     for (const token of [null, "garbage", await deployToken("my-app", -5), await signToken(SECRET, "run", "my-app", 600)]) {
       expect((await getSource("my-app", { token })).status).toBe(401);
-      expect((await putSource("my-app", gzip(), { token })).status).toBe(401);
+      expect((await putSource("my-app", "v2", gzip(), { token })).status).toBe(401);
     }
     const other = await getSource("my-app", { token: await deployToken("other-app") });
     expect(other.status).toBe(403);
     expect((await jsonOf(other)).error?.code).toBe("wrong_app");
-    expect((await putSource("my-app", gzip(), { token: await deployToken("other-app") })).status).toBe(403);
-    expect(bucket.keys()).toEqual(["private/my-app/source.tgz"]);
+    expect((await putSource("my-app", "v2", gzip(), { token: await deployToken("other-app") })).status).toBe(403);
+    expect(bucket.keys("private/")).toEqual(["private/my-app/v1/source.tgz"]);
   });
 
-  it("lets a remix read one slug and save to another, each with its own token", async () => {
-    await putSource("my-app", gzip(50));
+  it("lets a remix read one slug and stage a source for another, each with its own token", async () => {
+    await release("my-app", "v1", gzip(50));
     const read = await getSource("my-app", { token: await deployToken("my-app") });
     expect(read.status).toBe(200);
-    expect((await putSource("remix-app", new Uint8Array(await read.arrayBuffer()), { token: await deployToken("remix-app") })).status).toBe(204);
-    expect(bucket.keys()).toEqual(["private/my-app/source.tgz", "private/remix-app/source.tgz"]);
+    expect((await putSource("remix-app", "r1", new Uint8Array(await read.arrayBuffer()), { token: await deployToken("remix-app") })).status).toBe(204);
+    expect(bucket.keys("private/")).toEqual(["private/my-app/v1/source.tgz", "private/remix-app/r1/source.tgz"]);
   });
 
   it("accepts exactly 5 MB and refuses 5 MB plus one", async () => {
-    expect((await putSource("my-app", gzip(MAX_SOURCE_BYTES))).status).toBe(204);
-    const big = await putSource("my-app", gzip(MAX_SOURCE_BYTES + 1));
+    expect((await putSource("my-app", "v1", gzip(MAX_SOURCE_BYTES))).status).toBe(204);
+    const big = await putSource("my-app", "v2", gzip(MAX_SOURCE_BYTES + 1));
     expect(big.status).toBe(413);
     expect((await jsonOf(big)).error?.code).toBe("source_too_large");
-    expect(bucket.objects.get("private/my-app/source.tgz")?.bytes.byteLength).toBe(MAX_SOURCE_BYTES);
+    expect(bucket.keys()).toEqual(["private/my-app/v1/source.tgz"]);
   });
 
-  it("refuses a body that is not gzip, an empty body, a bad slug and other methods", async () => {
-    expect((await putSource("my-app", "plain text")).status).toBe(400);
-    expect((await putSource("my-app", null)).status).toBe(400);
-    const reserved = await putSource("www", gzip(), { token: await deployToken("www") });
+  it("refuses a body that is not gzip, an empty body, a bad slug, a bad version and other methods", async () => {
+    expect((await putSource("my-app", "v1", "plain text")).status).toBe(400);
+    expect((await putSource("my-app", "v1", null)).status).toBe(400);
+    const reserved = await putSource("www", "v1", gzip(), { token: await deployToken("www") });
     expect(reserved.status).toBe(400);
     expect((await jsonOf(reserved)).error?.code).toBe("invalid_slug");
-    const wrong = await run(new Request(`${PATH_HOST}/_source/my-app`, { method: "DELETE", headers: { authorization: `Bearer ${await deployToken("my-app")}` } }));
+    const badVersion = await putSource("my-app", "..%2Fx", gzip());
+    expect(badVersion.status).toBe(400);
+    expect((await jsonOf(badVersion)).error?.code).toBe("invalid_version");
+    const wrong = await run(new Request(`${PATH_HOST}/_source/my-app`, { method: "PUT", headers: { authorization: `Bearer ${await deployToken("my-app")}` }, body: gzip() }));
     expect(wrong.status).toBe(405);
-    expect(wrong.headers.get("allow")).toBe("GET, PUT");
+    expect(wrong.headers.get("allow")).toBe("GET");
+    const getVersion = await run(new Request(`${PATH_HOST}/_source/my-app/v1`, { headers: { authorization: `Bearer ${await deployToken("my-app")}` } }));
+    expect(getVersion.status).toBe(405);
+    expect(getVersion.headers.get("allow")).toBe("PUT");
+    expect((await run(new Request(`${PATH_HOST}/_source/my-app/v1/x`, { method: "PUT", body: gzip() }))).status).toBe(404);
     expect(bucket.keys()).toEqual([]);
   });
 
   it("is never served through an app host or an app path", async () => {
-    await putSource("my-app", gzip());
-    await deploy("my-app", "v1", { "index.html": "<h1>hi</h1>" });
-    for (const url of [`${PATH_HOST}/my-app/source.tgz`, `${PATH_HOST}/my-app/../private/my-app/source.tgz`, `${PATH_HOST}/my-app/private/my-app/source.tgz`]) {
+    await release("my-app", "v1", gzip());
+    for (const url of [`${PATH_HOST}/my-app/source.tgz`, `${PATH_HOST}/my-app/../private/my-app/v1/source.tgz`, `${PATH_HOST}/my-app/private/my-app/v1/source.tgz`]) {
       const res = await get(url);
       expect(res.headers.get("content-type")).not.toBe("application/gzip");
     }
@@ -498,25 +575,49 @@ describe("saved source", () => {
     const token = await deployToken("my-app");
     const onAppHost = await run(new Request("https://my-app.pnapps.test/_source/my-app", { headers: { authorization: `Bearer ${token}` } }), env);
     expect(onAppHost.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    expect(await onAppHost.text()).toBe("<h1>hi</h1>");
-    expect((await get("https://my-app.pnapps.test/private/my-app/source.tgz", undefined, env)).status).toBe(404);
+    expect(await onAppHost.text()).toBe("v1");
+    expect((await get("https://my-app.pnapps.test/private/my-app/v1/source.tgz", undefined, env)).status).toBe(404);
     expect((await getSource("my-app", { host: "https://pnapps.test", env })).status).toBe(200);
     expect((await getSource("my-app", { host: "https://apps.workers.test", env })).status).toBe(200);
   });
 
-  it("survives deploys and commits, which only touch apps/<slug>/", async () => {
-    await putSource("my-app", gzip());
-    await deploy("my-app", "v1", { "index.html": "1" });
-    await deploy("my-app", "v2", { "index.html": "2" });
-    await deploy("my-app", "v3", { "index.html": "3" });
-    expect(bucket.keys("private/")).toEqual(["private/my-app/source.tgz"]);
+  it("keeps the source of the live and the previous version, and prunes older ones with their files", async () => {
+    await release("my-app", "v1", gzip(30));
+    await release("my-app", "v2", gzip(31));
+    await release("my-app", "v3", gzip(32));
+    expect(bucket.keys("private/")).toEqual(["private/my-app/v2/source.tgz", "private/my-app/v3/source.tgz"]);
+    expect(bucket.keys("apps/my-app/")).toEqual(["apps/my-app/live.json", "apps/my-app/v2/index.html", "apps/my-app/v3/index.html"]);
   });
 
-  it("is removed by the signed delete of the app, and only that app's", async () => {
-    await putSource("my-app", gzip());
-    await putSource("my-appx", gzip());
-    await deploy("my-app", "v1", { "index.html": "1" });
+  it("never prunes another app's source", async () => {
+    await release("my-appx", "v1", gzip());
+    await release("my-app", "v1", gzip());
+    await release("my-app", "v2", gzip());
+    await release("my-app", "v3", gzip());
+    expect(bucket.keys("private/my-appx/")).toEqual(["private/my-appx/v1/source.tgz"]);
+  });
+
+  it("answers the commit even when pruning old versions fails, since the new version is already live", async () => {
+    await release("my-app", "v1", gzip());
+    await release("my-app", "v2", gzip());
+    const real = bucket.delete.bind(bucket);
+    bucket.delete = async () => {
+      throw new Error("r2 unavailable");
+    };
+    const res = await release("my-app", "v3", gzip());
+    bucket.delete = real;
+    expect(res.status).toBe(200);
+    expect(await (await get(`${PATH_HOST}/my-app/`)).text()).toBe("v3");
+  });
+
+  it("is removed by the signed delete of the app with every version, and only that app's", async () => {
+    await release("my-app", "v1", gzip());
+    await release("my-app", "v2", gzip());
+    await release("my-appx", "v1", gzip());
+    await putSource("my-app", "v3", gzip());
     expect((await signedDelete("my-app")).status).toBe(200);
-    expect(bucket.keys()).toEqual(["private/my-appx/source.tgz"]);
+    expect(bucket.keys("private/my-app/")).toEqual([]);
+    expect(bucket.keys("apps/my-app/")).toEqual([]);
+    expect(bucket.keys("private/my-appx/")).toEqual(["private/my-appx/v1/source.tgz"]);
   });
 });

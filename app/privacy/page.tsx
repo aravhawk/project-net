@@ -61,7 +61,7 @@ export default function PrivacyPage() {
             &gt; Usage. Your prompts and code are sent to the model gateway and the model makers behind it (see below).
             An app a builder agent makes is served from a separate apps address that anyone with the link can open, not
             only members. We also keep a private copy of the source files of your app so you can ask for changes later; it is not
-            public and is deleted when the app is deleted.
+            public and is deleted when the app is deleted or your account is.
           </p>
           <p>
             <strong className="font-medium text-ink">If you remix a project, or someone remixes yours.</strong> Any
@@ -149,7 +149,7 @@ export default function PrivacyPage() {
             We keep your account and content while your account exists. An entry or comment you delete disappears from
             the network at once, but its stored copy stays with your account. When you ask to delete your account,
             nothing is removed for 30 days, so you can change your mind. After that we delete your profile, entries,
-            comments, images, saves, settings, builder agent runs and usage records and push notification devices, and your sign-in account at Clerk, and we
+            comments, images, saves, settings, builder agent runs, the apps they made and the private copy of their source, usage records and push notification devices, and your sign-in account at Clerk, and we
             clear the earlier names, handles and email addresses from our record of changes to your account. If you
             invited someone, a bare record that the account existed, with no name, email or content, stays so the
             invitation records of the people you invited remain intact. If you did not, nothing of the account stays, and

@@ -27,7 +27,8 @@ PN_RUN_TOKEN=<run token> node sandbox/runner/dist/pn-runner.mjs run.json
 | `src/loop.ts`, `src/guard.ts` | The build loop, the step checklist, the loop detector, the caps and the one rescue handoff. |
 | `src/event-map.ts` | Pi session events to `AgentEvent`s (tool rows, file patches, reasoning, messages, throttled logs). |
 | `src/sender.ts` | The buffered, ordered, retrying event sender. |
-| `src/deploy.ts`, `src/source.ts`, `src/http.ts` | Upload to the apps Worker, the source tarball (system `tar`), retrying fetch. |
+| `src/deploy.ts`, `src/source.ts`, `src/http.ts` | Upload to the apps Worker (files, then the source staged for the version, then the commit), the source tarball (system `tar`), retrying fetch. |
+| `src/base-path.ts` | Finds addresses that start with a slash in the built pages and stylesheets, which would not load from the app's own folder. |
 | `src/screenshot.ts`, `src/static-server.ts`, `src/exec.ts` | Playwright, the preview server, command running. |
 | `src/testing/fake-llm.ts` | An OpenAI compatible streaming fake for the end to end test. |
 

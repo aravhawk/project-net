@@ -258,7 +258,7 @@ mod_actions(id, actor_id, target_user_id, target_type, target_id, action, reason
 audit_log(id, actor_id, action, subject, meta jsonb, created_at)
 rate_limits(key, window_start, count)
 agent_runs(id, user_id, agent enum(ship_it,remix,launch_kit,portfolio,weekend_recap), status, prompt, plan jsonb, sandbox_row_id, tenant_slot, usage_pct, tokens_in/out/cache_read/cache_write, peak, scheduled_for, live_url, repo_url, ...)
-agent_events(run_id, seq, kind, payload jsonb, created_at)   agent_requests(run_id, user_id, model, role, usage_pct, estimated, tokens_*, latency_ms)
+agent_events(run_id, seq, kind, payload jsonb, created_at)   agent_requests(run_id, call_id, user_id, model, role, usage_pct, unreported, status, tokens_*, latency_ms)   agent_event_batches(run_id, batch_id)
 usage_ledger(user_id, period yyyy-mm, granted_pct, used_pct, bonus_pct)   agent_sandboxes(id, provider, provider_id, status, tenants, expires_at)
 ```
 Indexes: `entries(created_at desc,id)`, `entries(author_id,created_at)`, GIN on `search` and `tags`, trigram on `users.handle/display_name`, `invites(code)`, `invites(issuer_id,status)`, `follows(follower_id)`.
@@ -275,7 +275,7 @@ Indexes: `entries(created_at desc,id)`, `entries(author_id,created_at)`, GIN on 
 
 **Publish entry**: composer → Zod validate → sanitize/render markdown → persist → extract mentions/tags/backlinks → enqueue notifications and search indexing → fan-out-on-read for feeds (no precomputed timelines at this scale).
 
-**Account deletion/export**: settings → export (JSON + media zip via job) / delete (30-day grace, then purge; the inviter's slot is returned only when the member invited nobody, otherwise it stays spent behind a "Former member" tombstone). An administrator can also delete any member (never an administrator or themselves) from the member page in the console: the same purge runs at once, so GitHub, ORCID and domain connections are released and the sign-in is removed; the "Former member" tombstone stays for the lineage only if they had invited someone; otherwise the row and the invitation they joined with are deleted and the inviter's slot is returned (this stops members farming slots by inviting their own spare emails). A tombstone is removed too once its last invitee is gone.
+**Account deletion/export**: settings → export (JSON + media zip via job) / delete (30-day grace, then purge, which also deletes the member's builder apps and the private copy of their source from the apps Worker; the inviter's slot is returned only when the member invited nobody, otherwise it stays spent behind a "Former member" tombstone). An administrator can also delete any member (never an administrator or themselves) from the member page in the console: the same purge runs at once, so GitHub, ORCID and domain connections are released and the sign-in is removed; the "Former member" tombstone stays for the lineage only if they had invited someone; otherwise the row and the invitation they joined with are deleted and the inviter's slot is returned (this stops members farming slots by inviting their own spare emails). A tombstone is removed too once its last invitee is gone.
 
 ---
 
