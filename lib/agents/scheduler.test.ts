@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
@@ -44,12 +44,16 @@ async function until<T>(read: () => Promise<T | null | false>, timeoutMs = 5000)
 const statusOf = async (id: string) => (await db.select().from(agentRuns).where(eq(agentRuns.id, id)))[0];
 
 beforeEach(async () => {
+  vi.stubEnv("APPS_WORKER_URL", "https://apps-worker.example.workers.dev");
+  vi.stubEnv("APPS_DOMAIN", "pnapps.example");
+  vi.stubEnv("LLM_PROXY_URL", "https://llm-proxy.example.workers.dev");
   db = await createTestDb();
   provider = makeProvider();
   deps = { provider, now: () => NOW, mintRunToken: async () => "token" };
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   provider = undefined as never;
 });
 
@@ -198,6 +202,7 @@ function scriptedProvider(script: { exec?: (call: ExecCall, n: number) => ExecRe
       return script.exec ? script.exec({ id, command, options }, execs.length) : ok;
     },
     writeFiles: async () => {},
+    previewUrl: async (id: string, port: number) => `https://${port}-${id}.sandbox.example`,
     destroy: async (id: string) => {
       destroyed.push(id);
       await script.destroy?.(id, destroyed.length);
