@@ -20,7 +20,7 @@ import { MarkdownEditor } from "./markdown-editor";
 import { StatusControl } from "./status-control";
 import { TagsInput } from "./tags-input";
 import { haptic } from "@/lib/haptics";
-import { parseSavedDraft, serializeDraft } from "./draft-storage";
+import { draftKey } from "./draft-storage";
 
 export type Draft = {
   spaceId: string;
@@ -49,9 +49,7 @@ export type ComposerProps = {
   inheritedSpaceName?: string | null;
   /** The space was chosen by the link that opened the composer; it wins over a restored draft. */
   spaceFromUrl?: boolean;
-  /** The link filled the form in (a finished build): a saved draft must not replace it. */
-  prefilled?: boolean;
-  /** The finished build the form was filled in from; it is sent with the project so the project and the build belong together. */
+  /** The finished build the form was filled in from. It is sent with the project so the two belong together, and it has a draft of its own, so a build never replaces another draft. */
   fromRunId?: string;
 };
 
@@ -66,9 +64,6 @@ const EMPTY: Draft = {
   cover: null,
   body: "",
 };
-
-const draftKey = (viewerId: string, kind: EntryKind, parentId: string) =>
-  `pn:draft:v2:${viewerId}:${kind}${kind === "update" && parentId ? `:${parentId}` : ""}`;
 
 function isBlank(d: Draft) {
   return !d.title.trim() && !d.summary.trim() && !d.body.trim() && d.links.length === 0 && d.tags.length === 0 && !d.cover;
@@ -150,7 +145,7 @@ function withCount(hint: React.ReactNode, n: number, max: number) {
   );
 }
 
-export function EntryForm({ mode, kind, spaces, projects, initial, entryId, viewerId, inheritedSpaceName, spaceFromUrl, prefilled, fromRunId }: ComposerProps) {
+export function EntryForm({ mode, kind, spaces, projects, initial, entryId, viewerId, inheritedSpaceName, spaceFromUrl, fromRunId }: ComposerProps) {
   const router = useRouter();
   const base = useMemo<Draft>(() => ({ ...EMPTY, ...initial }), [initial]);
   const [draft, setDraft] = useState<Draft>(base);
@@ -160,10 +155,9 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
   const [restored, setRestored] = useState(false);
   const [saved, setSaved] = useState(false);
   const [ready, setReady] = useState(false);
-  const [runId, setRunId] = useState(fromRunId);
   const formRef = useRef<HTMLFormElement>(null);
 
-  const key = draftKey(viewerId, kind, base.parentId);
+  const key = draftKey(viewerId, kind, base.parentId, fromRunId);
   const set = useCallback(<K extends keyof Draft>(field: K, value: Draft[K]) => {
     setDraft((d) => ({ ...d, [field]: value }));
     setErrors((e) => {
@@ -176,16 +170,15 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
 
   // Restore a saved draft once, on the client, when composing something new.
   useEffect(() => {
-    if (mode === "create" && !prefilled) {
+    if (mode === "create") {
       try {
         const raw = window.localStorage.getItem(key);
         if (raw) {
-          const parsed = parseSavedDraft(raw);
+          const parsed = JSON.parse(raw) as { draft?: Partial<Draft> };
           if (parsed.draft && !isBlank({ ...EMPTY, ...parsed.draft })) {
             // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
             setDraft({ ...base, ...parsed.draft, parentId: base.parentId || parsed.draft.parentId || "", spaceId: spaceFromUrl ? base.spaceId : (parsed.draft.spaceId ?? base.spaceId) });
             setRestored(true);
-            setRunId(parsed.runId);
           }
         }
       } catch {
@@ -203,7 +196,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
       try {
         if (isBlank(draft)) window.localStorage.removeItem(key);
         else {
-          window.localStorage.setItem(key, serializeDraft(draft, runId, Date.now()));
+          window.localStorage.setItem(key, JSON.stringify({ draft, savedAt: Date.now() }));
           setSaved(true);
         }
       } catch {
@@ -211,7 +204,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
       }
     }, 600);
     return () => window.clearTimeout(t);
-  }, [draft, key, mode, ready, runId]);
+  }, [draft, key, mode, ready]);
 
   function discardDraft() {
     try {
@@ -220,7 +213,6 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
       /* ignore */
     }
     setDraft(base);
-    setRunId(fromRunId);
     setRestored(false);
     setSaved(false);
     setErrors({});
@@ -253,7 +245,7 @@ export function EntryForm({ mode, kind, spaces, projects, initial, entryId, view
     }
     setPending(true);
     try {
-      const res = mode === "edit" && entryId ? await updateEntryAction(entryId, payload) : await createEntryAction(kind === "project" && runId ? { ...payload, agentRunId: runId } : payload);
+      const res = mode === "edit" && entryId ? await updateEntryAction(entryId, payload) : await createEntryAction(kind === "project" && fromRunId ? { ...payload, agentRunId: fromRunId } : payload);
       if (!res.ok) {
         haptic("error");
         const fields = (res as { fields?: Record<string, string> }).fields;

@@ -66,7 +66,9 @@ export default function PrivacyPage() {
           <p>
             <strong className="font-medium text-ink">If you remix a project, or someone remixes yours.</strong> Any
             member who can see a project made with a builder agent can start from a copy of its saved source. The
-            copy goes into the remixer&rsquo;s own build and is not shown to them as files. When they post the result,
+            copy goes into the remixer&rsquo;s own build, where they can read and keep it: files the agent changes are
+            shown to them as differences that include the original&rsquo;s lines, and those differences are part of their
+            data export. When they post the result,
             we record which project it came from and its place in the chain of remixes. That credit, the original&rsquo;s
             title and author, and the list of remixes on the original are visible to signed-in members. The author of
             the original gets a notification. We never show who invited whom. When you delete your account your

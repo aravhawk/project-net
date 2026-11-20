@@ -18,6 +18,8 @@ export type NewRun = {
   prompt: string;
   parentRunId?: string | null;
   entryId?: string | null;
+  /** The project a remix copies, kept on the run so the credit survives even if the original's saved run is erased before the remix is posted. */
+  remixOfEntryId?: string | null;
   /** Wait for off-peak hours when the run is created in peak hours. */
   offPeak?: boolean;
 };
@@ -55,6 +57,7 @@ export async function createRun(db: Db, userId: string, input: NewRun, now = new
         agent: input.agent,
         parentRunId: input.parentRunId ?? null,
         entryId: input.entryId ?? null,
+      remixOfEntryId: input.remixOfEntryId ?? null,
         prompt,
         title: prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt,
         peak,

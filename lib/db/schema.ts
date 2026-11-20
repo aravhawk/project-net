@@ -585,6 +585,8 @@ export const agentRuns = pgTable(
     /** The run this one continues or forks (an edit of a build, a remix of a project). */
     parentRunId: uuid("parent_run_id"),
     entryId: uuid("entry_id"),
+    /** For a remix run: the project it copies, so its credit does not depend on the original's run still existing. */
+    remixOfEntryId: uuid("remix_of_entry_id"),
     status: agentRunStatusEnum("status").notNull().default("queued"),
     title: text("title"),
     prompt: text("prompt").notNull(),

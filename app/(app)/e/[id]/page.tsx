@@ -37,7 +37,7 @@ import { InlineUpdate } from "@/components/entry/inline-update";
 import { VerifiedMark } from "@/components/member/verified-mark";
 import { ProjectAppBar } from "@/components/agents/project-app-bar";
 import { RemixTree } from "@/components/agents/remix-tree";
-import { findRemixSource, loadRemixOrigin, loadRemixTree } from "@/lib/agents/remix";
+import { findRemixSource, loadRemixOrigin, loadRemixTreePage } from "@/lib/agents/remix";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -219,7 +219,7 @@ export default async function EntryPage({ params }: Props) {
     resolveInlineMedia(db, entry.bodyHtml),
     kind === "project" ? findRemixSource(db, dv, entry.id) : Promise.resolve(null),
     kind === "project" ? loadRemixOrigin(db, dv, entry.id) : Promise.resolve(null),
-    kind === "project" ? loadRemixTree(db, dv, entry.id) : Promise.resolve([]),
+    kind === "project" ? loadRemixTreePage(db, dv, entry.id) : Promise.resolve({ items: [], more: false }),
   ]);
   const accepted = kind === "ask" ? findComment(tree, entry.acceptedCommentId) : null;
   const answered = kind === "ask" && Boolean(entry.acceptedCommentId);
@@ -453,7 +453,7 @@ export default async function EntryPage({ params }: Props) {
 
         {kind === "project" ? <UpdatesTimeline cards={updateCards} canPost={flags.canPostUpdate} projectId={entry.id} /> : null}
 
-        {kind === "project" ? <RemixTree items={remixItems} /> : null}
+        {kind === "project" ? <RemixTree items={remixItems.items} more={remixItems.more} /> : null}
 
         <div className="px-4 sm:px-6">
           <Discussion

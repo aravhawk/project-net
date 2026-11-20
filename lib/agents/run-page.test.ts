@@ -68,6 +68,7 @@ describe("getPublishDraft", () => {
       title: "a study timer that roasts you",
       summary: "A 25 minute timer that roasts you when you leave the tab.",
       links: [{ label: "Live app", url: "https://study.pnapps.example/" }],
+      postedAs: null,
     });
   });
 

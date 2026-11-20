@@ -3,8 +3,8 @@ import type { DbOrTx } from "@/lib/db";
 import type { AgentRun } from "@/lib/db/schema";
 import type { StoredAgentEvent } from "./events";
 import { foldStoredEvents, type RunView } from "./run-view";
-import { and, desc, eq } from "drizzle-orm";
-import { agentEvents } from "@/lib/db/schema";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { agentEvents, entries } from "@/lib/db/schema";
 import { LIMITS } from "@/lib/entries/limits";
 import { findRemixOrigin, findRemixRoot } from "./remix";
 import { getQueueInfo, getRun, readEvents, type QueueInfo } from "./runs";
@@ -78,5 +78,6 @@ export async function getPublishDraft(db: DbOrTx, userId: string, runId: string)
     { label: "Live app", url: run.liveUrl },
     { label: "Source", url: run.repoUrl },
   ].filter((l): l is { label: string; url: string } => Boolean(l.url?.startsWith("https://")));
-  return { title, summary: clip(summary, LIMITS.projectSummary), links };
+  const [posted] = run.entryId ? await db.select({ id: entries.id }).from(entries).where(and(eq(entries.id, run.entryId), isNull(entries.deletedAt))).limit(1) : [];
+  return { title, summary: clip(summary, LIMITS.projectSummary), links, postedAs: posted?.id ?? null };
 }

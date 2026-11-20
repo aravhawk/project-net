@@ -99,8 +99,9 @@ export async function retryRunAction(runId: string) {
     if (previous.agent === "remix") {
       // The original may have changed or gone since, so a retry looks it up again instead of trusting the old run.
       const [source] = previous.parentRunId ? await db.select({ entryId: agentRuns.entryId }).from(agentRuns).where(eq(agentRuns.id, previous.parentRunId)) : [];
-      if (!source?.entryId) throw new UserError("The project you were remixing is no longer available.", "invalid");
-      run = await startRemix(db, { id: viewer.id, staff: false }, { entryId: source.entryId, prompt: previous.prompt });
+      const entryId = previous.remixOfEntryId ?? source?.entryId;
+      if (!entryId) throw new UserError("The project you were remixing is no longer available.", "invalid");
+      run = await startRemix(db, { id: viewer.id, staff: false }, { entryId, prompt: previous.prompt });
     } else {
       run = await createRun(db, viewer.id, { agent: previous.agent, prompt: previous.prompt, parentRunId: previous.parentRunId, entryId: previous.entryId });
     }
