@@ -80,7 +80,7 @@ Slugs are `[a-z0-9][a-z0-9-]{2,38}` with no trailing or double hyphen, and a mem
 
 `pn-runner <path to run.json>` runs one Ship It run in its working directory (the tenant's `app` folder). `run.json` is a `RunnerConfig` (`lib/agents/runner-config.ts`); the run token is the `PN_RUN_TOKEN` environment variable. A relative path is looked up in the working directory first, then in `$HOME`. Exit code 0 means the app is live and `done` was sent; 1 means the run failed, after an `error` event whenever the proxy could be reached (a bad `run.json` or a missing token exits 1 with only a line on stderr).
 
-Model calls use the Pi coding agent SDK (`@earendil-works/pi-coding-agent`) with one OpenAI compatible provider at `<proxyUrl>/v1`, the run token as its key and the role names `plan`, `build` and `rescue` as model ids. Pi's `bash`, `read`, `write` and `edit` tools run in the sandbox. The flow:
+Model calls use the Pi coding agent SDK (`@earendil-works/pi-coding-agent`) with one OpenAI compatible provider at `<proxyUrl>/v1`, the run token as its key and the role names `plan`, `build` and `rescue` as model ids (a Launch Kit run also uses `read` and `write`). Pi's `bash`, `read`, `write` and `edit` tools run in the sandbox. The flow:
 
 1. **Edit only.** Download `GET <appsUrl>/_source/<source.slug>` with `source.token`, unpack it, run `npm install`.
 2. **Plan.** One call with no tools (role `plan`; role `build` for an edit) that answers a JSON checklist of 3 to 6 steps (1 to 3 for an edit). Events: `status` "Planning", `reasoning`, then `plan` and `step` active.

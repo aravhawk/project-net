@@ -58,7 +58,7 @@ npx wrangler deploy
 npx wrangler secret put AGENT_PROXY_SECRET
 ```
 
-`wrangler deploy` prints the Worker address. Give it to the app as the apps deploy URL. In path mode, apps then live at `<that address>/<slug>/`.
+`wrangler deploy` prints the Worker address. Give it to the app as `APPS_WORKER_URL`. In path mode, apps then live at `<that address>/<slug>/`.
 
 **Subdomain mode on `joinpn.com`.** The route and the vars are in `wrangler.toml`, so `npx wrangler deploy` applies them (set them there rather than in the dashboard: a dashboard-only var is overwritten by the next deploy). What is left by hand:
 

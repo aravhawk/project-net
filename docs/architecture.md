@@ -18,9 +18,9 @@ components/     UI by area, with ui/ for primitives
 lib/            domain services by area: invites, identity, entries, feed, moderation, notifications, account, ...
 drizzle/        SQL migrations
 scripts/        migrate, seed-dev, founders:create, tombstones:prune
-netlify/        scheduled functions that call the cron routes
+netlify/        scheduled functions that call the cron routes, and the Portfolio background function
 cloudflare/     the LLM proxy and member-apps Workers (deployed by hand with Wrangler, never by Netlify)
-sandbox/        the E2B template for builder agent sandboxes
+sandbox/        runner/ (the agent loop that runs inside a sandbox) and template/ (the E2B image)
 test/           shared test fixtures
 ```
 
@@ -146,7 +146,7 @@ Two Netlify scheduled functions call routes protected by `CRON_SECRET`:
 
 | Function | Schedule | Route | Does |
 | --- | --- | --- | --- |
-| `cron-maintenance` | every 10 minutes | `/api/cron/maintenance` | keeps the builder agent queue moving (fails overdue runs, frees places, starts queued runs), retries held uploads, deletes expired invitations, purges accounts past their grace period, sends push notifications the after-response sender missed, prunes rate-limit rows |
+| `cron-maintenance` | every 10 minutes | `/api/cron/maintenance` | retries held uploads, deletes expired invitations, purges accounts past their grace period, retries GitHub App removals, sends push notifications the after-response sender missed, and (agents on) keeps the builder queue moving (fails overdue runs, frees places, starts queued runs), settles Build Weekends that are due and starts Portfolio drafts that waited for the pool; prunes rate-limit rows |
 | `cron-digest` | daily, 14:00 UTC | `/api/cron/digest` | one email digest per member with unread notifications |
 
 Netlify runs scheduled functions only for the published production deploy.

@@ -15,7 +15,7 @@ With no environment variables the app uses an embedded Postgres (`.data/pglite`)
 ## Workflow
 
 1. Branch from `main` (`feature/...`, `fix/...`) and open a pull request. Netlify builds a deploy preview for each branch; previews are build checks only and do not run the app.
-2. Before you push: `pnpm lint`, `pnpm typecheck`, `pnpm test`.
+2. Before you push: `pnpm lint`, `pnpm typecheck`, `pnpm test`. CI (`.github/workflows/ci.yml`) runs lint, typecheck (the root and `sandbox/runner`) and the tests in four shards, and Pullfrog reviews each pull request. Work goes in stacked pull requests when it has layers, and only Arav merges.
 3. Merge with a **merge commit**. Production deploys when `main` changes (docs-only changes are skipped), and each deploy costs build credits, so batch changes rather than pushing many small ones.
 
 Commit messages: a short imperative summary, then a body that says why.
@@ -40,7 +40,7 @@ Review the SQL. For things Drizzle cannot express (triggers, data backfills) add
 
 ## Tests
 
-Vitest, with `*.test.ts` files next to the code. Database tests use `createTestDb()` from `test/db.ts`. Run one file with `pnpm vitest run lib/invites/service.test.ts`. If your machine is short on memory, add `--pool=forks --maxWorkers=1`.
+Vitest, with `*.test.ts` files next to the code. Database tests use `createTestDb()` from `test/db.ts`. The root run also covers `cloudflare/*` and `sandbox/runner` (install the runner's dependencies first: `pnpm --dir sandbox/runner install --frozen-lockfile`, or its suites are skipped or fail to load). Run one file with `pnpm vitest run lib/invites/service.test.ts`. The Workers build with `npx wrangler deploy --dry-run --outdir /tmp/out` in their folder; the sandbox image is built with `pnpm tsx sandbox/template/build.ts` (`sandbox/template/README.md`). If your machine is short on memory, add `--pool=forks --maxWorkers=1`.
 
 ## Working with Clerk locally
 

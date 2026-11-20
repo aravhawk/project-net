@@ -51,7 +51,7 @@ Federation/ActivityPub, native mobile apps, DMs, video hosting, paid tiers, publ
 
 ### 3.2 Invite gating with Clerk **[DECIDED]**
 - Clerk sign-up is **restricted**: the sign-in/sign-up UI is only reachable from `/join/CODE` after our server validates the code. We create a Clerk **invitation/sign-up ticket** bound to that code (and email if bound), so an account cannot be created by going to Clerk's hosted routes directly.
-- Clerk webhook `user.created` is the only path that creates our `users` row, and it requires a matching reserved invite; unmatched Clerk users are deleted via the Clerk API. Defense in depth: every `(app)` request requires an `active` row in our DB, not just a valid Clerk session.
+- Our `users` row is created only by registration (`lib/identity/register.ts`), which requires a matching reserved invite; the Clerk webhook deletes Clerk accounts nobody invited, mirrors a verified email change and starts account deletion when a user is deleted in Clerk (`lib/auth/clerk-webhook.ts`). Defense in depth: every `(app)` request requires an `active` row in our DB, not just a valid Clerk session.
 - Google sign-in supplies an email only; the **legal name is entered separately** and verified per §3.1 (Google display name is not trusted as identity).
 - Email changes must re-verify through Clerk; bound invites check the verified Clerk email.
 
@@ -116,7 +116,7 @@ Five agents build with members: **Ship It** (an idea becomes a live app posted a
 - Data: `agent_runs`, `agent_events`, `agent_requests`, `usage_ledger`, `agent_sandboxes`, `users.lifetime_tokens`.
 
 ### 4.5 Profiles
-Handle (unique, 3–24 chars, immutable-ish: change once/90d), display name, avatar, bio (≤ 280), "Currently working on" (linked project), links, location (optional), pronouns (optional), interests/tags. **Verifications** (optional badges): GitHub OAuth, ORCID, domain ownership via DNS/meta tag. Shows lineage ("Invited by"), join date, project list, research list.
+Handle (unique, 3–24 chars, immutable-ish: change once/90d), display name, avatar, bio (≤ 280), "Currently working on" (linked project), links, location (optional), pronouns (optional), interests/tags. **Verifications** (optional badges): GitHub OAuth, ORCID, domain ownership via DNS/meta tag. Shows the join date, project list and research list. Lineage (who invited whom) is never shown publicly: only the member's own invitations, the invitation ticket and the moderator and administrator views show it.
 
 ### 4.6 Notifications
 In-app (polled inbox), email digest, and optional web push per device (Settings > Preferences; on iPhone and iPad only in the installed app). Events: mention, comment on your entry, reply to your comment, signal, new follower, collaborator invite, invitee joined, moderation action. Per-event preferences, daily/weekly digest option.
@@ -127,10 +127,10 @@ In-app (polled inbox), email digest, and optional web push per device (Settings 
 
 - **Code of conduct, terms of service and privacy policy** acknowledged at signup, with a confirmation that the member is at least 13 (`lib/identity/register.ts`, `MIN_AGE`). Each acceptance is stored with a timestamp (`users.coc_accepted_at`, `terms_accepted_at`, `age_confirmed_at`). The documents are the public pages `/terms` and `/privacy` (`app/terms`, `app/privacy`); change `LEGAL_UPDATED` in `lib/legal.ts` when either changes.
 - **Reports** on entries/comments/users with reason; queue for mods.
-- **Roles**: `member`, `steward` (per space), `outreach`, `moderator`, `admin`, `founder` (shown as Administrator). Administrators moderate at launch.
+- **Roles**: `member`, `outreach`, `moderator` and `founder` (shown as Administrator) on a member; `steward` is a role within a space. Administrators moderate at launch.
 - **Community flagging with auto-hide [DECIDED by owner]**: any active member can flag an entry/comment. When distinct flaggers reach a threshold (default **3**, weighted so flaggers with prior upheld flags count more and flaggers in the author's invite chain/same-IP-hash don't count), the item is **auto-hidden** (collapsed with "hidden pending review") and enters the mod queue. Moderators uphold (stays hidden, strike) or restore (item returns, flag-abuse tracked against flaggers). Auto-hide never applies to administrators' content and never deletes. Flag volume is rate limited (20/day) to block brigading; coordinated false flagging is a sanctionable offense.
-- **Actions**: hide content, warn, mute (time-limited), suspend, ban. All logged in `mod_actions` with reason and actor. Appeals by email form.
-- **Rate limits** (per user, enforced server-side): posts 10/day, comments 100/day, follows 100/day.
+- **Actions**: hide content, warn, mute (time-limited), suspend, ban. All logged in `audit_log` with reason and actor (appeals and flags have their own tables). Appeals by email form.
+- **Rate limits** (per user, enforced server-side, fixed windows in `lib/rate-limit.ts`): posts 10/day, comments 100/day, follows 100/day, flags 20/day, uploads 40/day, builder runs 40/day, and a few more listed there.
 - **Spam heuristics**: link-count limits for new accounts, duplicate-content detection.
 - Members can **block** and **mute** other members and tags.
 
@@ -148,11 +148,11 @@ Goal: block abusive handles/names without the "Scunthorpe problem" or flagging l
 All user-uploaded images (avatars, covers, post media) are **quarantined until scanned**:
 1. Upload to a private quarantine store; validate magic bytes, dimensions, size; re-encode via sharp (strips EXIF, neutralizes polyglot files).
 2. **Moderation scan** via the OpenAI moderation API (`omni-moderation-latest`; categories: sexual, violence/graphic, self-harm, hate, harassment) behind a `ModerationProvider` interface so Hive/Sightengine/AWS Rekognition can be swapped in.
-3. **Perceptual-hash match** against a known-bad hash list. For CSAM, integrate a hash-matching service (e.g. Cloudflare CSAM Scanning Tool if Cloudflare/R2 fronts storage, or Thorn Safer/PhotoDNA) before launch; confirmed hits are blocked, evidence-preserved and reported per legal obligations. **Launch blocker.** Implemented with Cloudflare: approved images are served from a Cloudflare-proxied media hostname (signed, expiring URLs) where Cloudflare's CSAM Scanning Tool scans them on first view; upload-time matching can still be added through `HashMatchProvider`. See README, "Media host and CSAM scanning (Cloudflare)".
+3. **Perceptual-hash match** against a known-bad hash list. For CSAM, integrate a hash-matching service (e.g. Cloudflare CSAM Scanning Tool if Cloudflare/R2 fronts storage, or Thorn Safer/PhotoDNA) before launch; confirmed hits are blocked, evidence-preserved and reported per legal obligations. **Launch blocker.** Implemented with Cloudflare: approved images are served from a Cloudflare-proxied media hostname (signed, expiring URLs) where Cloudflare's CSAM Scanning Tool scans them on first view; upload-time matching can still be added through `HashMatchProvider`. See docs/deployment.md, "Media host and CSAM scanning".
 4. Outcomes: above high threshold -> rejected ("this image can't be used"); mid band -> **held for human review** (invisible to others); clean -> promoted to the public store and served via CDN. **Fail closed**: provider errors/timeouts keep the image quarantined and retry.
 5. Avatars and covers use the strictest thresholds. Repeated rejections accrue strikes and rate-limit uploads. Moderators see blurred thumbnails with click-to-reveal.
 6. OCR screening of text-in-image is a later enhancement.
-7. PDFs: malware scan (ClamAV via provider API) and the first-page thumbnail is screened like an image.
+7. PDFs are not accepted yet (upload purposes are avatar, cover and inline images); a malware scan would come with them.
 
 ---
 
@@ -184,17 +184,17 @@ Landing/Login, Join (invite redemption), Onboarding (profile, interests, follow 
 | Dev/test DB | **PGlite** (in-process Postgres) when `DATABASE_URL` absent | Zero-install local dev & fast tests, same dialect |
 | Jobs / queues | **Netlify scheduled functions** (`netlify/functions/cron-*.mts`) call the `/api/cron/*` routes (maintenance every 10 minutes, digest daily) + `after()` for immediate work | Serverless functions have no long-running workers |
 | Search | **Postgres full-text (tsvector + GIN) + pg_trgm** | Enough for scale; revisit Meilisearch if needed |
-| Auth | **Clerk** (passwordless; **no passwords anywhere**): passkeys, email magic links, Google sign-in. Sign-up restricted so only a redeemed invite can create an account (see §3.2). Clerk handles sessions/MFA UI; our `users` table is keyed by `clerk_user_id` and synced by signed webhooks | Owner decision; less auth surface to secure |
+| Auth | **Clerk** (passwordless; **no passwords anywhere**): email links and codes and Google sign-in (passkeys need Clerk Pro, so they are off). Sign-up restricted so only a redeemed invite can create an account (see §3.2). Clerk handles sessions/MFA UI; our `users` table is keyed by `clerk_user_id` and synced by signed webhooks | Owner decision; less auth surface to secure |
 | Validation | **Zod** at every boundary | Shared types |
 | Markdown | `unified` (remark/rehype), `rehype-sanitize`, `shiki`, KaTeX | Safe rich content |
 | Object storage | **Netlify Blobs** (site-wide store, strong consistency, no public URLs; every byte streamed through our routes); local disk adapter in dev | Native to the host, nothing to configure |
-| Image pipeline | **sharp** in a job function: re-encode, strip EXIF, resize variants, WebP/AVIF, then moderation scan (§5.2) | Privacy + safety + perf |
-| Email | **Resend** (SMTP adapter fallback); React Email templates | Transactional + digests |
-| Realtime | **Short polling (30s, conditional requests) for notification counts**, refetch on focus; no SSE/WebSockets on serverless | Fits serverless function limits; upgrade to a realtime provider later |
-| Rate limiting | Postgres-backed token bucket behind an interface (Upstash Redis swap-in available) | No extra infra initially |
-| Observability | `pino` logs, OpenTelemetry traces, Sentry (optional), health endpoint | |
-| Testing | **Vitest** (unit/integration on PGlite), **Playwright** (e2e + visual at 3 breakpoints), axe-core a11y | |
-| Tooling | pnpm, ESLint, Prettier, Husky + lint-staged, GitHub Actions CI | |
+| Image pipeline | **sharp** inline in the upload route: re-encode, strip EXIF, resize variants, WebP, then moderation scan (§5.2) | Privacy + safety + perf |
+| Email | **Resend** through `sendMail()` in `lib/mail.ts` (Amazon SES is being adopted); hand built HTML templates | Transactional + digests |
+| Realtime | **Short polling (30s, `/api/notifications/unread`) for notification counts**, refetch on focus; SSE only for builder agent runs | Fits serverless function limits; upgrade to a realtime provider later |
+| Rate limiting | Postgres-backed fixed windows (`lib/rate-limit.ts`) | No extra infra initially |
+| Observability | Function logs on Netlify; the cron routes answer a JSON summary | |
+| Testing | **Vitest** (unit and integration on PGlite, Worker and runner tests) | |
+| Tooling | pnpm, ESLint, GitHub Actions CI, Pullfrog review | |
 | Deploy | **Netlify** (Next.js via Netlify's OpenNext adapter: functions plus edge middleware) + **Neon**; deploy previews (ideally with Neon branches); scheduled functions for jobs, digests and cleanup; env via Netlify site settings (Functions scope). No Docker required | Owner decision: one flat team price, previews for every collaborator |
 | Safety | `obscenity` (names/text), OpenAI moderation (images/text), hash-matching for CSAM | See §5 |
 | Verification | GitHub OAuth, ORCID OAuth, domain DNS TXT/meta/`.well-known` check | See §3.1 |
@@ -206,9 +206,12 @@ app/            Next.js App Router: public pages (landing, sign-in, join), the a
 components/    UI by area: shell, entry, member, invite, auth, verify, moderation, admin, settings
 lib/           domain services by area (invites, identity, entries, feed, moderation, notifications, account, ...)
 drizzle/       SQL migrations
-scripts/       migrate, seed-dev, founders:create
-netlify/       scheduled functions that call the cron routes
-docs/          this spec, architecture notes, deployment guide
+scripts/       migrate, seed-dev, founders:create, tombstones:prune
+netlify/       scheduled functions that call the cron routes, and the Portfolio background function
+cloudflare/    the LLM proxy and member-apps Workers
+sandbox/       the builder agent runner and the E2B template
+test/          shared test helpers
+docs/          this spec, architecture, design, deployment, operations, agents
 ```
 Domain logic lives in `lib/<domain>` as pure service functions taking a `db` handle (transactional), consumed by server actions and route handlers. UI never touches the DB directly except via these services (authorization lives in services).
 
@@ -218,7 +221,7 @@ Domain logic lives in `lib/<domain>` as pure service functions taking a `db` han
 - **Every list uses keyset pagination** (cursor = `(created_at, id)`).
 - **Idempotent mutations** for signals/follows via unique constraints.
 - **Soft delete** with tombstones for entries/comments; hard purge job after 30 days on account deletion.
-- **No third-party scripts**; privacy-respecting first-party analytics only (aggregate, no cookies).
+- **No third-party scripts** and no analytics.
 - **Ids**: UUIDv7 for time-sortable keys; public slugs for projects; numeric `member_no` for users.
 
 ---
@@ -250,13 +253,11 @@ mentions / backlinks(source_type, source_id, target_entry_id)
 notifications(id, user_id, type, actor_id, entry_id, comment_id, data jsonb, read_at, created_at)
 notification_prefs(user_id, type, in_app bool, email enum(off,instant,daily,weekly))
 uploads(id, owner_id, key, mime, bytes, width, height, phash,
-        status enum(quarantined,scanning,held,approved,rejected), mod_scores jsonb, reviewed_by, created_at)
+        status enum(pending,held,approved,rejected), mod_scores jsonb, reviewed_by, created_at)
 name_reviews(id, user_id, submitted_name, provider_name, reason, status, reviewed_by, reviewed_at)
-jobs(id, type, payload jsonb, run_at, attempts, locked_at, done_at, error)
 verifications(id, user_id, provider enum(github,orcid,domain), external_id, provider_name, verified_at)
 blocks(user_id, blocked_id)  mutes(user_id, target_type, target)
-reports(id, reporter_id, target_type, target_id, reason, detail, status, created_at, resolved_by, resolved_at)
-mod_actions(id, actor_id, target_user_id, target_type, target_id, action, reason, created_at)
+flags(id, user_id, target_type, target_id, reason, detail, ...)  appeals(...)
 audit_log(id, actor_id, action, subject, meta jsonb, created_at)
 rate_limits(key, window_start, count)
 agent_runs(id, user_id, agent enum(ship_it,remix,launch_kit,portfolio,weekend_recap), status, prompt, plan jsonb, sandbox_row_id, tenant_slot, usage_pct, tokens_in/out/cache_read/cache_write, peak, scheduled_for, live_url, repo_url, ...)
@@ -277,12 +278,12 @@ Indexes: `entries(created_at desc,id)`, `entries(author_id,created_at)`, GIN on 
 
 **Publish entry**: composer → Zod validate → sanitize/render markdown → persist → extract mentions/tags/backlinks → enqueue notifications and search indexing → fan-out-on-read for feeds (no precomputed timelines at this scale).
 
-**Account deletion/export**: settings → export (JSON + media zip via job) / delete (30-day grace, then purge, which also deletes the member's builder apps and the private copy of their source from the apps Worker; the inviter's slot is returned only when the member invited nobody, otherwise it stays spent behind a "Former member" tombstone). An administrator can also delete any member (never an administrator or themselves) from the member page in the console: the same purge runs at once, so GitHub, ORCID and domain connections are released and the sign-in is removed; the "Former member" tombstone stays for the lineage only if they had invited someone; otherwise the row and the invitation they joined with are deleted and the inviter's slot is returned (this stops members farming slots by inviting their own spare emails). A tombstone is removed too once its last invitee is gone.
+**Account deletion/export**: settings → export (a JSON download) / delete (30-day grace, then purge, which also deletes the member's builder apps and the private copy of their source from the apps Worker; the inviter's slot is returned only when the member invited nobody, otherwise it stays spent behind a "Former member" tombstone). An administrator can also delete any member (never an administrator or themselves) from the member page in the console: the same purge runs at once, so GitHub, ORCID and domain connections are released and the sign-in is removed; the "Former member" tombstone stays for the lineage only if they had invited someone; otherwise the row and the invitation they joined with are deleted and the inviter's slot is returned (this stops members farming slots by inviting their own spare emails). A tombstone is removed too once its last invitee is gone.
 
 ---
 
 ## 10. API surface
-Mutations via **server actions** (typed). Read via RSC. Route handlers only for: `GET /api/notifications/poll`, `POST /api/uploads/token`, `POST /api/uploads/complete`, `GET /api/cron/*` (secured by `CRON_SECRET`), `GET /api/health`, OAuth callbacks (GitHub/ORCID), email unsubscribe. No public API in v1; internal services structured so a versioned REST/JSON API can be exposed later.
+Mutations via **server actions** (typed). Read via RSC. Route handlers only for: `GET /api/notifications/unread`, `/api/uploads` (upload and read), `GET /api/account/export`, `GET /api/cron/*` (secured by `CRON_SECRET`), `/api/webhooks/clerk`, `/api/verify/{github,orcid}/{start,callback}`, `/api/github/app/{connect,callback}` and `/api/agents/*` (the builder agents). No public API in v1; internal services structured so a versioned REST/JSON API can be exposed later.
 
 ---
 
@@ -291,11 +292,11 @@ Mutations via **server actions** (typed). Read via RSC. Route handlers only for:
 - No passwords stored or accepted. Authentication delegated to Clerk (passkeys, magic links, Google); we verify Clerk session JWTs server-side on every request and never trust client-supplied identity.
 - Sessions are Clerk-managed (device list/revoke via Clerk components); our app re-checks `users.status` on each request so bans/suspensions take effect immediately.
 - CSRF: server actions same-origin checks + SameSite cookies; strict CSP (nonce), `frame-ancestors none`, HSTS, Referrer-Policy, Permissions-Policy.
-- Output sanitized; user HTML never trusted; uploads validated by magic bytes, size-limited (images 10 MB, PDFs 25 MB), served from separate origin/domain, EXIF stripped.
+- Output sanitized; user HTML never trusted; uploads validated by magic bytes, size-limited (images 4 MB), served from separate origin/domain, EXIF stripped.
 - Login/redeem/invite brute force limits; code enumeration mitigated by uniform responses and timing.
 - All content behind auth; only the landing page and the legal pages are indexable (production only), everything else is `noindex` and disallowed in `robots.txt`; no link previews exposing content to logged-out users.
-- Data minimization: IPs stored hashed with rotating salt; no third-party trackers.
-- Backups: nightly encrypted Postgres dumps + object-storage versioning; restore tested.
+- Data minimization: IPs stored only as an HMAC keyed by `PN_SESSION_SECRET`; no third-party trackers.
+- Backups: Neon point-in-time restore; members can export their own data.
 - GDPR-style export & erasure supported.
 
 ---

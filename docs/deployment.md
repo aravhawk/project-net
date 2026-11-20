@@ -62,9 +62,9 @@ Recommended: `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_JWT_KEY`, `SUPPORT_EMAIL` (s
 
 Add the site from the GitHub repository. `netlify.toml` sets the build (`pnpm build`, Node 24) and Netlify installs its Next.js adapter itself.
 
-- **Variables:** set them in Site configuration > Environment variables with the **Functions** scope included (variables in `netlify.toml` never reach functions). Keep the secrets (database, Clerk secret, Resend, OpenAI) to the **Production** context only: deploy previews build but are not meant to run the app against production data.
+- **Variables:** set them in Site configuration > Environment variables with the **Functions** scope included (variables in `netlify.toml` never reach functions). Keep the secrets (database, Clerk secret, Resend, OpenAI, and the agent secrets in [operations.md](operations.md)) to the **Production** context only: deploy previews build but are not meant to run the app against production data.
 - **Domains:** `theprojectnet.com` is the primary domain on Netlify DNS (set the four nameservers Netlify shows at the registrar). `media.joinpn.com` is added as a domain alias.
-- **Scheduled functions** run only for the published production deploy: `cron-maintenance` every 10 minutes and `cron-digest` daily at 14:00 UTC. Test one with "Run now" in the Functions tab.
+- **Scheduled functions** run only for the published production deploy: `cron-maintenance` every 10 minutes and `cron-digest` daily at 14:00 UTC. A third function, `portfolio-background`, is a background function that Portfolio drafts call (see Builder agents). Test one with "Run now" in the Functions tab.
 - **Builds cost credits** (15 per production deploy). `netlify.toml` skips builds for pushes that only change docs and images.
 - **Visitor access:** a new site is team-login protected. Turn that off (Site configuration > Access & security) to go public. Until then Clerk webhooks, OAuth callbacks and cron calls get a 401.
 
@@ -108,7 +108,7 @@ Optional. Without the variables below the build pages say agents are not availab
 2. **E2B.** Create an account (Hobby is free with a one time $100 credit: one hour per sandbox, ten at once), create an API key, then build the runner and the template once: `pnpm --dir sandbox/runner install --frozen-lockfile && pnpm --dir sandbox/runner build`, then `E2B_API_KEY=<key> pnpm tsx sandbox/template/build.ts` (details in `sandbox/template/README.md`).
 3. **Cloudflare.** Free plan, one account. Deploy the two Workers from `cloudflare/llm-proxy` and `cloudflare/member-apps` following each README (`wrangler login`, `r2 bucket create pn-member-apps`, `wrangler secret put`, `wrangler deploy`). Both get the same `AGENT_PROXY_SECRET`.
 4. **Apps address.** Production serves apps at `https://<slug>.joinpn.com` (`APPS_MODE=subdomain`, `APPS_DOMAIN=joinpn.com`); the steps are in [Member app addresses](#member-app-addresses). `APPS_MODE=path` serves `https://<worker>.<account>.workers.dev/<slug>/` for development, but every app then shares one browser origin.
-5. **Netlify.** Set the variables below, all with the Functions scope and Production context only. Deploy previews do not run the app.
+5. **Netlify.** Set the variables below, all with the Functions scope. The secrets (`E2B_API_KEY`, `AGENT_PROXY_SECRET`, `GITHUB_APP_*`) are Production only; the plain URLs and modes (`LLM_PROXY_URL`, `APPS_WORKER_URL`, `APPS_MODE`, `APPS_DOMAIN`) are set for all contexts. Deploy previews do not run the app. Where every variable lives is in [operations.md](operations.md).
 6. **Check.** The deploy log shows `Builder agents: on`. Start a build as a member and watch it reach the preview.
 7. **Launch Kit (optional).** Register a GitHub App under the account that should own it (Settings, Developer settings, GitHub Apps, New). Name it "Project Network"; Homepage URL the app's URL. Callback URL `<app url>/api/github/app/callback` and turn on **Request user authorization (OAuth) during installation** (this is how the app proves a member owns an installation; leave Setup URL empty). Turn **Webhook** off. Repository permissions: **Contents** read and write, **Pull requests** read and write, Metadata read. No account permissions. Where can this app be installed: **Any account**. Then generate a client secret and a private key, and set the five `GITHUB_APP_*` variables on Netlify (Production only, Functions scope). In the member-apps R2 bucket add a lifecycle rule that deletes objects under the `artifacts/` prefix after 30 days (`cloudflare/member-apps/README.md`); the privacy page promises it. Rebuild the sandbox template (`sandbox/template/README.md`) so it carries ffmpeg, which the demo GIF needs.
 
@@ -120,11 +120,10 @@ Optional. Without the variables below the build pages say agents are not availab
 | `E2B_API_KEY`, `E2B_TEMPLATE` | Netlify | Sandbox vendor key and template name (default `pn-builder`) |
 | `LLM_PROXY_URL` | Netlify | URL of the LLM proxy Worker |
 | `APPS_WORKER_URL` | Netlify | URL of the member-apps Worker (the deploy address) |
-| `APPS_DOMAIN`, `APPS_MODE` | Netlify (all contexts), member-apps Worker (`wrangler.toml`) | Where apps are served: `joinpn.com` and `subdomain` in production; `path` (with the workers.dev host as the domain) for development. The app's content security policy lets the run page frame this address and `https://*.e2b.app` (the sandbox's preview host), so nothing else needs configuring |
+| `APPS_DOMAIN`, `APPS_MODE` | Netlify (all contexts), member-apps Worker (`wrangler.toml`) | Where apps are served. Set `APPS_MODE` to the same value on both sides: the app assumes `subdomain` when it is unset, the Worker answers 500 for anything but `subdomain` or `path`. `joinpn.com` and `subdomain` in production; `path` (with the workers.dev host as the domain) for development. The app's content security policy lets the run page frame this address and `https://*.e2b.app` (the sandbox's preview host), so nothing else needs configuring |
 | `OPENCODE_GO_API_KEY` | LLM proxy Worker only | The Go key. Never on Netlify, never in a sandbox |
 | `PN_APP_URL`, `GO_BASE_URL` | LLM proxy Worker (vars) | The app's URL (for the signed calls back) and Go's base URL |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | Netlify only | The PN GitHub App for Launch Kit. The private key never reaches a sandbox or a Worker; a sandbox only gets a one hour token that reads one repository |
-| `DAYTONA_API_KEY` | optional | Second sandbox vendor, not used yet |
 | `PN_AGENT_REPLAY_SPEED` | development | Speed of the fake sandbox's recorded run |
 
 The app needs all five of `E2B_API_KEY`, `AGENT_PROXY_SECRET`, `LLM_PROXY_URL`, `APPS_WORKER_URL` and `APPS_DOMAIN` (the host apps are served from, in either mode) to turn agents on. A partial set is reported as a warning at startup and leaves agents off. Launch Kit also needs all five `GITHUB_APP_*` variables. Without them the hub hides it and `/build/launch-kit` says it is not available yet.
@@ -193,7 +192,7 @@ When connecting GitHub or ORCID fails, the member sees a short code ("Error V110
 ## First deploy checklist
 
 - The deploy log shows `[startup]` lines and no errors.
-- `cron-maintenance` and `cron-digest` show their schedules in the Functions tab.
+- `cron-maintenance` and `cron-digest` show their schedules in the Functions tab, and `portfolio-background` is listed as a background function (when builder agents are on).
 - An upload near 4 MB works.
 - The Clerk webhook endpoint shows a successful test delivery (after the site is public).
 - GitHub and ORCID verification have been tried against the live OAuth apps.

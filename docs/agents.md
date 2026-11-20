@@ -40,38 +40,29 @@ All calls go through `getModel(role)` in `lib/agents/models.ts`. Roles map to pr
 
 - Go client: OpenAI-compatible base `https://opencode.ai/inference/go/openai/v1`, `User-Agent: projectnet-agents/1.0`, `x-opencode-session: <runId>` on every call, max_tokens high (DeepSeek can spend a small budget entirely on reasoning).
 - Workspace settings (owner action, Arav): Privacy Regions = Global; "Allow paid endpoints that train on request data" = on. The privacy page must say agent prompts may be used by Meta to train models.
-- Fallback chain per role: on 429/5xx, `build` → `muse-spark-1.3-contributor` xhigh; `read` → `deepseek-v4.1-flash`; `plan`/`write_formal`/`rescue` → `deepseek-v4.1-flash` max.
+- Fallback chain per role: on 429/5xx, `build` and `write` → `muse-spark-1.3-contributor` xhigh; `read` → `deepseek-v4.1-flash` high; `plan`/`write_formal`/`rescue` → `deepseek-v4.1-flash` max (`lib/agents/models.ts`).
 - Calibration: per-run usage estimates in the UI come from real `opencode.allowance` data after week one.
 
 ## 3. Architecture
-Netlify keeps serving the app. Agent loops never run in Netlify functions.
+Netlify keeps serving the app. Agent loops never run in Netlify functions. **The first draft of this section had a separate agent worker; section 7a replaced it, and the real shape is in [agents-protocol.md](agents-protocol.md):** the app queues and places runs, the loop runs inside an E2B sandbox, model calls go through the LLM proxy Worker, and finished builds go to the member-apps Worker.
 
-```
-PN app (Netlify, Next.js)          Agent worker (long-running Node)           Sandbox (per run)
-- UI, server actions                - claims runs from Postgres queue          - Pi tools execute here
-- creates agent_runs row  ───────▶  - runs Pi SDK session / AI SDK workflow ─▶ - no secrets, egress: npm + GitHub
-- streams progress via SSE ◀──────  - writes agent_events, usage, artifacts    - snapshot for Remix forks
-                                    - deploys output to the app host
-```
-
-- **Queue:** Postgres (Neon) table `agent_runs` with `FOR UPDATE SKIP LOCKED`. No new queue service.
-- **Worker:** a small TypeScript service in `worker/` in the same repo, sharing `lib/db` and `lib/agents`. Host chosen in section 7.
-- **Harness:** Pi SDK (`createAgentSession()`) for Ship It, Remix and Launch Kit's GIF/README steps; its bash, read and write tools are routed to the sandbox. Plain AI SDK `generateObject`/`streamText` for Portfolio, Launch Kit posts, themes and recaps.
+- **Queue:** Postgres (Neon) table `agent_runs`; the scheduler places queued runs under an advisory lock into `agent_sandboxes` places (`lib/agents/scheduler.ts`), and the ten minute cron keeps it moving. No new queue service and no worker service.
+- **Harness:** the Pi coding agent SDK (`sandbox/runner`) for Ship It, Remix and Launch Kit's GIF/README steps, inside the sandbox. Portfolio, Launch Kit posts and recaps need no code execution: they call Go through `lib/agents/go-client.ts` inside the LLM proxy Worker.
 - **Sandbox:** behind `SandboxProvider` (`create`, `exec`, `writeFiles`, `readFile`, `snapshot`, `fork`, `previewUrl`, `destroy`). First adapter chosen in section 7.
 - **Step caps:** Ship It 120 steps / 20 min; edit 40 / 8 min; Remix 80 / 15 min; Launch Kit 60 / 10 min. A loop detector (same tool + same args 3x, or no file change in 15 steps) hands off to `rescue` once, then stops with a clear message.
-- **Live progress:** the worker writes `agent_events`; the app streams them with SSE (`/api/agents/runs/[id]/events`) on a run page. Same events become the build log.
+- **Live progress:** the runner posts events through the proxy and the app writes `agent_events`; the app streams them with SSE (`/api/agents/runs/[id]/events`) on a run page. Same events become the build log.
 - **App hosting:** built output (static or Vite/Next export) is uploaded to the Worker and served at `https://<slug>.joinpn.com`, never on `theprojectnet.com` (the app and its cookies), so member code can't touch PN cookies. The slug is a name the member picks before the build starts, unique across members, held for 30 days after a deletion, with an ownership record in `app_slugs` (docs/agents-protocol.md). Server-side member apps are out of scope for v1.
-- **Secrets:** the Go key, GitHub App key and sandbox key live only on the worker. Members connect GitHub through a PN GitHub App (fine-grained, the repos they pick) for Launch Kit PRs and pushing Ship It code to their account.
+- **Secrets:** the Go key lives only on the LLM proxy Worker; the GitHub App key, the E2B key and the signing secret live only on the Netlify app (docs/operations.md). Members connect GitHub through a PN GitHub App (fine-grained, the repos they pick) for Launch Kit PRs and pushing Ship It code to their account.
 
 ## 4. Data (Drizzle, new migration)
-- `agent_runs`: id, user_id, agent (`ship_it`|`remix`|`launch_kit`|`portfolio`|`weekend_recap`), parent_run_id, entry_id, remix_of_entry_id (a remix's original project), status (`queued`|`running`|`needs_input`|`done`|`failed`|`cancelled`), prompt, plan (jsonb), sandbox_id, snapshot_id, app_slug, live_url, repo_url, step_count, usage_pct (numeric 10,6), tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, peak (bool), scheduled_for, error, timestamps.
+- `agent_runs`: id, user_id, agent (`ship_it`|`remix`|`launch_kit`|`portfolio`|`weekend_recap`), parent_run_id, entry_id, remix_of_entry_id (a remix's original project), status (`queued`|`running`|`needs_input`|`done`|`failed`|`cancelled`), prompt, plan (jsonb), sandbox_row_id, tenant_slot, snapshot_id, app_slug, live_url, repo_url, options (Launch Kit and Portfolio inputs), pr_url, title, step_count, usage_pct (numeric 10,6), tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, peak (bool), scheduled_for, error, estimate_low_pct, estimate_high_pct, queued_at, started_at, finished_at.
 - `app_slugs`: slug (primary key), user_id, run_id, released_at, created_at. The ownership record of a member app's address; Launch Kit's `lk-` artifact slugs have no row.
-- `agent_events`: run_id, seq, kind (`plan`|`step`|`file`|`log`|`screenshot`|`message`|`done`|`error`), payload jsonb, created_at.
+- `agent_events`: run_id, seq, kind (`plan`, `step`, `status`, `reasoning`, `tool`, `file`, `log`, `preview`, `screenshot`, `artifact`, `message`, `needs_input`, `done`, `error`; `lib/agents/event-schema.ts`), payload jsonb, created_at.
 - `agent_requests`: run_id, model, role, usage_pct, tokens (4 kinds), latency_ms, created_at. One row per Go call (audit + calibration).
 - `usage_ledger`: user_id, period (yyyy-mm), granted_pct, used_pct, bonus_pct. Lifetime token total = sum over `agent_requests`; cache it on `users.lifetime_tokens`.
 - `remixes`: entry_id, parent_entry_id, depth. Public remix tree shows names only, never invite lineage.
 - `build_weekends`: id, theme, brief, starts_at, ends_at, voting_ends_at, rewarded_at; `weekend_rooms`, `weekend_members` (one place per member per weekend, solo or in a room), `weekend_entries` (one per room or solo member), `weekend_awards` (rank, signals, bonus_pct), `reserve_grants` (period, granted_pct: the month's total of reserve handed out, no member ids, kept when accounts are erased). Built as `lib/agents/weekends.ts`.
-- `github_installations`: user_id, installation_id, repos (jsonb).
+- `agent_sandboxes` (the E2B sandboxes and how many tenants each holds), `agent_event_batches` (event batches already stored, so a resend changes nothing), `github_installations` (user_id, installation_id, account_login) and `github_revocations` (installation removals still to be confirmed).
 Legal: `/privacy` and `/terms` updated in the same PR (agent prompts and code processed by OpenCode, DeepSeek, Zhipu and Meta; Meta may train on them; generated apps are public at the apps domain; the GitHub App's scope), with `LEGAL_UPDATED` bumped.
 
 ## 5. Interface
@@ -118,9 +109,9 @@ Not in scope: Pro billing (comes after usage data exists), DMs (separate spec), 
 ## 7a. Revision 2026-11-18 7:00 PM (Arav): no Fly, no credits applications, all free tier
 - No separate worker machine. The agent loop (Pi SDK) runs INSIDE each run's E2B sandbox, started as a background process by the app's server action.
 - The Go key never enters the sandbox: the sandbox's model client points at a PN LLM proxy (a Cloudflare Worker on the free plan, streaming, so no Netlify timeout) with a short-lived per-run token. The proxy checks the run's budget, forwards to Go, records `opencode.allowance` and tokens, and posts agent events back to PN. Proxy host added to the sandbox egress allowlist.
-- E2B Hobby (free, $100 one-time credit) only: max 1 h per session, 10 concurrent sandboxes → queue the rest in Postgres. Sizing 2 vCPU / 4 GB (Ship It), 1 vCPU for Launch Kit steps. One sandbox per run (no multi-user sandboxes: E2B bills per second, so sharing saves nothing and would let one member's code read another's).
+- E2B Hobby (free, $100 one-time credit) only: max 1 h per session, 10 concurrent sandboxes → queue the rest in Postgres. Sizing 2 vCPU / 4 GB for every sandbox. One sandbox per run was superseded by 7b: runs share a sandbox when all ten are busy.
 - Portfolio, posts, themes and recaps (no code execution) run in the Cloudflare Worker too, with no sandbox.
-- Member apps: Cloudflare free (R2 + one Worker). Free URL option: path-based on workers.dev; per-app subdomains need a ~$10/yr domain (Arav decides).
+- Member apps: Cloudflare free (R2 + one Worker). Path mode on workers.dev for development; production serves `<slug>.joinpn.com` (decided 2026-11-20).
 - No startup-credit applications: PN is separate from 2ALabz.
 
 ### 7b. Overflow sharing (Arav, 2026-11-18 7:04 PM)
@@ -134,7 +125,7 @@ When all 10 E2B sandboxes are busy (or E2B returns a CPU/RAM/rate limit), a new 
 
 ## 7. Hosting for agents (original, superseded where 7a differs) (decided 2026-11-18)
 - **Sandboxes: E2B** (`e2b` TS SDK). Template: Node 24, pnpm, npm cache, Playwright + Chromium baked in. Egress allowlist: registry.npmjs.org, github.com, *.github.com, *.githubusercontent.com, codeload.github.com; DNS locked down (E2B leaves 8.8.8.8 open by default, so disable it and list the hosts). Pause/resume for edits, a snapshot for Remix forks. Preview via the per-port URL. ~$16.60/mo at 500 × 12 min; $100 signup credit, then apply to E2B for Startups ($20k). Free plan limits: 1 h sessions, 10 concurrent → queue beyond 10.
-- **Second adapter: Daytona** (key already in Arav's vault; $200 + $10k Startup Grid). Custom egress lists need a $500 top-up, so it's the fallback only.
-- **Agent worker: Fly.io**, one machine (shared 1 vCPU, 1 GB, ~$6/mo), `worker/` Dockerfile + fly.toml. Queue: pg-boss or SKIP LOCKED on Neon; checkpoint after each step; hard kill at 25 min. Holds the Go, E2B and GitHub App secrets.
+- **Second adapter: Daytona** is a planned fallback only; **no adapter exists in the code** (the providers are `e2b` and `fake`). Custom egress lists need a $500 top-up.
+- **Agent worker: Fly.io** was never built; 7a replaced it (the loop runs in the sandbox, model calls go through the proxy Worker).
 - **Member apps: Cloudflare**, on `joinpn.com` (a different registrable domain from the app, decided 2026-11-20). Static builds go to R2 behind one Worker that maps `<slug>.joinpn.com` → files. Workers for Platforms ($25/mo) only once server-side apps are needed.
 - Credits to claim: E2B startups, Daytona Startup Grid, Cloudflare for Startups (2ALabz LLC, business email), GitHub Student Pack.
