@@ -22,7 +22,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/agents/internal
   const parsed = eventBatchSchema.safeParse(json);
   if (!id.success || !parsed.success) return Response.json({ error: "invalid" }, { status: 400, headers: noStore });
   const db = await getDb();
-  const result = await ingestEvents(db, id.data, parsed.data.events);
+  const result = await ingestEvents(db, id.data, parsed.data.events, new Date(), parsed.data.batchId);
   if (result.finished) {
     after(async () => {
       await settleRun(db, id.data);

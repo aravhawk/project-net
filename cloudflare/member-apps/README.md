@@ -5,12 +5,12 @@ Serves the static builds that the builder agents deploy, one app per slug, from 
 ## Layout in R2
 
 ```
-apps/<slug>/live.json                  { version, files, bytes, deployedAt }
+apps/<slug>/live.json                  { version, previous?, files, bytes, deployedAt }
 apps/<slug>/<version>/<path>           one file of one version
 private/<slug>/<version>/source.tgz    the project's source as of that version, for edits and remixes
 ```
 
-A request for `/<path>` reads `live.json` for the version, then the file. A path with no extension and no file falls back to `index.html`. Committing a version rewrites `live.json` in one write, so the switch is atomic, and then deletes every version except the new one and the previous one, with the source of each.
+A request for `/<path>` reads `live.json` for the version, then the file. A path with no extension and no file falls back to `index.html`. Committing a version rewrites `live.json` in one write, so the switch is atomic, and then deletes every version except the new one and the previous one, with the source of each. A missing file under `assets/` is looked up, by its exact path, in the previous version, so pages cached before a deploy keep their hashed files; pages themselves never fall back.
 
 ## Serving modes
 

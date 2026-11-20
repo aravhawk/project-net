@@ -78,12 +78,14 @@ export function appUrl(env: Env, requestUrl: URL, slug: string): string {
   return env.APPS_MODE === "subdomain" ? `https://${slug}.${env.APPS_DOMAIN}/` : `${requestUrl.origin}/${slug}/`;
 }
 
-async function liveVersion(env: Env, slug: string): Promise<string | null> {
+async function liveVersions(env: Env, slug: string): Promise<{ version: string; previous: string | null } | null> {
   const live = await env.APPS.get(liveKey(slug));
   if (!live) return null;
   try {
     const manifest = JSON.parse(await live.text()) as Partial<LiveManifest>;
-    return typeof manifest.version === "string" && VERSION_PATTERN.test(manifest.version) ? manifest.version : null;
+    if (typeof manifest.version !== "string" || !VERSION_PATTERN.test(manifest.version)) return null;
+    const previous = typeof manifest.previous === "string" && VERSION_PATTERN.test(manifest.previous) ? manifest.previous : null;
+    return { version: manifest.version, previous };
   } catch {
     return null;
   }
@@ -91,7 +93,9 @@ async function liveVersion(env: Env, slug: string): Promise<string | null> {
 
 /**
  * Serves one file of an app. `rawPath` is the still encoded path inside the app. A path with no extension that has no
- * object falls back to index.html so single page apps can route on the client.
+ * object falls back to index.html so single page apps can route on the client. A missing file under assets/ is looked
+ * up, by its exact path only, in the previous version, which a deploy keeps: a page cached from before the deploy, or
+ * a tab that is still open, asks for hashed files (including chunks it never loaded) that the new version replaced.
  */
 export async function serveApp(request: Request, env: Env, slug: string, rawPath: string): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -100,8 +104,9 @@ export async function serveApp(request: Request, env: Env, slug: string, rawPath
   if (!isValidSlug(slug)) return notFound(env);
   const path = normalizePath(rawPath);
   if (path === null) return notFound(env);
-  const version = await liveVersion(env, slug);
-  if (!version) return notFound(env);
+  const live = await liveVersions(env, slug);
+  if (!live) return notFound(env);
+  const { version } = live;
 
   const root = `apps/${slug}/${version}/`;
   const wantsDirectory = path === "" || rawPath.endsWith("/");
@@ -110,9 +115,10 @@ export async function serveApp(request: Request, env: Env, slug: string, rawPath
 
   for (const candidate of candidates) {
     const head = request.method === "HEAD";
-    const object = head ? await env.APPS.head(root + candidate) : await env.APPS.get(root + candidate);
-    if (!object) continue;
     const immutable = candidate === path && path.startsWith("assets/");
+    const lookup = (base: string) => (head ? env.APPS.head(base + candidate) : env.APPS.get(base + candidate));
+    const object = (await lookup(root)) ?? (immutable && live.previous ? await lookup(`apps/${slug}/${live.previous}/`) : null);
+    if (!object) continue;
     const headers = new Headers({
       "content-type": contentTypeFor(candidate),
       "cache-control": immutable ? "public, max-age=31536000, immutable" : "public, max-age=60",

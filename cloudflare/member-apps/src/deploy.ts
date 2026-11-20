@@ -98,7 +98,7 @@ async function commit(request: Request, env: Env, requestUrl: URL, slug: string,
   }
 
   const previous = await currentVersion(env, slug);
-  const manifest: LiveManifest = { version, files, bytes, deployedAt: new Date().toISOString() };
+  const manifest: LiveManifest = { version, ...(previous && previous !== version ? { previous } : {}), files, bytes, deployedAt: new Date().toISOString() };
   await env.APPS.put(liveKey(slug), JSON.stringify(manifest), { httpMetadata: { contentType: "application/json" } });
 
   const keep = new Set([version, previous]);

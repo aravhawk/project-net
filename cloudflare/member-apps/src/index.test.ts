@@ -341,6 +341,26 @@ describe("serving in path mode", () => {
     expect((await get(`${PATH_HOST}/my-app/style.css`)).status).toBe(404);
   });
 
+  it("keeps the previous version's assets reachable, including chunks the old page never loaded, but not its pages", async () => {
+    await deploy("my-app", "v2", { "index.html": "<script src=assets/old-hash.js>", "assets/old-hash.js": "old", "assets/lazy-old.js": "lazy" });
+    const html = await get(`${PATH_HOST}/my-app/`);
+    expect(await html.text()).toContain("old-hash.js");
+    await deploy("my-app", "v3", { "index.html": "<script src=assets/new-hash.js>", "assets/new-hash.js": "new" });
+
+    const old = await get(`${PATH_HOST}/my-app/assets/old-hash.js`);
+    expect(old.status).toBe(200);
+    expect(await old.text()).toBe("old");
+    expect(old.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(await (await get(`${PATH_HOST}/my-app/assets/lazy-old.js`)).text()).toBe("lazy");
+    expect((await get(`${PATH_HOST}/my-app/assets/lazy-old.js`, { method: "HEAD" })).status).toBe(200);
+    expect(await (await get(`${PATH_HOST}/my-app/assets/new-hash.js`)).text()).toBe("new");
+
+    expect((await get(`${PATH_HOST}/my-app/assets/never-existed.js`)).status).toBe(404);
+    expect(await (await get(`${PATH_HOST}/my-app/`)).text()).toContain("new-hash.js");
+    await deploy("my-app", "v4", { "index.html": "four" });
+    expect((await get(`${PATH_HOST}/my-app/assets/old-hash.js`)).status).toBe(404);
+  });
+
   it("answers 404 when live.json is corrupt or names a bad version", async () => {
     await bucket.put("apps/my-app/live.json", "{");
     expect((await get(`${PATH_HOST}/my-app/`)).status).toBe(404);
