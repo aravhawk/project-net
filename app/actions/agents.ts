@@ -17,7 +17,7 @@ import { disconnectGithub, openLaunchKitPullRequest, startLaunchKit, type Launch
 import { startPortfolio } from "@/lib/agents/portfolio-run";
 import { startRemix } from "@/lib/agents/remix";
 import { getGithubClient } from "@/lib/github/app";
-import { cancelRun, createRun, getRun } from "@/lib/agents/runs";
+import { cancelRun, chosenRunTitle, createRun, getRun } from "@/lib/agents/runs";
 import { dispatchQueuedRuns, settleRun } from "@/lib/agents/scheduler";
 import { setLifetimeTokensHidden } from "@/lib/agents/usage-summary";
 
@@ -105,7 +105,7 @@ export async function startEditAction(input: { runId: string; prompt: string }) 
     const db = await getDb();
     const parent = await getRun(db, viewer.id, String(input.runId));
     if (!parent || (parent.agent !== "ship_it" && parent.agent !== "remix") || parent.status !== "done") throw new UserError("Only a finished build can be changed.", "invalid");
-    const run = await createRun(db, viewer.id, { agent: "ship_it", prompt: String(input.prompt ?? ""), parentRunId: parent.id, entryId: parent.entryId });
+    const run = await createRun(db, viewer.id, { agent: "ship_it", prompt: String(input.prompt ?? ""), parentRunId: parent.id, entryId: parent.entryId, title: chosenRunTitle(parent) ?? undefined });
     after(async () => {
       await dispatchQueuedRuns(db, defaultSchedulerDeps());
     });
@@ -140,14 +140,14 @@ export async function retryRunAction(runId: string) {
       const [source] = previous.parentRunId ? await db.select({ entryId: agentRuns.entryId }).from(agentRuns).where(eq(agentRuns.id, previous.parentRunId)) : [];
       const entryId = previous.remixOfEntryId ?? source?.entryId;
       if (!entryId) throw new UserError("The project you were remixing is no longer available.", "invalid");
-      run = await startRemix(db, { id: viewer.id, staff: false }, { entryId, prompt: previous.prompt, title: previous.title ?? undefined, appSlug: previous.appSlug });
+      run = await startRemix(db, { id: viewer.id, staff: false }, { entryId, prompt: previous.prompt, title: chosenRunTitle(previous) ?? undefined, appSlug: previous.appSlug });
     } else {
       run = await createRun(db, viewer.id, {
         agent: previous.agent,
         prompt: previous.prompt,
         parentRunId: previous.parentRunId,
         entryId: previous.entryId,
-        title: previous.title ?? undefined,
+        title: chosenRunTitle(previous) ?? undefined,
         appSlug: previous.parentRunId ? undefined : previous.appSlug,
       });
     }

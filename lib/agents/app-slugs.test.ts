@@ -5,7 +5,7 @@ import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
 import { agentRuns, appSlugs } from "@/lib/db/schema";
 import { SLUG_HOLD_DAYS } from "./app-slug";
-import { checkAppSlug, claimAppSlug, claimAutoSlug, releaseAppSlugs } from "./app-slugs";
+import { checkAppSlug, claimAppSlug, claimAutoSlug, purgeExpiredAppSlugs, releaseAppSlugs } from "./app-slugs";
 import { createRun } from "./runs";
 
 let db: Db;
@@ -73,6 +73,37 @@ describe("claimAppSlug", () => {
     await expect(createRun(db, user.id, { agent: "ship_it", prompt: "again", appSlug: "study-timer" }, NOW)).rejects.toMatchObject({ code: "slug_taken" });
     await db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, retry.id));
     await expect(createRun(db, user.id, { agent: "ship_it", prompt: "again", appSlug: "study-timer" }, NOW)).rejects.toMatchObject({ code: "slug_taken" });
+  });
+});
+
+describe("an app the code before addresses assigned after the backfill", () => {
+  it("stays with its member: the registry catches up and nobody else can claim the name", async () => {
+    const [owner, other] = [await makeUser(db), await makeUser(db)];
+    const legacy = await createRun(db, owner.id, { agent: "ship_it", prompt: "a study timer", appSlug: "study-timer" }, NOW);
+    await db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, legacy.id));
+    await db.delete(appSlugs);
+
+    expect(await checkAppSlug(db, other.id, "study-timer", NOW)).toMatchObject({ state: "taken" });
+    expect(await checkAppSlug(db, owner.id, "study-timer", NOW)).toEqual({ state: "free" });
+    await expect(createRun(db, other.id, { agent: "ship_it", prompt: "mine", appSlug: "study-timer" }, NOW)).rejects.toMatchObject({ code: "slug_taken" });
+    await expect(claimAppSlug(db, { slug: "study-timer", userId: owner.id, runId: RUN, now: NOW })).rejects.toMatchObject({ code: "slug_taken" });
+    const [row] = await db.select().from(appSlugs);
+    expect(row).toMatchObject({ slug: "study-timer", userId: owner.id, runId: legacy.id, releasedAt: null });
+  });
+});
+
+describe("purgeExpiredAppSlugs", () => {
+  it("deletes rows once their hold has ended and keeps owned and still held ones", async () => {
+    const [a, b, c] = [await makeUser(db), await makeUser(db), await makeUser(db)];
+    await claimAppSlug(db, { slug: "old-name", userId: a.id, runId: RUN, now: NOW });
+    await releaseAppSlugs(db, a.id, NOW);
+    await claimAppSlug(db, { slug: "recent-name", userId: b.id, runId: RUN, now: NOW });
+    await releaseAppSlugs(db, b.id, new Date(NOW.getTime() + 10 * DAY));
+    await claimAppSlug(db, { slug: "owned-name", userId: c.id, runId: RUN, now: NOW });
+
+    expect(await purgeExpiredAppSlugs(db, new Date(NOW.getTime() + SLUG_HOLD_DAYS * DAY))).toBe(1);
+    expect((await db.select({ slug: appSlugs.slug }).from(appSlugs)).map((r) => r.slug).sort()).toEqual(["owned-name", "recent-name"]);
+    expect(await purgeExpiredAppSlugs(db, new Date(NOW.getTime() + SLUG_HOLD_DAYS * DAY))).toBe(0);
   });
 });
 

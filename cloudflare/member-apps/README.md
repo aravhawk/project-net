@@ -30,7 +30,7 @@ A deleted app leaves a tombstone (`deleted/<slug>`) that refuses writes from a s
 
 ## Deploy API
 
-`PUT /_deploy/<slug>/<version>/<path>` and `POST /_deploy/<slug>/<version>/commit` take `Authorization: Bearer <deploy token>` for that slug. `DELETE /_deploy/<slug>` takes the signed headers (`x-pn-timestamp`, `x-pn-signature`) over the body `{"slug":"<slug>"}`. Limits: 2 MB per file, 25 MB and 500 files per version. A commit body may add `"source": true`, which makes the commit refuse (`409 source_missing`) unless the source of that version was saved first. The signed delete first writes a tombstone at `deleted/<slug>` (the slug and a time, nothing else, never removed), then removes the app's files and every saved source of it. A deleted slug answers `410 app_deleted` to uploads, source saves and commits, and a write that lands while the delete runs is removed again, so a build that still holds a deploy token cannot bring the app back. Commits prune only versions that are neither the new one, the one before it, nor the one live when pruning starts; the app's owner's account erasure calls it for each app (`lib/account/deletion.ts`).
+`PUT /_deploy/<slug>/<version>/<path>` and `POST /_deploy/<slug>/<version>/commit` take `Authorization: Bearer <deploy token>` for that slug. `DELETE /_deploy/<slug>` takes the signed headers (`x-pn-timestamp`, `x-pn-signature`) over the body `{"slug":"<slug>"}`. Limits: 2 MB per file, 25 MB and 500 files per version. A commit body may add `"source": true`, which makes the commit refuse (`409 source_missing`) unless the source of that version was saved first. The signed delete first writes a tombstone at `deleted/<slug>` (the slug and a time, nothing else; the Worker never removes one, because a delete may have replaced it since it was read, so the `deleted/` lifecycle rule above does, after 31 days, one day past the 30 they count for), then removes the app's files and every saved source of it. A deleted slug answers `410 app_deleted` to uploads, source saves and commits, and a write that lands while the delete runs is removed again, so a build that still holds a deploy token cannot bring the app back. Commits prune only versions that are neither the new one, the one before it, nor the one live when pruning starts; the app's owner's account erasure calls it for each app (`lib/account/deletion.ts`).
 
 ## Source API
 
@@ -54,6 +54,7 @@ Run these from this directory. R2 asks for a payment method before it can be ena
 npx wrangler login
 npx wrangler r2 bucket create pn-member-apps
 npx wrangler r2 bucket lifecycle add pn-member-apps expire-artifacts artifacts/ --expire-days 30
+npx wrangler r2 bucket lifecycle add pn-member-apps expire-tombstones deleted/ --expire-days 31
 npx wrangler deploy
 npx wrangler secret put AGENT_PROXY_SECRET
 ```
@@ -66,7 +67,7 @@ npx wrangler secret put AGENT_PROXY_SECRET
 2. Deploy: `npx wrangler deploy`. That creates the route `*.joinpn.com/*` and sets `APPS_MODE=subdomain` and `APPS_DOMAIN=joinpn.com`. Doing it in the dashboard instead (Workers & Pages > pn-member-apps > Settings > Domains & Routes, and Variables) works, but then keep `wrangler.toml` the same.
 3. Netlify: set `APPS_MODE=subdomain` and `APPS_DOMAIN=joinpn.com` (docs/deployment.md).
 
-TLS comes from Cloudflare's Universal certificate, which covers `*.joinpn.com` one level deep. The apex does not match `*.joinpn.com`, so it keeps redirecting to the app, and the app keeps deploying through the workers.dev address.
+TLS comes from Cloudflare's Universal certificate, which covers `*.joinpn.com` one level deep. An address shared while apps were served by path (`https://<worker>.workers.dev/<slug>/...`) answers `308` to `https://<slug>.joinpn.com/...`. The apex does not match `*.joinpn.com`, so it keeps redirecting to the app, and the app keeps deploying through the workers.dev address.
 
 ## Develop
 

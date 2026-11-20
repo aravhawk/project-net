@@ -46,16 +46,16 @@ async function liveManifest(env: Env, slug: string): Promise<Partial<LiveManifes
 /**
  * True while a tombstone for the slug is in force. A tombstone only has to outlast the deploy tokens of the deleted app, which
  * last under an hour, but the app holds the name for SLUG_HOLD_DAYS before anyone can claim it again (lib/agents/app-slugs.ts),
- * so once a tombstone is older than that the slug belongs to its new owner: it is removed and no longer refuses writes.
+ * so once a tombstone is older than that the slug belongs to its new owner and the tombstone no longer refuses writes. A
+ * writer never deletes it: a signed delete may have replaced it with a new one since it was read, and removing that would
+ * let a still valid token bring the app back. Old ones are cleared by an R2 lifecycle rule on `deleted/` (README.md).
  * An unreadable time counts as deleted.
  */
 async function isDeleted(env: Env, slug: string): Promise<boolean> {
   const tombstone = await env.APPS.get(tombstoneKey(slug));
   if (!tombstone) return false;
   const at = Date.parse(await tombstone.text());
-  if (!Number.isFinite(at) || Date.now() - at <= TOMBSTONE_TTL_MS) return true;
-  await env.APPS.delete(tombstoneKey(slug));
-  return false;
+  return !Number.isFinite(at) || Date.now() - at <= TOMBSTONE_TTL_MS;
 }
 const gone = () => problem(410, "app_deleted", "This app was deleted, so nothing more can be saved for it.");
 

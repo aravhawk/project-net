@@ -450,6 +450,20 @@ describe("serving in subdomain mode", () => {
     expect((await put("new-app", "v2", "index.html", "x", { host: "https://my-app.pnapps.test", env })).status).toBe(405);
     expect((await get("https://pnapps.test/new-app/", undefined, env)).status).toBe(404);
   });
+
+  it("sends the address an app had in path mode on to its own address, keeping the path and query", async () => {
+    const env = subEnv();
+    for (const [path, to] of [
+      ["/my-app/", "https://my-app.pnapps.test/"],
+      ["/my-app", "https://my-app.pnapps.test/"],
+      ["/my-app/assets/a.js?x=1", "https://my-app.pnapps.test/assets/a.js?x=1"],
+    ]) {
+      const res = await get(`https://apps.workers.test${path}`, undefined, env);
+      expect([res.status, res.headers.get("location")], path).toEqual([308, to]);
+    }
+    expect((await get("https://apps.workers.test/", undefined, env)).status).toBe(404);
+    expect((await get("https://apps.workers.test/favicon.ico", undefined, env)).status).toBe(404);
+  });
 });
 
 describe("configuration", () => {
@@ -734,9 +748,30 @@ describe("saved source", () => {
       expect((await put("my-app", "v1", "index.html", "x")).status).toBe(410);
       await bucket.put("deleted/my-app", new Date(Date.now() - 31 * day).toISOString());
       expect((await put("my-app", "v1", "index.html", "x")).status).toBe(200);
-      expect(bucket.keys()).toEqual(["apps/my-app/v1/index.html"]);
+      expect(bucket.keys()).toEqual(["apps/my-app/v1/index.html", "deleted/my-app"]);
       expect((await commit("my-app", "v1", 1)).status).toBe(200);
       expect((await get(`${PATH_HOST}/my-app/`)).status).toBe(200);
+    });
+
+    it("never removes a tombstone to expire it, so a delete that lands while a write is checking it still wins", async () => {
+      const day = 24 * 60 * 60 * 1000;
+      await release("my-app", "v1", gzip());
+      await bucket.put("deleted/my-app", new Date(Date.now() - 31 * day).toISOString());
+      const real = bucket.get.bind(bucket);
+      let armed = true;
+      bucket.get = async (key) => {
+        const found = await real(key);
+        if (armed && key === "deleted/my-app") {
+          armed = false;
+          expect((await signedDelete("my-app")).status).toBe(200);
+        }
+        return found;
+      };
+      const res = await put("my-app", "v2", "index.html", "v2");
+      bucket.get = real;
+      expect(res.status).toBe(410);
+      expect(bucket.keys()).toEqual(["deleted/my-app"]);
+      expect((await put("my-app", "v3", "index.html", "v3")).status).toBe(410);
     });
 
     it("keeps refusing for a tombstone it cannot read", async () => {
