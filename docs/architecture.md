@@ -75,10 +75,10 @@ Five agents that build with members (Ship It, Remix, Launch Kit, Portfolio, Buil
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| Run, event and usage tables | `lib/db/schema.ts`: `agent_runs`, `agent_events`, `agent_requests`, `usage_ledger`, `agent_sandboxes`; `users.lifetime_tokens` | Account deletion and the data export cover all of them |
+| Run, event and usage tables | `lib/db/schema.ts`: `agent_runs`, `agent_events`, `agent_event_batches`, `agent_requests`, `usage_ledger`, `agent_sandboxes`; `users.lifetime_tokens` | Account deletion and the data export cover them. The export holds each run's plan, its events in order (generated source included) and one entry per model call |
 | Models | `lib/agents/models.ts` | The only file that names a provider or model. Everything else asks for a role (`plan`, `build`, `read`, `write`, `write_formal`, `rescue`) |
 | Usage and caps | `ledger.ts`, `metering.ts`, `estimates.ts`, `peak.ts`, `limits.ts` | Percent of the Go pool, from `opencode.allowance`. A member's month is 2.25% of it, weekly cap half that, pool guard 16% in five hours |
-| Runs | `runs.ts` | `createRun`, `cancelRun`, `ingestEvents` (the only writer of `agent_events`), `getQueueInfo` |
+| Runs | `runs.ts` | `createRun` (counts and inserts under the member's row lock), `cancelRun`, `ingestEvents` (the only writer of `agent_events`; a repeated `batchId` is ignored), `getQueueInfo` |
 | Placement | `scheduler.ts`, `sandbox/tenancy.ts` | Claims queued runs under an advisory lock, one Linux user per run, at most two per sandbox, ten sandboxes |
 | Sandboxes | `sandbox/`: `types.ts`, `e2b.ts`, `fake.ts` | `SandboxProvider` is the seam. `getSandboxProvider()` returns E2B when configured, the fake in development, and throws in production without a key |
 | Events | `events.ts`, `event-schema.ts`, `run-view.ts` | One event type from the runner to the run page |
@@ -91,7 +91,7 @@ Five agents that build with members (Ship It, Remix, Launch Kit, Portfolio, Buil
 
 **Progress.** `/api/agents/runs/[id]/events` streams a run as server-sent events (`event: agent` with the stored event, `event: state` with status, usage and queue place). Each response lasts 25 seconds and the browser's EventSource reconnects with `Last-Event-ID`, which stays inside the function limit.
 
-**Scheduling.** `dispatchQueuedRuns` runs after a run is created, after one finishes and from the ten minute maintenance cron (`maintainAgentRuns`, which also fails overdue runs and frees places). It starts the oldest eligible run: not before its off-peak time, not while the pool's five hour window is over 16%. `settleRun` is idempotent and releases a run's place and its sandbox.
+**Scheduling.** `dispatchQueuedRuns` runs after a run is created, after one finishes and from the ten minute maintenance cron (`maintainAgentRuns`, which also fails overdue runs and frees places). It starts the oldest eligible run: not before its off-peak time, not while the pool's five hour window is over 16%. Queued runs of a member who is no longer active are cancelled instead of started, and the maintenance pass ends their live runs; the proxy's authorize call refuses their next model call at once. The runner is started in the background with an explicit lifetime equal to the run's deadline, because E2B kills a background command after 60 seconds unless told otherwise. A setup command that exits nonzero fails the start. `settleRun` is idempotent: a run keeps its tenant place until the provider confirms the tenant is removed, and a sandbox stays `closing` until it is confirmed destroyed, so a failed teardown is retried by the maintenance pass and its place is not handed out meanwhile.
 
 **Account deletion** removes runs, events, per-call rows and the ledger (`eraseAccount`), and the data export lists them.
 

@@ -2,6 +2,8 @@ import "server-only";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import {
+  agentEvents,
+  agentRequests,
   agentRuns,
   auditLog,
   blocks,
@@ -74,10 +76,20 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
     listPushDevices(db, userId),
   ]);
 
-  const [agentRunRows, ledgerRows] = await Promise.all([
+  const [agentRunRows, ledgerRows, agentCallRows] = await Promise.all([
     db.select().from(agentRuns).where(eq(agentRuns.userId, userId)).orderBy(asc(agentRuns.createdAt)),
     db.select().from(usageLedger).where(eq(usageLedger.userId, userId)).orderBy(asc(usageLedger.period)),
+    db.select().from(agentRequests).where(eq(agentRequests.userId, userId)).orderBy(asc(agentRequests.createdAt)),
   ]);
+  const agentEventRows = agentRunRows.length
+    ? await db
+        .select()
+        .from(agentEvents)
+        .where(inArray(agentEvents.runId, agentRunRows.map((r) => r.id)))
+        .orderBy(asc(agentEvents.runId), asc(agentEvents.seq))
+    : [];
+  const eventsByRun = Map.groupBy(agentEventRows, (e) => e.runId);
+  const callsByRun = Map.groupBy(agentCallRows, (c) => c.runId);
 
   // Public identity of the other members mentioned above.
   const otherIds = [
@@ -168,13 +180,30 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
         id: r.id,
         agent: r.agent,
         status: r.status,
+        title: r.title,
         prompt: r.prompt,
+        plan: r.plan,
+        error: r.error,
+        parentRunId: r.parentRunId,
+        entryId: r.entryId,
         liveUrl: r.liveUrl,
         repoUrl: r.repoUrl,
         usagePct: r.usagePct,
         tokens: { in: r.tokensIn, out: r.tokensOut, cacheRead: r.tokensCacheRead, cacheWrite: r.tokensCacheWrite },
         createdAt: iso(r.createdAt),
         finishedAt: iso(r.finishedAt),
+        // The agent's stored work in order: its progress, conversation, tool calls and every file it wrote.
+        events: (eventsByRun.get(r.id) ?? []).map((e) => ({ ...e.payload, seq: e.seq, kind: e.kind, at: iso(e.createdAt) })),
+        // One entry per model call. Model names are left out: members are never shown them.
+        modelCalls: (callsByRun.get(r.id) ?? []).map((c) => ({
+          at: iso(c.createdAt),
+          role: c.role,
+          usagePct: c.usagePct,
+          usageReported: !c.unreported,
+          status: c.status,
+          tokens: { in: c.tokensIn, out: c.tokensOut, cacheRead: c.tokensCacheRead, cacheWrite: c.tokensCacheWrite },
+          latencyMs: c.latencyMs,
+        })),
       })),
     },
     comments: ownComments.map((c) => ({

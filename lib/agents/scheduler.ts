@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { agentRuns, agentSandboxes, type AgentRun } from "@/lib/db/schema";
+import { agentRuns, agentSandboxes, users, type AgentRun } from "@/lib/db/schema";
 import { poolIsBusy } from "./metering";
 import { MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, MIN_JOIN_REMAINING_MS, RUN_TOKEN_TTL_SECONDS, SANDBOX_LIFETIME_MS, STEP_CAPS } from "./limits";
 import { ingestEvents } from "./runs";
@@ -41,6 +41,7 @@ export async function dispatchQueuedRuns(db: Db, deps: SchedulerDeps | Promise<S
   const d = await deps;
   const now = d.now?.() ?? new Date();
   let started = 0;
+  await cancelIneligibleQueuedRuns(db, now);
   for (let guard = 0; guard < MAX_SANDBOXES * MAX_TENANTS_PER_SANDBOX; guard += 1) {
     if (await poolIsBusy(db, now)) break;
     const claimed = await claimNext(db, d, now);
@@ -51,23 +52,35 @@ export async function dispatchQueuedRuns(db: Db, deps: SchedulerDeps | Promise<S
   return { started };
 }
 
+/** Cancels queued runs whose owner is no longer active (suspended, banned or deleted), so they never start and never hold up the runs behind them. */
+async function cancelIneligibleQueuedRuns(db: Db, now: Date) {
+  const inactive = db.select({ id: users.id }).from(users).where(sql`${users.status} <> 'active'`);
+  await db
+    .update(agentRuns)
+    .set({ status: "cancelled", error: "This build was cancelled because the account is no longer active.", finishedAt: now })
+    .where(and(eq(agentRuns.status, "queued"), inArray(agentRuns.userId, inactive)));
+}
+
 async function claimNext(db: Db, d: SchedulerDeps, now: Date): Promise<Claimed | null> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_KEY})`);
-    const [run] = await tx
-      .select()
+    const [claimed] = await tx
+      .select({ run: agentRuns })
       .from(agentRuns)
+      .innerJoin(users, eq(users.id, agentRuns.userId))
       .where(
         and(
           eq(agentRuns.status, "queued"),
+          eq(users.status, "active"),
           inArray(agentRuns.agent, SANDBOX_AGENTS),
           or(isNull(agentRuns.scheduledFor), lt(agentRuns.scheduledFor, new Date(now.getTime() + 1))),
         ),
       )
       .orderBy(asc(agentRuns.queuedAt))
       .limit(1)
-      .for("update", { skipLocked: true });
-    if (!run) return null;
+      .for("update", { of: agentRuns, skipLocked: true });
+    if (!claimed) return null;
+    const run = claimed.run;
 
     const rows = await tx
       .select()
@@ -133,12 +146,17 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
       return;
     }
     const tenant = describeTenant(run.id, sandbox.slot);
-    await d.provider.exec(sandbox.providerId, addTenantScript(run.id, sandbox.slot), { user: "root", timeoutMs: 60_000 });
+    const step = async (what: string, command: string) => {
+      const result = await d.provider.exec(sandbox.providerId, command, { user: "root", timeoutMs: 60_000 });
+      if (result.exitCode !== 0) throw new Error(`${what} exited with ${result.exitCode}: ${result.stderr.slice(-500)}`);
+    };
+    await step("tenant setup", addTenantScript(run.id, sandbox.slot));
     await d.provider.writeFiles(sandbox.providerId, [{ path: `${tenant.home}/run.json`, data: config }], { user: "root" });
-    await d.provider.exec(sandbox.providerId, `chown ${tenant.user}: ${tenant.home}/run.json`, { user: "root" });
+    await step("run file ownership change", `chown ${tenant.user}: ${tenant.home}/run.json`);
     await d.provider.exec(sandbox.providerId, runAsTenantCommand(tenant, "pn-runner run.json", { runToken: token }), {
       user: "root",
       background: true,
+      timeoutMs: runDeadlineMinutes(run) * 60_000,
     });
   } catch (err) {
     console.error("agent run failed to start", run.id, err);
@@ -149,31 +167,63 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
 
 /**
  * Releases what a finished, failed or cancelled run held: its tenant place, and the sandbox when it was the last tenant.
- * Safe to call any number of times, and from any request: the first call to find the run still holding a place wins.
- * Shared tenants are removed the moment their run ends (docs/agents.md 7b).
+ * Safe to call any number of times, and from any request. Shared tenants are removed the moment their run ends
+ * (docs/agents.md 7b).
+ *
+ * The run keeps its place (so nothing else is started in that slot) until the provider confirms the teardown: a failed
+ * tenant removal leaves the run holding it, and the maintenance pass calls this again. When the last tenant leaves, the
+ * sandbox row moves to `closing` and only becomes `closed` once the sandbox is destroyed.
  */
 export async function settleRun(db: Db, runId: string, deps?: SchedulerDeps | Promise<SchedulerDeps>): Promise<void> {
-  const released = await db.transaction(async (tx) => {
-    const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, runId)).for("update");
-    if (!run || !run.sandboxRowId || run.status === "running" || run.status === "needs_input" || run.status === "queued") return null;
-    await tx.update(agentRuns).set({ sandboxRowId: null, tenantSlot: null }).where(eq(agentRuns.id, runId));
-    const [box] = await tx
-      .update(agentSandboxes)
-      .set({ tenants: sql`greatest(${agentSandboxes.tenants} - 1, 0)` })
-      .where(eq(agentSandboxes.id, run.sandboxRowId))
-      .returning();
-    const last = box.tenants === 0;
-    if (last) await tx.update(agentSandboxes).set({ status: "closed" }).where(eq(agentSandboxes.id, box.id));
-    return { providerId: box.providerId, slot: run.tenantSlot, last };
-  });
-  if (!released) return;
+  const [held] = await db
+    .select({ run: agentRuns, box: agentSandboxes })
+    .from(agentRuns)
+    .innerJoin(agentSandboxes, eq(agentSandboxes.id, agentRuns.sandboxRowId))
+    .where(and(eq(agentRuns.id, runId), inArray(agentRuns.status, ["done", "failed", "cancelled"])));
+  if (!held) return;
+  const [{ others }] = await db
+    .select({ others: sql<number>`count(*)`.mapWith(Number) })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.sandboxRowId, held.box.id), sql`${agentRuns.id} <> ${runId}`));
   const d = await (deps ?? (await import("./provider")).defaultSchedulerDeps());
-  try {
-    if (d.provider.name === "fake") return;
-    if (released.last) await d.provider.destroy(released.providerId);
-    else if (released.slot !== null) await d.provider.exec(released.providerId, removeTenantScript(runId, released.slot), { user: "root", timeoutMs: 30_000 });
-  } catch (err) {
-    console.error("agent sandbox cleanup failed", runId, err);
+  const now = d.now?.() ?? new Date();
+  const gone = d.provider.name === "fake" || held.box.expiresAt.getTime() <= now.getTime();
+  if (others > 0 && !gone && held.run.tenantSlot !== null) {
+    try {
+      const result = await d.provider.exec(held.box.providerId, removeTenantScript(runId, held.run.tenantSlot), { user: "root", timeoutMs: 30_000 });
+      if (result.exitCode !== 0) throw new Error(`tenant removal exited with ${result.exitCode}: ${result.stderr.slice(-500)}`);
+    } catch (err) {
+      console.error("agent tenant cleanup failed, will retry", runId, err);
+      return;
+    }
+  }
+  const emptied = await db.transaction(async (tx) => {
+    const [box] = await tx.select().from(agentSandboxes).where(eq(agentSandboxes.id, held.box.id)).for("update");
+    const [run] = await tx.select({ sandboxRowId: agentRuns.sandboxRowId }).from(agentRuns).where(eq(agentRuns.id, runId)).for("update");
+    if (!box || run?.sandboxRowId !== box.id) return false;
+    await tx.update(agentRuns).set({ sandboxRowId: null, tenantSlot: null }).where(eq(agentRuns.id, runId));
+    await tx.update(agentSandboxes).set({ tenants: sql`greatest(${agentSandboxes.tenants} - 1, 0)` }).where(eq(agentSandboxes.id, box.id));
+    const [{ remaining }] = await tx
+      .select({ remaining: sql<number>`count(*)`.mapWith(Number) })
+      .from(agentRuns)
+      .where(eq(agentRuns.sandboxRowId, box.id));
+    if (remaining > 0) return false;
+    if (box.status === "active") await tx.update(agentSandboxes).set({ status: "closing" }).where(eq(agentSandboxes.id, box.id));
+    return true;
+  });
+  if (emptied) await destroyClosing(db, d, [{ id: held.box.id, providerId: held.box.providerId, expiresAt: held.box.expiresAt }], now);
+}
+
+/** Destroys sandboxes with no tenants left and marks each closed only once the provider has done it. A failure leaves it `closing` for the next pass. */
+async function destroyClosing(db: Db, d: SchedulerDeps, boxes: { id: string; providerId: string; expiresAt: Date }[], now: Date) {
+  for (const box of boxes) {
+    try {
+      if (d.provider.name !== "fake" && box.expiresAt.getTime() > now.getTime()) await d.provider.destroy(box.providerId);
+    } catch (err) {
+      console.error("agent sandbox cleanup failed, will retry", box.id, err);
+      continue;
+    }
+    await db.update(agentSandboxes).set({ status: "closed" }).where(eq(agentSandboxes.id, box.id));
   }
 }
 
@@ -185,21 +235,28 @@ export async function maintainAgentRuns(db: Db, deps: SchedulerDeps | Promise<Sc
   const d = await deps;
   const now = d.now?.() ?? new Date();
   const active = await db
-    .select({ run: agentRuns, expiresAt: agentSandboxes.expiresAt })
+    .select({ run: agentRuns, expiresAt: agentSandboxes.expiresAt, ownerStatus: users.status })
     .from(agentRuns)
     .leftJoin(agentSandboxes, eq(agentSandboxes.id, agentRuns.sandboxRowId))
+    .leftJoin(users, eq(users.id, agentRuns.userId))
     .where(inArray(agentRuns.status, ["running", "needs_input"]));
   let failed = 0;
-  for (const { run, expiresAt } of active) {
+  for (const { run, expiresAt, ownerStatus } of active) {
     const overran = run.startedAt && now.getTime() - run.startedAt.getTime() > runDeadlineMinutes(run) * 60_000;
     const lost = expiresAt && expiresAt.getTime() < now.getTime();
-    if (!overran && !lost) continue;
-    const message = lost ? "The build computer shut down before it finished. Try again." : "The build took longer than allowed. Try again.";
-    await ingestEvents(db, run.id, [{ kind: "error", message, retryable: true }], now);
+    const ineligible = ownerStatus !== "active";
+    if (!overran && !lost && !ineligible) continue;
+    const message = ineligible
+      ? "This build stopped because the account is no longer active."
+      : lost
+        ? "The build computer shut down before it finished. Try again."
+        : "The build took longer than allowed. Try again.";
+    await ingestEvents(db, run.id, [{ kind: "error", message, retryable: !ineligible }], now);
     failed += 1;
   }
   const leftovers = await db.select({ id: agentRuns.id }).from(agentRuns).where(and(isNotNull(agentRuns.sandboxRowId), inArray(agentRuns.status, ["done", "failed", "cancelled"])));
   for (const { id } of leftovers) await settleRun(db, id, d);
+  await destroyClosing(db, d, await db.select().from(agentSandboxes).where(eq(agentSandboxes.status, "closing")), now);
   await db.update(agentSandboxes).set({ status: "closed" }).where(and(eq(agentSandboxes.status, "active"), lt(agentSandboxes.expiresAt, now), eq(agentSandboxes.tenants, 0)));
   const { started } = await dispatchQueuedRuns(db, d);
   return { failed, settled: leftovers.length, started };

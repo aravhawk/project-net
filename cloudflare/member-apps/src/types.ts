@@ -39,6 +39,8 @@ export interface Env {
 
 export interface LiveManifest {
   version: string;
+  /** The version that was live before this one. Its files are kept, so assets that older cached pages and open clients still ask for keep resolving. */
+  previous?: string;
   files: number;
   bytes: number;
   deployedAt: string;

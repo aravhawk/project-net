@@ -2,6 +2,7 @@ import "server-only";
 import { and, count, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
 import {
+  agentEventBatches,
   agentEvents,
   agentRequests,
   agentRuns,
@@ -262,6 +263,7 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   // ---- builder agents: runs, their events, the per-call audit rows and the usage ledger
   const runIds = tx.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.userId, userId));
   await tx.delete(agentEvents).where(inArray(agentEvents.runId, runIds));
+  await tx.delete(agentEventBatches).where(inArray(agentEventBatches.runId, runIds));
   await tx.delete(agentRequests).where(eq(agentRequests.userId, userId));
   await tx.delete(agentRuns).where(eq(agentRuns.userId, userId));
   await tx.delete(usageLedger).where(eq(usageLedger.userId, userId));

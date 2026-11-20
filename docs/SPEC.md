@@ -257,7 +257,7 @@ mod_actions(id, actor_id, target_user_id, target_type, target_id, action, reason
 audit_log(id, actor_id, action, subject, meta jsonb, created_at)
 rate_limits(key, window_start, count)
 agent_runs(id, user_id, agent enum(ship_it,remix,launch_kit,portfolio,weekend_recap), status, prompt, plan jsonb, sandbox_row_id, tenant_slot, usage_pct, tokens_in/out/cache_read/cache_write, peak, scheduled_for, live_url, repo_url, ...)
-agent_events(run_id, seq, kind, payload jsonb, created_at)   agent_requests(run_id, user_id, model, role, usage_pct, estimated, tokens_*, latency_ms)
+agent_events(run_id, seq, kind, payload jsonb, created_at)   agent_requests(run_id, call_id, user_id, model, role, usage_pct, unreported, status, tokens_*, latency_ms)   agent_event_batches(run_id, batch_id)
 usage_ledger(user_id, period yyyy-mm, granted_pct, used_pct, bonus_pct)   agent_sandboxes(id, provider, provider_id, status, tenants, expires_at)
 ```
 Indexes: `entries(created_at desc,id)`, `entries(author_id,created_at)`, GIN on `search` and `tags`, trigram on `users.handle/display_name`, `invites(code)`, `invites(issuer_id,status)`, `follows(follower_id)`.

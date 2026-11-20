@@ -79,7 +79,7 @@ async function commit(request: Request, env: Env, requestUrl: URL, slug: string,
   if (uploaded.length > MAX_FILES || bytes > MAX_TOTAL_BYTES) return problem(413, "version_too_large", "The version is over the file or size limit.");
 
   const previous = await currentVersion(env, slug);
-  const manifest: LiveManifest = { version, files, bytes, deployedAt: new Date().toISOString() };
+  const manifest: LiveManifest = { version, ...(previous && previous !== version ? { previous } : {}), files, bytes, deployedAt: new Date().toISOString() };
   await env.APPS.put(liveKey(slug), JSON.stringify(manifest), { httpMetadata: { contentType: "application/json" } });
 
   const keep = new Set([version, previous]);

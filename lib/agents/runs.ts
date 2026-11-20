@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
-import { agentEvents, agentRuns, users, type AgentRun } from "@/lib/db/schema";
+import { agentEventBatches, agentEvents, agentRuns, users, type AgentRun } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
 import type { AgentEvent, StoredAgentEvent } from "./events";
@@ -36,31 +36,36 @@ export async function createRun(db: Db, userId: string, input: NewRun, now = new
   const allowance = await getAllowance(db, userId, now);
   if (allowance.blocked === "month") throw new UserError(`Your usage for this month is spent. It resets on ${allowance.resetsAt.toISOString().slice(0, 10)}.`, "usage_spent");
   if (allowance.blocked === "week") throw new UserError("Your usage for this week is spent. It frees up as the week rolls on.", "usage_spent");
-  const [{ active }] = await db
-    .select({ active: sql<number>`count(*)`.mapWith(Number) })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.userId, userId), inArray(agentRuns.status, [...ACTIVE_STATUSES])));
-  if (active >= MAX_ACTIVE_RUNS_PER_MEMBER) throw new UserError("You already have two builds going. Wait for one to finish or cancel it.", "too_many_active");
 
   const peak = isPeak(now);
   const estimate = await estimateRun(db, input.agent);
-  const [run] = await db
-    .insert(agentRuns)
-    .values({
-      userId,
-      agent: input.agent,
-      parentRunId: input.parentRunId ?? null,
-      entryId: input.entryId ?? null,
-      prompt,
-      title: prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt,
-      peak,
-      scheduledFor: input.offPeak && peak ? nextOffPeak(now) : null,
-      estimateLowPct: (estimate.lowPct / 100) * allowance.grantedPct,
-      estimateHighPct: (estimate.highPct / 100) * allowance.grantedPct,
-      queuedAt: now,
-    })
-    .returning();
-  return run;
+  return db.transaction(async (tx) => {
+    // The member's row is the lock: two submissions from one member count and insert one after the other.
+    const [owner] = await tx.select({ status: users.status }).from(users).where(eq(users.id, userId)).for("update");
+    if (owner?.status !== "active") throw new UserError("Only active members can build.", "forbidden");
+    const [{ active }] = await tx
+      .select({ active: sql<number>`count(*)`.mapWith(Number) })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.userId, userId), inArray(agentRuns.status, [...ACTIVE_STATUSES])));
+    if (active >= MAX_ACTIVE_RUNS_PER_MEMBER) throw new UserError("You already have two builds going. Wait for one to finish or cancel it.", "too_many_active");
+    const [run] = await tx
+      .insert(agentRuns)
+      .values({
+        userId,
+        agent: input.agent,
+        parentRunId: input.parentRunId ?? null,
+        entryId: input.entryId ?? null,
+        prompt,
+        title: prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt,
+        peak,
+        scheduledFor: input.offPeak && peak ? nextOffPeak(now) : null,
+        estimateLowPct: (estimate.lowPct / 100) * allowance.grantedPct,
+        estimateHighPct: (estimate.highPct / 100) * allowance.grantedPct,
+        queuedAt: now,
+      })
+      .returning();
+    return run;
+  });
 }
 
 /** A member's run, or null: never another member's. */
@@ -86,17 +91,23 @@ export async function cancelRun(db: Db, userId: string, runId: string, now = new
   return updated ?? run;
 }
 
-export type IngestResult = { accepted: number; finished: boolean };
+export type IngestResult = { accepted: number; finished: boolean; duplicate?: boolean };
 
 /**
  * Appends events from the runner to a run and folds their effect into the run row: the plan, the step count, the live
  * address, and the terminal state. Events for a run that is queued, finished or cancelled are dropped, so a cancelled
  * run stops showing progress at once. Sequence numbers are assigned under a row lock, so batches never interleave.
+ * `batchId` is the runner's id for one batch, kept when it sends the batch again after a lost answer: a batch id seen
+ * before for the run is acknowledged and stored nothing, so a retry never repeats text, steps or sequence numbers.
  */
-export async function ingestEvents(db: Db, runId: string, events: AgentEvent[], now = new Date()): Promise<IngestResult> {
+export async function ingestEvents(db: Db, runId: string, events: AgentEvent[], now = new Date(), batchId?: string): Promise<IngestResult> {
   return db.transaction(async (tx) => {
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, runId)).for("update");
     if (!run || (run.status !== "running" && run.status !== "needs_input")) return { accepted: 0, finished: false };
+    if (batchId) {
+      const fresh = await tx.insert(agentEventBatches).values({ runId, batchId }).onConflictDoNothing().returning({ batchId: agentEventBatches.batchId });
+      if (fresh.length === 0) return { accepted: 0, finished: false, duplicate: true };
+    }
     const [{ last }] = await tx
       .select({ last: sql<number>`coalesce(max(${agentEvents.seq}), 0)`.mapWith(Number) })
       .from(agentEvents)
