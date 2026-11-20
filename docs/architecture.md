@@ -96,7 +96,7 @@ Five agents that build with members (Ship It, Remix, Launch Kit, Portfolio, Buil
 
 **Scheduling.** `dispatchQueuedRuns` runs after a run is created, after one finishes and from the ten minute maintenance cron (`maintainAgentRuns`, which also fails overdue runs and frees places). It starts the oldest eligible run: not before its off-peak time, not while the pool's five hour window is over 16%. `settleRun` is idempotent and releases a run's place and its sandbox.
 
-**Account deletion** removes runs, events, per-call rows and the ledger (`eraseAccount`), and the data export lists them.
+**Account deletion** removes runs, events, per-call rows and the ledger (`eraseAccount`), and the data export lists them. Before it deletes the runs it calls the apps Worker's signed `DELETE /_deploy/<slug>` (`PurgeDeps.deleteApp`, `lib/agents/apps-client.ts`) for every distinct `app_slug` of the member's runs, which removes the app's public files and its saved source. The runs are the only record of the slugs, so a failed call rolls the whole erasure back and the maintenance job or administrator retries it. The page of a finished run frames the app's permanent address (`lib/agents/preview-url.ts`), not the sandbox preview.
 
 ## PWA
 

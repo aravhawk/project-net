@@ -99,6 +99,12 @@ export async function cancelAccountDeletion(db: Db, userId: string): Promise<voi
 export type PurgeDeps = {
   /** Remove one object from storage. Must succeed when the object is already gone. */
   deleteObject: (key: string) => Promise<void>;
+  /**
+   * Delete one builder app from the member-apps Worker: its public files and the private source saved for edits. Must
+   * succeed when the app is already gone. A failure rolls the purge back, so the run rows that name the app are still there
+   * for the retry.
+   */
+  deleteApp: (slug: string) => Promise<void>;
   /** Delete the identity provider account (Clerk user id). Must succeed when it is already gone. */
   deleteIdentity: (identityId: string) => Promise<void>;
   /**
@@ -155,6 +161,14 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   const approvedUploadIds = owned.filter((u) => u.status === "approved").map((u) => u.id);
   const keys = owned.flatMap(({ id }) => [`${id}/full.webp`, `${id}/thumb.webp`]);
   for (const batch of chunks(keys, 8)) await Promise.all(batch.map((key) => deps.deleteObject(key)));
+
+  // ---- the member's builder apps and their saved source, named by the slugs of their runs (edits of one app share a slug).
+  // This runs before the runs are deleted below, because the rows are the only record of which apps exist.
+  const appSlugs = await tx
+    .selectDistinct({ slug: agentRuns.appSlug })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.userId, userId), isNotNull(agentRuns.appSlug)));
+  for (const { slug } of appSlugs) await deps.deleteApp(slug!);
 
   // ---- the identity provider account (already gone is fine)
   if (user.identityId && !user.identityId.startsWith("dev:")) await deps.deleteIdentity(user.identityId);
@@ -259,7 +273,7 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   await tx.update(invites).set({ note: null }).where(and(eq(invites.issuerId, userId), isNotNull(invites.note)));
   await tx.update(invites).set({ boundEmail: null, reservedEmail: null }).where(eq(invites.redeemedById, userId));
 
-  // ---- builder agents: runs, their events, the per-call audit rows and the usage ledger
+  // ---- builder agents: runs, their events, the per-call audit rows and the usage ledger (the apps themselves went above)
   const runIds = tx.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.userId, userId));
   await tx.delete(agentEvents).where(inArray(agentEvents.runId, runIds));
   await tx.delete(agentRequests).where(eq(agentRequests.userId, userId));

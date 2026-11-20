@@ -7,10 +7,10 @@ Serves the static builds that the builder agents deploy, one app per slug, from 
 ```
 apps/<slug>/live.json                  { version, files, bytes, deployedAt }
 apps/<slug>/<version>/<path>           one file of one version
-private/<slug>/source.tgz              the project's source, for edits and remixes
+private/<slug>/<version>/source.tgz    the project's source as of that version, for edits and remixes
 ```
 
-A request for `/<path>` reads `live.json` for the version, then the file. A path with no extension and no file falls back to `index.html`. Committing a version rewrites `live.json` in one write, so the switch is atomic, and then deletes every version except the new one and the previous one.
+A request for `/<path>` reads `live.json` for the version, then the file. A path with no extension and no file falls back to `index.html`. Committing a version rewrites `live.json` in one write, so the switch is atomic, and then deletes every version except the new one and the previous one, with the source of each.
 
 ## Serving modes
 
@@ -21,11 +21,11 @@ The deploy and source APIs live on the apex or the workers.dev host in both mode
 
 ## Deploy API
 
-`PUT /_deploy/<slug>/<version>/<path>` and `POST /_deploy/<slug>/<version>/commit` take `Authorization: Bearer <deploy token>` for that slug. `DELETE /_deploy/<slug>` takes the signed headers (`x-pn-timestamp`, `x-pn-signature`) over the body `{"slug":"<slug>"}`. Limits: 2 MB per file, 25 MB and 500 files per version. The signed delete also removes the app's saved source.
+`PUT /_deploy/<slug>/<version>/<path>` and `POST /_deploy/<slug>/<version>/commit` take `Authorization: Bearer <deploy token>` for that slug. `DELETE /_deploy/<slug>` takes the signed headers (`x-pn-timestamp`, `x-pn-signature`) over the body `{"slug":"<slug>"}`. Limits: 2 MB per file, 25 MB and 500 files per version. A commit body may add `"source": true`, which makes the commit refuse (`409 source_missing`) unless the source of that version was saved first. The signed delete removes the app's files and every saved source of it; the app's owner's account erasure calls it for each app (`lib/account/deletion.ts`).
 
 ## Source API
 
-The runner saves the project's source so a later edit or remix can start from it. `PUT /_source/<slug>` takes a `.tar.gz` body of at most 5 MB (it must start with the gzip magic bytes), stores it at `private/<slug>/source.tgz` and answers `204`. `GET /_source/<slug>` answers `200` with `content-type: application/gzip`, or `404` when nothing is saved. Both take `Authorization: Bearer <deploy token>` whose subject must equal the slug in the URL (`401` for a missing or bad token, `403` for another app's). An edit or remix reads the source of one slug with that slug's token and saves the new source to its own slug with its own token. A deploy never touches `private/`.
+The source is kept per version, so the one `live.json` switches an app's files and its source together. `PUT /_source/<slug>/<version>` stages the source of a version that is not live yet: a `.tar.gz` body of at most 5 MB (it must start with the gzip magic bytes), stored at `private/<slug>/<version>/source.tgz`, answered `204` (`409 version_live` for the live version). The runner stages the source after the files and before the commit, so a failed save leaves the live app and its source untouched. `GET /_source/<slug>` answers `200` with `content-type: application/gzip` for the source of the live version, or `404` when it has none. Both take `Authorization: Bearer <deploy token>` whose subject must equal the slug in the URL (`401` for a missing or bad token, `403` for another app's). An edit or remix reads the source of one slug with that slug's token and stages the new source to its own slug with its own token. A deploy never touches `private/` except when a commit prunes the sources of versions it prunes.
 
 ## Settings
 

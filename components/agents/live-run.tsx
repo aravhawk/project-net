@@ -8,6 +8,7 @@ import { ArrowLeftIcon, ArrowUpRightIcon } from "@phosphor-icons/react";
 import { cancelRunAction, retryRunAction, startEditAction } from "@/app/actions/agents";
 import { Button } from "@/components/ui/button";
 import { formatCompactTokens, formatPercent } from "@/lib/agents/format";
+import { withPreviewUrl } from "@/lib/agents/preview-url";
 import { applyEvent, applyStoredEvent, type RunView } from "@/lib/agents/run-view";
 import type { StoredAgentEvent } from "@/lib/agents/events";
 import { useNow } from "./use-now";
@@ -79,8 +80,8 @@ export function LiveRun({
   }, [runId, initialState.status, router]);
 
   const shown = useMemo<RunView>(() => {
-    // A change starts from the app that is already live, so its preview shows that app until the new one is up.
-    const base = view.preview.url || !parent?.liveUrl ? view : { ...view, preview: { ...view.preview, url: parent.liveUrl } };
+    // A change starts from the app that is already live, so its preview shows that app until the new one is up, and a finished run shows its own live address.
+    const base = withPreviewUrl(view, parent?.liveUrl ?? null);
     if ((state.status !== "failed" && state.status !== "cancelled") || view.terminal === "error") return base;
     const message = state.status === "cancelled" ? "You stopped this build." : (state.error ?? "The build stopped before it finished.");
     return applyEvent(base, { kind: "error", message, retryable: true });

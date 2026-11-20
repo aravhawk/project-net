@@ -4,6 +4,7 @@ const WORKSPACE = `You are working in the current directory, which is your own s
 
 const RULES = `Rules for the app:
 - It is a small, good looking, accessible single page app that builds to static files with Vite, using plain JavaScript or React. \`npm run build\` must produce a \`dist\` folder with an index.html at its root.
+- The app is served from its own folder, not from the root of a domain, so every address in it must be relative: set \`base: "./"\` in vite.config, and write \`./logo.svg\` or \`assets/logo.svg\`, never \`/logo.svg\`. The build is checked and fails when a built page or stylesheet has an address that starts with a slash.
 - There is no backend and no database. Keep state in the page or in localStorage. Never ask for, read or write a secret or a key. Make no network calls except to a public API the member asked for.
 - Design with restraint: system fonts, one accent color, plenty of space, clear focus outlines, labels on every control, enough contrast, and a layout that works from a phone to a wide screen. Respect prefers-reduced-motion.
 - Do not use emoji or exclamation marks in the app's text, and avoid long dashes. Write calm, specific sentences.

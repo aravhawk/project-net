@@ -13,8 +13,14 @@ export const PLAYWRIGHT_BROWSERS_PATH = "/opt/pw-browsers";
 export const PN_RUNNER_BUNDLE = "/usr/local/lib/pn-runner/pn-runner.mjs";
 export const PN_RUNNER_BIN = "/usr/local/bin/pn-runner";
 
-/** The runner bundle, made by `pnpm --dir sandbox/runner build`. The template build copies it from here. */
+/** The folder the template build copies files from. `PN_RUNNER_DIST` is relative to it. */
+export const TEMPLATE_FILE_CONTEXT = path.resolve(__dirname, "..");
+
+/** The runner bundle, made by `pnpm --dir sandbox/runner build`, relative to `TEMPLATE_FILE_CONTEXT`. The template build copies it from here. */
 export const PN_RUNNER_DIST = "runner/dist/pn-runner.mjs";
+
+/** Where that bundle is on disk. The template build checks it exists before it starts. */
+export const PN_RUNNER_DIST_FILE = path.resolve(TEMPLATE_FILE_CONTEXT, PN_RUNNER_DIST);
 
 /** Packages a typical Ship It build installs, fetched once so a run's `npm install` is served from the cache. */
 export const WARM_PACKAGES = ["react", "react-dom", "vite", "@vitejs/plugin-react", "typescript", "eslint", "serve", "playwright"];
@@ -24,7 +30,7 @@ export const WARM_PACKAGES = ["react", "react-dom", "vite", "@vitejs/plugin-reac
  * with Chromium, and the runner (`pn-runner`, built from sandbox/runner). The last step strips sudo from the template user (docs/agents.md section 7b), so it must stay
  * last. Per-run tenant users are created at run time with `addTenantScript`, not here.
  */
-export const template = Template({ fileContextPath: path.resolve(__dirname, "..") })
+export const template = Template({ fileContextPath: TEMPLATE_FILE_CONTEXT })
   .fromBaseImage()
   .runCmd(
     [

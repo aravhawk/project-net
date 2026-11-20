@@ -73,13 +73,3 @@ export async function downloadSource(options: { appsUrl: string; slug: string; t
   if (!res.ok) throw new Error(`Downloading the source failed (${res.status}).`);
   return Buffer.from(await res.arrayBuffer());
 }
-
-export async function uploadSource(options: { appsUrl: string; slug: string; token: string; bytes: Buffer; fetch?: typeof fetch }): Promise<void> {
-  const res = await retryFetch(
-    `${options.appsUrl}/_source/${options.slug}`,
-    { method: "PUT", headers: { authorization: `Bearer ${options.token}`, "content-type": "application/gzip" }, body: new Uint8Array(options.bytes) },
-    { fetch: options.fetch },
-  );
-  if (res.status !== 204 && !res.ok) throw new Error(`Saving the source failed (${res.status}).`);
-}
-

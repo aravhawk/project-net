@@ -4,6 +4,8 @@ import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
 import {
+  agentEvents,
+  agentRuns,
   appeals,
   auditLog,
   bookmarks,
@@ -118,13 +120,16 @@ async function world(db: Db) {
   return { founder, a, b, space, project, ownUpdate, othersUpdate, bNote, c1, c2, reply, onProject, up, redeemed, open, inviteIn };
 }
 
-function deps(): PurgeDeps & { deleted: string[]; identities: string[] } {
+function deps(): PurgeDeps & { deleted: string[]; identities: string[]; apps: string[] } {
   const deleted: string[] = [];
   const identities: string[] = [];
+  const apps: string[] = [];
   return {
     deleted,
     identities,
+    apps,
     deleteObject: async (key) => void deleted.push(key),
+    deleteApp: async (slug) => void apps.push(slug),
     deleteIdentity: async (id) => void identities.push(id),
   };
 }
@@ -302,7 +307,7 @@ describe("account deletion", () => {
     const w = await world(db);
     await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
 
-    const failing: PurgeDeps = { deleteObject: async () => {}, deleteIdentity: async () => { throw new Error("clerk down"); } };
+    const failing: PurgeDeps = { deleteObject: async () => {}, deleteApp: async () => {}, deleteIdentity: async () => { throw new Error("clerk down"); } };
     expect(await purgeDueAccounts(db, failing)).toEqual({ purged: 0, failed: 1 });
     const [a] = await db.select().from(users).where(eq(users.id, w.a.id));
     expect(a.status).toBe("active");
@@ -514,9 +519,70 @@ describe("an administrator deleting an account on the spot", () => {
 
   it("leaves everything in place when the identity provider fails", async () => {
     const w = await world(db);
-    const failing: PurgeDeps = { deleteObject: async () => {}, deleteIdentity: async () => { throw new Error("clerk down"); } };
+    const failing: PurgeDeps = { deleteObject: async () => {}, deleteApp: async () => {}, deleteIdentity: async () => { throw new Error("clerk down"); } };
     await expect(deleteAccountNow(db, w.founder.id, w.a.id, failing)).rejects.toThrow("clerk down");
     expect((await db.select().from(users).where(eq(users.id, w.a.id)))[0].status).toBe("active");
     expect(await db.select().from(verifications).where(eq(verifications.userId, w.a.id))).toHaveLength(1);
+  });
+});
+
+describe("builder apps and their saved source", () => {
+  let db: Db;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+
+  const run = async (userId: string, appSlug: string | null) => {
+    const [row] = await db.insert(agentRuns).values({ userId, agent: "ship_it", prompt: "a study timer", appSlug }).returning();
+    await db.insert(agentEvents).values({ runId: row.id, seq: 1, kind: "status", payload: { kind: "status", verb: "Planning" } });
+    return row;
+  };
+
+  it("deletes each app the member made once, however many edit runs share its address, and no one else's", async () => {
+    const member = await makeUser(db, { deletionRequestedAt: daysAgo(31) });
+    const other = await makeUser(db);
+    await run(member.id, "study-timer-aaaaaa");
+    await run(member.id, "study-timer-aaaaaa");
+    await run(member.id, "pomodoro-bbbbbb");
+    await run(member.id, null);
+    await run(other.id, "their-app-cccccc");
+    const d = deps();
+    expect(await purgeAccount(db, member.id, d)).toBe("purged");
+    expect([...d.apps].sort()).toEqual(["pomodoro-bbbbbb", "study-timer-aaaaaa"]);
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, member.id))).toEqual([]);
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, other.id))).toHaveLength(1);
+  });
+
+  it("keeps the runs that name an app, and the account, until the Worker has deleted it, then finishes on a retry", async () => {
+    const member = await makeUser(db, { deletionRequestedAt: daysAgo(31) });
+    const first = await run(member.id, "study-timer-aaaaaa");
+    await run(member.id, "study-timer-aaaaaa");
+    await run(member.id, "pomodoro-bbbbbb");
+    const failing = { ...deps(), deleteApp: async (slug: string) => { if (slug === "pomodoro-bbbbbb") throw new Error("apps worker down"); } };
+    expect(await purgeDueAccounts(db, failing)).toEqual({ purged: 0, failed: 1 });
+    expect((await db.select().from(users).where(eq(users.id, member.id)))[0].status).toBe("active");
+    const rows = await db.select().from(agentRuns).where(eq(agentRuns.userId, member.id));
+    expect(rows.map((r) => r.appSlug).sort()).toEqual(["pomodoro-bbbbbb", "study-timer-aaaaaa", "study-timer-aaaaaa"]);
+    expect(await db.select().from(agentEvents).where(eq(agentEvents.runId, first.id))).toHaveLength(1);
+
+    const d = deps();
+    expect(await purgeDueAccounts(db, d)).toEqual({ purged: 1, failed: 0 });
+    expect([...d.apps].sort()).toEqual(["pomodoro-bbbbbb", "study-timer-aaaaaa"]);
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, member.id))).toEqual([]);
+  });
+
+  it("an administrator deleting the account on the spot deletes the apps too, and leaves everything if the Worker fails", async () => {
+    const founder = await makeUser(db, { role: "founder" });
+    const member = await makeUser(db);
+    await run(member.id, "study-timer-aaaaaa");
+    const failing = { ...deps(), deleteApp: async () => { throw new Error("apps worker down"); } };
+    await expect(deleteAccountNow(db, founder.id, member.id, failing)).rejects.toThrow("apps worker down");
+    expect((await db.select().from(users).where(eq(users.id, member.id)))[0].status).toBe("active");
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, member.id))).toHaveLength(1);
+
+    const d = deps();
+    await deleteAccountNow(db, founder.id, member.id, d);
+    expect(d.apps).toEqual(["study-timer-aaaaaa"]);
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, member.id))).toEqual([]);
   });
 });
