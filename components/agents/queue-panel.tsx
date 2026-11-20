@@ -25,7 +25,7 @@ export function QueuePanel({ queue, onCancel, cancelling }: { queue: QueueState 
           </p>
         ) : queue ? (
           <p>
-            {queue.position <= 1 ? "Yours is next." : `${queue.position - 1} ${plural(queue.position - 1, "build")} ahead of yours.`}
+            {queue.position <= 1 ? "Yours is next." : `${plural(queue.position - 1, "build")} ahead of yours.`}
             {queue.highLoad ? " Many members are building right now, so it may take a few minutes." : ""}
           </p>
         ) : (
