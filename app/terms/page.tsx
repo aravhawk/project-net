@@ -88,7 +88,8 @@ export default function TermsPage() {
             The builder agents write and run code for you from a prompt. Each member draws on a shared monthly
             allowance, shown in Settings &gt; Usage. A run that would go past your allowance does not start, and a run
             in progress stops at the next model call once it is spent. Allowances reset each month and do not carry
-            over. We may queue, delay or cancel runs when the service is busy.
+            over. We may queue, delay or cancel runs when the service is busy, and runs stop when an account is suspended
+            or removed.
           </p>
           <p>
             What an agent makes is yours, and you are responsible for it as if you had written it. Your prompts and code

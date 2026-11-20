@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentEvent } from "../../../lib/agents/events";
-import { EventSender, MAX_BATCH_BYTES } from "./sender";
+import { agentEventSchema, eventBatchSchema } from "../../../lib/agents/event-schema";
+import { EventSender, MAX_BATCH_BYTES, TEXT_LIMITS } from "./sender";
 
 type Call = { url: string; auth: string | null; events: AgentEvent[] };
 
@@ -135,6 +136,57 @@ describe("EventSender", () => {
       { kind: "log", stream: "stderr", text: "three" },
       { kind: "message", id: "m2", text: "Next." },
     ]);
+  });
+
+  it("keeps every text limit the same as the app's event schema", () => {
+    const text = (kind: "reasoning" | "message" | "log", length: number): AgentEvent =>
+      kind === "log" ? { kind, stream: "stdout", text: "x".repeat(length) } : { kind, id: "a", text: "x".repeat(length) };
+    for (const kind of ["reasoning", "message", "log"] as const) {
+      expect(agentEventSchema.safeParse(text(kind, TEXT_LIMITS[kind])).success).toBe(true);
+      expect(agentEventSchema.safeParse(text(kind, TEXT_LIMITS[kind] + 1)).success).toBe(false);
+    }
+  });
+
+  it("does not join text past the limit of one event, so two long log events stay valid", async () => {
+    const { fetchStub, calls } = stub();
+    const s = sender(fetchStub);
+    s.push({ kind: "log", stream: "stdout", text: "a".repeat(2500) });
+    s.push({ kind: "log", stream: "stdout", text: "b".repeat(2500) });
+    s.push({ kind: "message", id: "m1", text: "c".repeat(5000) });
+    s.push({ kind: "message", id: "m1", text: "d".repeat(5000), done: true });
+    await s.flush();
+    expect(eventBatchSchema.safeParse({ events: calls[0].events }).success).toBe(true);
+    expect(calls[0].events.map((e) => (e as { text: string }).text.length)).toEqual([2500, 2500, 5000, 5000]);
+    expect(calls[0].events[3]).toMatchObject({ kind: "message", id: "m1", done: true });
+  });
+
+  it("cuts one oversized event into valid pieces in order, with done and ms only on the last", async () => {
+    const { fetchStub, calls } = stub();
+    const s = sender(fetchStub);
+    const long = "abcdefghij".repeat(950);
+    s.push({ kind: "reasoning", id: "r1", text: long, done: true, ms: 90 });
+    s.push({ kind: "log", stream: "stderr", text: long });
+    s.push({ kind: "message", id: "m1", text: "x".repeat(8001), done: true });
+    await s.flush();
+    const events = calls.flatMap((c) => c.events);
+    expect(calls.every((c) => eventBatchSchema.safeParse({ events: c.events }).success)).toBe(true);
+    const reasoning = events.filter((e) => e.kind === "reasoning");
+    expect(reasoning.map((e) => e.id)).toEqual(["r1", "r1", "r1"]);
+    expect(reasoning.map((e) => e.done)).toEqual([undefined, undefined, true]);
+    expect(reasoning.map((e) => e.ms)).toEqual([undefined, undefined, 90]);
+    expect(reasoning.map((e) => e.text).join("")).toBe(long);
+    expect(events.filter((e) => e.kind === "log").map((e) => e.text).join("")).toBe(long);
+    expect(events.filter((e) => e.kind === "message").map((e) => e.done)).toEqual([undefined, true]);
+    expect(s.dropped).toBe(0);
+  });
+
+  it("does not cut a surrogate pair in two", async () => {
+    const { fetchStub, calls } = stub();
+    const s = sender(fetchStub);
+    s.push({ kind: "log", stream: "stdout", text: "a".repeat(3999) + "😀" + "b" });
+    await s.flush();
+    const texts = calls.flatMap((c) => c.events).map((e) => (e as { text: string }).text);
+    expect(texts).toEqual(["a".repeat(3999), "😀b"]);
   });
 
   it("does not join across a closed block or across other events", async () => {

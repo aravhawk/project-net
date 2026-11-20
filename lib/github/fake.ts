@@ -43,6 +43,7 @@ export function fakeGithubClient(): GithubClient {
     installUrl: (state) => `/api/github/app/callback?fake=1&state=${encodeURIComponent(state)}`,
     completeInstall: async () => ({ accountLogin: FAKE_ACCOUNT }),
     listRepos: async () => FAKE_REPOS,
+    getRepo: async (_installationId, name) => FAKE_REPOS.find((r) => r.fullName === name) ?? null,
     getReadme: async () => ({ path: "README.md", text: FAKE_README }),
     listCommits: async (_installationId, repoName, limit) =>
       [

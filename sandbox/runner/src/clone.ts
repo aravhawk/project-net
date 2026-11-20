@@ -70,6 +70,33 @@ export async function cloneRepository(o: CloneOptions): Promise<void> {
   throw new CloneError("The repository could not be cloned. Try again in a few minutes.");
 }
 
+export type HistoryOptions = {
+  branch: string;
+  token: string;
+  repoDir: string;
+  /** Every commit made at or after this moment is brought into the clone. */
+  since: Date;
+  exec: CommandRunner;
+  /** True when the clone came from a local path, whose file address git must then be allowed to use. For tests only. */
+  localSource?: boolean;
+  timeoutMs?: number;
+  secrets: readonly string[];
+};
+
+/**
+ * The clone is shallow, so it can hold fewer commits than a period the chart claims to show. This deepens it to the
+ * start of that period. Answers false when the branch has no commit that recent (git refuses such a request), which
+ * means the period is empty; throws a `CloneError` when the history could not be fetched.
+ */
+export async function fetchRecentHistory(o: HistoryOptions): Promise<boolean> {
+  const command = shellJoin(["git", "fetch", `--shallow-since=${o.since.toISOString()}`, "--no-tags", "origin", o.branch]);
+  const result = await o.exec(command, { cwd: o.repoDir, env: gitAuthEnv(o.token, Boolean(o.localSource)), timeoutMs: o.timeoutMs ?? CLONE_TIMEOUT_MS });
+  if (result.code === 0) return true;
+  const said = scrubText(result.output, o.secrets);
+  if (/no commits selected for shallow requests/i.test(said)) return false;
+  throw new CloneError(result.timedOut ? "Reading the commit history took too long." : "The commit history could not be read.");
+}
+
 /** Throws when the clone has no files, which a branch of an empty repository can be. */
 export async function assertHasFiles(repoDir: string, exec: CommandRunner): Promise<void> {
   await access(path.join(repoDir, ".git"));

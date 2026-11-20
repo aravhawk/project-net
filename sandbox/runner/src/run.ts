@@ -2,6 +2,7 @@ import { access, mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { AgentEvent } from "../../../lib/agents/events";
 import type { RunnerConfig } from "../../../lib/agents/runner-config";
+import { findRootAddresses, rootAddressProblem } from "./base-path";
 import { cleanCopy, firstSentence } from "./copy";
 import { DeployError, deployDirectory } from "./deploy";
 import { tail } from "./event-map";
@@ -13,7 +14,7 @@ import { AgentLoop } from "./loop";
 import { makePlan } from "./plan";
 import { playwrightScreenshot, type ScreenshotFn } from "./screenshot";
 import type { CreateSession } from "./session";
-import { buildSourceTarball, downloadSource, extractSourceTarball, SourceTooLargeError, uploadSource } from "./source";
+import { buildSourceTarball, downloadSource, extractSourceTarball, SourceTooLargeError } from "./source";
 import { startStaticServer, type StaticServer } from "./static-server";
 
 export const COVER_PATH = "_pn/cover.png";
@@ -102,6 +103,8 @@ async function buildOnce(ctx: Ctx): Promise<{ ok: boolean; output: string }> {
     () => false,
   );
   if (!index) return { ok: false, output: `${result.output}\nThe build finished but there is no ${BUILD_OUTPUT_DIR}/index.html. The build must write its files to ${BUILD_OUTPUT_DIR}.` };
+  const rooted = await findRootAddresses(path.join(ctx.cwd, BUILD_OUTPUT_DIR));
+  if (rooted.length > 0) return { ok: false, output: `${result.output}\n${rootAddressProblem(rooted, BUILD_OUTPUT_DIR)}` };
   return { ok: true, output: result.output };
 }
 
@@ -132,7 +135,7 @@ async function listen(ctx: Ctx, dir: string): Promise<StaticServer> {
   throw new Error(`No port was free for the preview (${last instanceof Error ? last.message : "unknown"}).`);
 }
 
-/** Preview, cover screenshot, deploy and source upload. Returns when the new version is live and its source is saved. */
+/** Preview, cover screenshot, then one deploy that makes the new version and its source live together. */
 async function publish(ctx: Ctx): Promise<void> {
   const { config } = ctx;
   const dist = path.join(ctx.cwd, BUILD_OUTPUT_DIR);
@@ -159,16 +162,11 @@ async function publish(ctx: Ctx): Promise<void> {
   }
 
   ctx.emit({ kind: "status", verb: "Publishing the app" });
+  const { bytes: source } = await buildSourceTarball(ctx.cwd);
   await step(ctx, { kind: "bash", label: "Publish the app", detail: config.appUrl }, () =>
-    deployDirectory({ dir: dist, appsUrl: config.appsUrl, slug: config.slug, version: config.version, token: config.deployToken, fetch: ctx.fetch, sleep: ctx.sleep }),
+    deployDirectory({ dir: dist, appsUrl: config.appsUrl, slug: config.slug, version: config.version, token: config.deployToken, source, fetch: ctx.fetch, sleep: ctx.sleep }),
   );
   if (cover) ctx.emit({ kind: "screenshot", url: `${config.appUrl}${COVER_PATH}`, width: cover.width, height: cover.height });
-
-  ctx.emit({ kind: "status", verb: "Saving the source" });
-  await step(ctx, { kind: "bash", label: "Save the source" }, async () => {
-    const { bytes } = await buildSourceTarball(ctx.cwd);
-    await uploadSource({ appsUrl: config.appsUrl, slug: config.slug, token: config.deployToken, bytes, fetch: ctx.fetch });
-  });
 }
 
 function describeFailure(err: unknown, mode: "build" | "edit"): { message: string; retryable: boolean } {
@@ -181,7 +179,7 @@ function describeFailure(err: unknown, mode: "build" | "edit"): { message: strin
 
 /**
  * Runs a whole Ship It run: for an edit, fetch and install the saved source; plan; build with the agent loop; build the
- * project (with fixes); preview, screenshot, deploy, save the source; then `done`. Any failure ends in one `error` event
+ * project (with fixes); preview, screenshot, deploy with the source staged for the same version; then `done`. Any failure ends in one `error` event
  * with a plain message. Returns true when the run finished.
  */
 export async function runShipIt(deps: RunDeps): Promise<boolean> {

@@ -4,6 +4,7 @@ import path from "node:path";
 import { shellJoin } from "../../../lib/agents/sandbox/shell";
 import { memberEnv } from "./env";
 import type { CommandRunner } from "./exec";
+import { Skip } from "./failure";
 
 export const FRAME_SIZE = { width: 1280, height: 800 };
 export const MAX_FRAMES = 12;
@@ -12,6 +13,7 @@ export const SECONDS_PER_FRAME = 1.2;
 export const GIF_WIDTHS = [800, 640, 480, 360];
 /** A frame smaller than this holds next to nothing: a blank 1280 by 800 page from Chromium is 4.7 KB, one with a heading and a button 9 KB. */
 export const MIN_FRAME_BYTES = 6 * 1024;
+const ENCODE_TIMEOUT_MS = 90_000;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export type Frame = { file: string; bytes: number; hash: string };
@@ -79,9 +81,10 @@ export type GifResult = { file: string; bytes: number; width: number; frames: nu
 
 /**
  * Builds the demo GIF. It starts at 800 px wide with every frame and, when the file is over the limit, narrows it, then
- * drops frames, until it fits. Answers null when ffmpeg fails or nothing fits.
+ * drops frames, until it fits. Answers null when ffmpeg fails or nothing fits. No encoding starts once `remainingMs` is zero
+ * (it throws a `Skip`), and none runs longer than what is left.
  */
-export async function buildGif(o: { frames: readonly Frame[]; workDir: string; out: string; exec: CommandRunner; maxBytes?: number }): Promise<GifResult | null> {
+export async function buildGif(o: { frames: readonly Frame[]; workDir: string; out: string; exec: CommandRunner; maxBytes?: number; remainingMs?: () => number }): Promise<GifResult | null> {
   const max = o.maxBytes ?? GIF_MAX_BYTES;
   const seqDir = path.join(o.workDir, "gif-frames");
   await mkdir(path.dirname(o.out), { recursive: true });
@@ -93,7 +96,9 @@ export async function buildGif(o: { frames: readonly Frame[]; workDir: string; o
       await mkdir(seqDir, { recursive: true });
       for (const [i, frame] of kept.entries()) await copyFile(frame.file, path.join(seqDir, `f${String(i + 1).padStart(2, "0")}.png`));
       for (const width of GIF_WIDTHS) {
-        const result = await o.exec(shellJoin(gifArgs({ pattern: path.join(seqDir, "f%02d.png"), out: o.out, width })), { cwd: o.workDir, env: memberEnv(), timeoutMs: 90_000 });
+        const left = o.remainingMs?.() ?? Infinity;
+        if (left <= 0) throw new Skip("the run ran out of time");
+        const result = await o.exec(shellJoin(gifArgs({ pattern: path.join(seqDir, "f%02d.png"), out: o.out, width })), { cwd: o.workDir, env: memberEnv(), timeoutMs: Math.min(ENCODE_TIMEOUT_MS, left) });
         if (result.code !== 0) return null;
         const { size } = await stat(o.out);
         if (size <= max) return { file: o.out, bytes: size, width, frames: kept.length };

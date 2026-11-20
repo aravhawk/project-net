@@ -2,10 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
+import { makeEntry } from "@/test/mod-fixtures";
 import type { Db } from "@/lib/db/core";
 import { agentRuns } from "@/lib/db/schema";
 import { getAgentProxySecret } from "./env";
-import { appAddress, buildRunnerConfig, makeAppSlug } from "./runner-launch";
+import { fakeGithubClient, FAKE_ACCOUNT } from "@/lib/github/fake";
+import type { GithubClient, GithubRepo } from "@/lib/github/app";
+import { saveConnection, startLaunchKit } from "./launch-kit";
+import { appAddress, buildRunnerConfig, launchKitSlug, makeAppSlug, RunRefused } from "./runner-launch";
 import { createRun } from "./runs";
 import type { SandboxProvider } from "./sandbox/types";
 import { verifyToken } from "./signing";
@@ -73,7 +77,8 @@ describe("buildRunnerConfig", () => {
     const owner = await makeUser(db);
     const remixer = await makeUser(db);
     const original = await createRun(db, owner.id, { agent: "ship_it", prompt: "a study timer" }, NOW);
-    await db.update(agentRuns).set({ appSlug: "study-timer-abc123", status: "done" }).where(eq(agentRuns.id, original.id));
+    const project = await makeEntry(db, owner.id, { kind: "project", title: "Study timer" });
+    await db.update(agentRuns).set({ appSlug: "study-timer-abc123", status: "done", entryId: project.id }).where(eq(agentRuns.id, original.id));
     const remix = await createRun(db, remixer.id, { agent: "remix", prompt: "make it purple", parentRunId: original.id }, NOW);
     const config = await buildRunnerConfig(db, { ...launchInput, run: remix, slot: 0 });
     expect(config).toMatchObject({ mode: "edit", agent: "remix", caps: { steps: 80, minutes: 15 } });
@@ -116,8 +121,9 @@ describe("buildRunnerConfig", () => {
       },
       NOW,
     );
+    await saveConnection(db, user.id, { installationId: 42, accountLogin: "dev-account" });
     const readToken = vi.fn(async () => ({ token: "ghs_readonly", expiresAt: "2026-11-18T16:00:00Z" }));
-    const config = await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: { readToken } as never });
+    const config = await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: { ...fakeGithubClient(), readToken } });
     expect(readToken).toHaveBeenCalledWith(42, "dev-account/study-timer");
     expect(config).toMatchObject({
       agent: "launch_kit",
@@ -132,8 +138,72 @@ describe("buildRunnerConfig", () => {
         outputs: { readme: true, gif: true, cover: false, posts: true },
       },
     });
-    expect(config.slug).toBe(`lk-${run.id.replaceAll("-", "").slice(0, 6)}`);
+    expect(config.slug).toBe(`lk-${run.id.replaceAll("-", "")}`);
+    expect(config.slug).toMatch(/^[a-z0-9][a-z0-9-]{2,38}$/);
     expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy")).toBe(config.slug);
+  });
+
+  it("keeps the artifact address and token subject of two runs apart even when their ids start the same", async () => {
+    const a = launchKitSlug("abc12300-1111-4111-8111-111111111111");
+    const b = launchKitSlug("abc123ff-2222-4222-8222-222222222222");
+    expect(a).not.toBe(b);
+    expect(a).toHaveLength(35);
+    const secret = getAgentProxySecret();
+    const { signToken } = await import("./signing");
+    const token = await signToken(secret, "deploy", a, 60);
+    expect(await verifyToken(secret, token, "deploy")).toBe(a);
+    expect(await verifyToken(secret, token, "deploy")).not.toBe(b);
+  });
+
+  describe("when the run starts after it was queued", () => {
+    let installation = 100;
+    async function queued(github: GithubClient, over: Partial<GithubRepo> = {}) {
+      const user = await makeUser(db);
+      const id = ++installation;
+      await saveConnection(db, user.id, { installationId: id, accountLogin: FAKE_ACCOUNT });
+      const run = await startLaunchKit(db, github, user.id, { repo: `${FAKE_ACCOUNT}/study-timer`, outputs: { readme: true, gif: false, cover: false, posts: false } });
+      const readToken = vi.fn(async () => ({ token: "read-only-token", expiresAt: "2026-11-18T16:00:00Z" }));
+      const now = (await github.getRepo(id, `${FAKE_ACCOUNT}/study-timer`))!;
+      const later = { ...github, readToken, getRepo: vi.fn(async () => ({ ...now, ...over })) };
+      return { user, run, id, readToken, later, getRepo: later.getRepo };
+    }
+
+    it("still reads a repository that is public and the member's own, after asking GitHub again", async () => {
+      const { run, readToken, later, getRepo } = await queued(fakeGithubClient());
+      const config = await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: later });
+      expect(getRepo).toHaveBeenCalledWith(expect.any(Number), `${FAKE_ACCOUNT}/study-timer`);
+      expect(readToken).toHaveBeenCalledTimes(1);
+      expect(config.launchKit?.token).toBe("read-only-token");
+    });
+
+    it.each([
+      ["went private", { isPrivate: true }, /private/],
+      ["became a fork", { fork: true }, /fork/],
+      ["was archived", { archived: true }, /archived/],
+      ["was moved to someone else", { owner: "someone" }, /someone else/],
+    ])("hands no token to the sandbox when the repository %s", async (_name, change, message) => {
+      const { run, readToken, later } = await queued(fakeGithubClient(), change);
+      const err = (await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: later }).catch((e: unknown) => e)) as Error;
+      expect(err).toBeInstanceOf(RunRefused);
+      expect(err.message).toMatch(message);
+      expect(readToken).not.toHaveBeenCalled();
+    });
+
+    it("stops when GitHub no longer shows the repository, or it was renamed, or the member's connection changed", async () => {
+      const gone = await queued(fakeGithubClient());
+      gone.later.getRepo.mockResolvedValue(null as never);
+      await expect(buildRunnerConfig(db, { ...launchInput, run: gone.run, slot: 0, github: gone.later })).rejects.toBeInstanceOf(RunRefused);
+
+      const renamed = await queued(fakeGithubClient(), { fullName: `${FAKE_ACCOUNT}/renamed` });
+      await expect(buildRunnerConfig(db, { ...launchInput, run: renamed.run, slot: 0, github: renamed.later })).rejects.toBeInstanceOf(RunRefused);
+
+      const moved = await queued(fakeGithubClient());
+      await saveConnection(db, moved.user.id, { installationId: 999, accountLogin: FAKE_ACCOUNT });
+      await expect(buildRunnerConfig(db, { ...launchInput, run: moved.run, slot: 0, github: moved.later })).rejects.toBeInstanceOf(RunRefused);
+      expect(moved.readToken).not.toHaveBeenCalled();
+      expect(renamed.readToken).not.toHaveBeenCalled();
+      expect(gone.readToken).not.toHaveBeenCalled();
+    });
   });
 
   it("refuses a Launch Kit run with no repository or no GitHub connection", async () => {

@@ -14,6 +14,7 @@ import {
   MAX_SOURCE_BYTES,
   MAX_TOTAL_BYTES,
   normalizePath,
+  privatePrefix,
   problem,
   readLimited,
   sourceKey,
@@ -66,11 +67,23 @@ async function upload(request: Request, env: Env, slug: string, version: string,
   return json(200, { ok: true, path, bytes: bytes.byteLength });
 }
 
+/** Deletes what a version other than `keep` holds under a prefix. The new version is already live, so a failure here only leaves old files behind. */
+async function prune(env: Env, prefix: string, keep: Set<string | null>): Promise<void> {
+  const stale = (await listAll(env.APPS, prefix)).filter((o) => {
+    const name = o.key.slice(prefix.length);
+    return name !== "live.json" && !keep.has(name.split("/")[0]);
+  });
+  await deleteKeys(env, stale.map((o) => o.key));
+}
+
 async function commit(request: Request, env: Env, requestUrl: URL, slug: string, version: string): Promise<Response> {
   const raw = await readLimited(request, MAX_SMALL_BODY_BYTES);
   let files: unknown;
+  let withSource = false;
   try {
-    files = raw ? (JSON.parse(new TextDecoder().decode(raw)) as { files?: unknown }).files : undefined;
+    const body = raw ? (JSON.parse(new TextDecoder().decode(raw)) as { files?: unknown; source?: unknown }) : {};
+    files = body.files;
+    withSource = body.source === true;
   } catch {
     return problem(400, "invalid_body", "The body must be JSON like {\"files\": 12}.");
   }
@@ -85,17 +98,21 @@ async function commit(request: Request, env: Env, requestUrl: URL, slug: string,
   }
   if (uploaded.length > MAX_FILES || bytes > MAX_TOTAL_BYTES) return problem(413, "version_too_large", "The version is over the file or size limit.");
 
+  if (withSource && !(await env.APPS.head(sourceKey(slug, version)))) {
+    return problem(409, "source_missing", "No source is saved for this version. Save it with PUT /_source/<slug>/<version>, then commit.");
+  }
+
   const previous = await currentVersion(env, slug);
-  const manifest: LiveManifest = { version, files, bytes, deployedAt: new Date().toISOString() };
+  const manifest: LiveManifest = { version, ...(previous && previous !== version ? { previous } : {}), files, bytes, deployedAt: new Date().toISOString() };
   await env.APPS.put(liveKey(slug), JSON.stringify(manifest), { httpMetadata: { contentType: "application/json" } });
 
   const keep = new Set([version, previous]);
-  const prefix = appPrefix(slug);
-  const stale = (await listAll(env.APPS, prefix)).filter((o) => {
-    const name = o.key.slice(prefix.length);
-    return name !== "live.json" && !keep.has(name.split("/")[0]);
-  });
-  await deleteKeys(env, stale.map((o) => o.key));
+  try {
+    await prune(env, appPrefix(slug), keep);
+    await prune(env, privatePrefix(slug), keep);
+  } catch (err) {
+    console.error("member-apps: pruning old versions failed", slug, err);
+  }
 
   return json(200, { ok: true, version, files, bytes, url: appUrl(env, requestUrl, slug) });
 }
@@ -117,9 +134,9 @@ async function unpublish(request: Request, env: Env, slug: string): Promise<Resp
   }
   if (named !== slug) return problem(400, "invalid_body", "The signed body must be JSON naming the same slug.");
 
-  const keys = (await listAll(env.APPS, appPrefix(slug))).map((o) => o.key);
+  const keys = [...(await listAll(env.APPS, appPrefix(slug))), ...(await listAll(env.APPS, privatePrefix(slug)))].map((o) => o.key);
   const artifacts = (await listAll(env.APPS, artifactPrefix(slug))).map((o) => o.key);
-  await deleteKeys(env, [liveKey(slug), ...keys.filter((k) => k !== liveKey(slug)), sourceKey(slug), ...artifacts]);
+  await deleteKeys(env, [liveKey(slug), ...keys.filter((k) => k !== liveKey(slug)), ...artifacts]);
   return json(200, { ok: true, deleted: keys.length });
 }
 
@@ -149,28 +166,38 @@ export async function handleDeploy(request: Request, env: Env, requestUrl: URL, 
 }
 
 /**
- * The saved source of an app. `rest` is the URL path after "/_source/", which must be exactly the slug. PUT takes the deploy
- * token of that slug; GET takes it too, or a source token of that slug. The runner of an edit reads the source of the app it
- * changes with its own deploy token. A remix reads the original with a source token, which cannot write, and saves its copy
- * with the deploy token of its own slug.
+ * The saved source of an app, kept per version so it is switched on together with the files it was built into.
+ *
+ * `PUT /_source/<slug>/<version>` stages the source of a version that is not live yet; the commit of that version (with
+ * `source: true`) refuses to go live without it. `GET /_source/<slug>` reads the source of the version that is live now.
+ * `PUT` takes the deploy token of the slug in the URL; `GET` takes it too, or a read-only source token of that slug. The runner
+ * of an edit reads the source of the app it changes with a token for that app, and stages the new source with the token of the
+ * app it publishes, which may be another slug (a remix reads the original with a source token, which cannot write).
  */
 export async function handleSource(request: Request, env: Env, rest: string): Promise<Response> {
-  const slug = rest.endsWith("/") ? rest.slice(0, -1) : rest;
+  const parts = rest.split("/");
+  if (parts.length === 2 && parts[1] === "") parts.pop();
+  const [slug, version] = parts;
   if (!isValidSlug(slug)) return problem(400, "invalid_slug", "The slug is not allowed.");
-  if (request.method !== "PUT" && request.method !== "GET") return problem(405, "method_not_allowed", "Use GET or PUT.", { allow: "GET, PUT" });
-  const denied = await checkDeployToken(request, env, slug, request.method === "GET");
+  if (parts.length > 2) return problem(404, "not_found", "There is nothing at this address.");
+  const method = parts.length === 1 ? "GET" : "PUT";
+  if (request.method !== method) return problem(405, "method_not_allowed", `Use ${method}.`, { allow: method });
+  const denied = await checkDeployToken(request, env, slug, method === "GET");
   if (denied) return denied;
 
-  if (request.method === "GET") {
-    const object = await env.APPS.get(sourceKey(slug));
+  if (method === "GET") {
+    const live = await currentVersion(env, slug);
+    const object = live ? await env.APPS.get(sourceKey(slug, live)) : null;
     if (!object) return problem(404, "no_source", "No source is saved for this app.");
     return new Response(object.body, { headers: { "content-type": "application/gzip", "content-length": String(object.size), "cache-control": "no-store" } });
   }
 
+  if (!VERSION_PATTERN.test(version)) return problem(400, "invalid_version", "The version is not allowed.");
+  if (version === (await currentVersion(env, slug))) return problem(409, "version_live", "This version is already live. Save the source of a new version.");
   const bytes = await readLimited(request, MAX_SOURCE_BYTES);
   if (!bytes) return problem(413, "source_too_large", `The source is at most ${MAX_SOURCE_BYTES / 1024 / 1024} MB.`);
   if (bytes.byteLength < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return problem(400, "invalid_body", "The body must be a .tar.gz file.");
-  await env.APPS.put(sourceKey(slug), bytes.buffer as ArrayBuffer, { httpMetadata: { contentType: "application/gzip" } });
+  await env.APPS.put(sourceKey(slug, version), bytes.buffer as ArrayBuffer, { httpMetadata: { contentType: "application/gzip" } });
   return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
 }
 

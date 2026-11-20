@@ -6,7 +6,7 @@ Sits between the build sandbox and OpenCode Go. The sandbox holds a short-lived 
 | --- | --- |
 | `POST /v1/chat/completions` | OpenAI-compatible. `model` is a role (`plan`, `build`, `read`, `write`, `write_formal`, `rescue`). Body limit 4 MB. |
 | `POST /portfolio` | A Portfolio job (see agents-protocol.md). Body limit 256 KB. Streams newlines while the job runs, then ends; progress and the draft reach the app as events. |
-| `POST /events` | A batch of up to 50 run events, 256 KB at most, forwarded signed to the app. Answers 204. |
+| `POST /events` | A batch of up to 50 run events, 256 KB at most, with an optional `batchId` the runner reuses when it resends, forwarded signed to the app. Answers 204. |
 | `GET /health` | `{ "ok": true }` |
 
 There is no CORS: the caller is a server, so browsers are never allowed to call it. Errors use the OpenAI shape, `{ "error": { "message", "type", "param", "code" } }`.

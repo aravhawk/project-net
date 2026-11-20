@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
 import { agentRequests, agentRuns, usageLedger, users } from "@/lib/db/schema";
 import { allowanceToPct, type GoTokens } from "./go-client";
@@ -7,57 +7,54 @@ import { ensureLedger, getAllowance, periodOf } from "./ledger";
 import { POOL_WINDOW_HOURS, POOL_WINDOW_LIMIT_PCT } from "./limits";
 import { getModel, type Role } from "./models";
 
-/** Pool percent one call of a role usually uses, until real requests replace it. Used only when Go sends no allowance. */
-const DEFAULT_ROLE_PCT: Record<Role, number> = {
-  plan: 0.004,
-  build: 0.0025,
-  read: 0.003,
-  write: 0.003,
-  write_formal: 0.005,
-  rescue: 0.005,
+export type RecordedRequest = {
+  runId: string;
+  /** Stable for one model call and kept across report retries; a repeated report is ignored. Defaults to a fresh id for callers that never retry. */
+  callId?: string;
+  role: Role;
+  model: string;
+  usagePct: number | null;
+  tokens: GoTokens;
+  latencyMs?: number | null;
+  /** HTTP status the provider answered with. */
+  status?: number | null;
 };
-
-async function medianPct(db: DbOrTx, role: Role): Promise<number> {
-  const rows = await db
-    .select({ pct: agentRequests.usagePct })
-    .from(agentRequests)
-    .where(and(eq(agentRequests.role, role), eq(agentRequests.estimated, false)))
-    .orderBy(desc(agentRequests.createdAt))
-    .limit(200);
-  if (rows.length < 5) return DEFAULT_ROLE_PCT[role];
-  const sorted = rows.map((r) => r.pct).sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-}
-
-export type RecordedRequest = { runId: string; role: Role; model: string; usagePct: number | null; tokens: GoTokens; latencyMs?: number | null };
 
 /**
  * Stores one model call and debits the member: the request row, the run's totals, the monthly ledger and the lifetime
- * token count move together. `usagePct` is Go's own `opencode.allowance` converted to percent of the pool; when a response
- * carries none, our median for the role is used and the row is marked as estimated.
+ * token count move together, once per `callId`. `usagePct` is Go's own `opencode.allowance` converted to percent of
+ * the pool. When a response carries none (an unreachable provider, a failed call, a response without usage) the row is
+ * stored as unreported and the member is debited nothing: the ledger never holds an estimate.
  */
 export async function recordRequest(db: Db, input: RecordedRequest, now = new Date()) {
   return db.transaction(async (tx) => {
     const [run] = await tx.select({ userId: agentRuns.userId }).from(agentRuns).where(eq(agentRuns.id, input.runId)).for("update");
     if (!run) return null;
-    const estimated = input.usagePct === null;
-    const usagePct = input.usagePct ?? (await medianPct(tx, input.role));
+    const unreported = input.usagePct === null;
+    const usagePct = input.usagePct ?? 0;
     const { tokens } = input;
     const total = tokens.in + tokens.out + tokens.cacheRead + tokens.cacheWrite;
-    await tx.insert(agentRequests).values({
-      runId: input.runId,
-      userId: run.userId,
-      model: input.model,
-      role: input.role,
-      usagePct,
-      estimated,
-      tokensIn: tokens.in,
-      tokensOut: tokens.out,
-      tokensCacheRead: tokens.cacheRead,
-      tokensCacheWrite: tokens.cacheWrite,
-      latencyMs: input.latencyMs ?? null,
-      createdAt: now,
-    });
+    const inserted = await tx
+      .insert(agentRequests)
+      .values({
+        runId: input.runId,
+        callId: input.callId ?? crypto.randomUUID(),
+        userId: run.userId,
+        model: input.model,
+        role: input.role,
+        usagePct,
+        unreported,
+        status: input.status ?? null,
+        tokensIn: tokens.in,
+        tokensOut: tokens.out,
+        tokensCacheRead: tokens.cacheRead,
+        tokensCacheWrite: tokens.cacheWrite,
+        latencyMs: input.latencyMs ?? null,
+        createdAt: now,
+      })
+      .onConflictDoNothing({ target: [agentRequests.runId, agentRequests.callId] })
+      .returning({ id: agentRequests.id });
+    if (inserted.length === 0) return { usagePct, unreported, duplicate: true };
     await tx
       .update(agentRuns)
       .set({
@@ -74,7 +71,7 @@ export async function recordRequest(db: Db, input: RecordedRequest, now = new Da
       .set({ usedPct: sql`${usageLedger.usedPct} + ${usagePct}` })
       .where(and(eq(usageLedger.userId, run.userId), eq(usageLedger.period, periodOf(now))));
     await tx.update(users).set({ lifetimeTokens: sql`${users.lifetimeTokens} + ${total}` }).where(eq(users.id, run.userId));
-    return { usagePct, estimated };
+    return { usagePct, unreported, duplicate: false };
   });
 }
 
@@ -85,18 +82,23 @@ export function reportedPct(allowance: number | null): number | null {
 
 export type Authorization =
   | { allowed: true; route: ReturnType<typeof getModel> }
-  | { allowed: false; reason: "run_ended" | "month" | "week"; message: string };
+  | { allowed: false; reason: "run_ended" | "ineligible" | "month" | "week"; message: string };
 
 /**
  * Asked by the LLM proxy before every model call. A call is refused when the run is no longer active (finished or
- * cancelled) or the member has spent their month or week. A run already under way may finish its current call, so
- * a member is never charged for a response they cannot use.
+ * cancelled), the member is no longer active (suspended, banned or deleted), or the member has spent their month or
+ * week. A call already authorized may finish, so a member is never charged for a response they cannot use.
  */
 export async function authorizeRequest(db: Db, runId: string, role: Role, now = new Date()): Promise<Authorization> {
-  const [run] = await db.select({ userId: agentRuns.userId, status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, runId));
+  const [run] = await db
+    .select({ userId: agentRuns.userId, status: agentRuns.status, ownerStatus: users.status })
+    .from(agentRuns)
+    .leftJoin(users, eq(users.id, agentRuns.userId))
+    .where(eq(agentRuns.id, runId));
   if (!run || (run.status !== "running" && run.status !== "needs_input")) {
     return { allowed: false, reason: "run_ended", message: "This run has ended." };
   }
+  if (run.ownerStatus !== "active") return { allowed: false, reason: "ineligible", message: "This account can no longer build." };
   const allowance = await getAllowance(db, run.userId, now);
   if (allowance.blocked === "month") return { allowed: false, reason: "month", message: "Your usage for this month is spent." };
   if (allowance.blocked === "week") return { allowed: false, reason: "week", message: "Your usage for this week is spent." };
