@@ -11,6 +11,7 @@ import { parseDraft, parsePortfolioJob } from "./portfolio";
 import { runPortfolioJob } from "./portfolio-job";
 import { MAX_PORTFOLIO_JOB_BYTES } from "./portfolio";
 import { dispatchToRelay, fakeDispatch, gatherSources, listPortfolioEntries, maxLinesFor, resumeQueuedPortfolios, startPortfolio } from "./portfolio-run";
+import { runDeadlineMinutes } from "./runner-launch";
 import { createRun, getRun, ingestEvents, readEvents } from "./runs";
 
 let db: Db;
@@ -135,6 +136,13 @@ describe("gatherSources limits", () => {
     expect(sources.filter((s) => s.kind === "project").map((s) => s.label)).toEqual(["P1", "P2", "P3", "P4", "P5"]);
     expect(sources.length).toBeLessThanOrEqual(60);
     expect(parsePortfolioJob({ format: "resume", target: null, maxLines: 10, sources })).not.toBeNull();
+  });
+});
+
+describe("runDeadlineMinutes", () => {
+  it("gives a Portfolio draft its own five minute cap, not Launch Kit's", () => {
+    expect(runDeadlineMinutes({ agent: "portfolio", parentRunId: null })).toBe(10);
+    expect(runDeadlineMinutes({ agent: "launch_kit", parentRunId: null })).toBe(15);
   });
 });
 

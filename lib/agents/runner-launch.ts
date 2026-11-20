@@ -40,6 +40,7 @@ export const launchKitSlug = (runId: string): string => `lk-${runId.replaceAll("
 
 function runCaps(run: Pick<AgentRun, "agent" | "parentRunId">) {
   if (run.agent === "ship_it") return run.parentRunId ? STEP_CAPS.edit : STEP_CAPS.ship_it;
+  if (run.agent === "portfolio") return STEP_CAPS.portfolio;
   return run.agent === "remix" ? STEP_CAPS.remix : STEP_CAPS.launch_kit;
 }
 
