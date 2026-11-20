@@ -6,7 +6,8 @@ import type { Db } from "@/lib/db/core";
 import { agentRuns, githubInstallations } from "@/lib/db/schema";
 import { fakeGithubClient, FAKE_ACCOUNT } from "@/lib/github/fake";
 import type { GithubClient } from "@/lib/github/app";
-import { disconnectGithub, getConnection, listRepoChoices, loadReadmeComparison, openLaunchKitPullRequest, saveConnection, startLaunchKit } from "./launch-kit";
+import { posix } from "node:path";
+import { disconnectGithub, getConnection, listRepoChoices, loadReadmeComparison, openLaunchKitPullRequest, placeDemoLink, saveConnection, startLaunchKit } from "./launch-kit";
 import { ingestEvents } from "./runs";
 
 let db: Db;
@@ -111,6 +112,28 @@ describe("openLaunchKitPullRequest", () => {
 
     expect(await openLaunchKitPullRequest(db, client, user.id, run.id, fetchFile)).toEqual({ url: "https://github.com/dev-account/study-timer/pull/4" });
     expect(openPullRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["README.md", "readme.markdown", "docs/Readme.md", ".github/README.md", "a/b/README.md"])("points the README at %s to the GIF it commits, relative to the README", async (readmePath) => {
+    const user = await connected();
+    const openPullRequest = vi.fn<GithubClient["openPullRequest"]>(async () => ({ url: "https://github.com/dev-account/study-timer/pull/4", number: 4 }));
+    const client = { ...fakeGithubClient(), openPullRequest, getReadme: async () => ({ path: readmePath, text: "old" }) } as GithubClient;
+    const run = await finishedRun(user.id, client);
+    await openLaunchKitPullRequest(db, client, user.id, run.id, async () => ({ bytes: Buffer.from([1, 2, 3]), contentType: "image/gif" }));
+    const { files } = openPullRequest.mock.calls[0][0];
+    const committedReadme = files.find((f) => f.path === readmePath)!.content as string;
+    const target = /!\[demo\]\(([^)]+)\)/.exec(committedReadme)![1];
+    expect(files.map((f) => f.path)).toContain(posix.join(posix.dirname(readmePath), target));
+
+    const artifacts = [{ type: "readme" as const, name: "readme.md", text: "# t\n\n![demo](docs/demo.gif)\n" }];
+    expect((await loadReadmeComparison(db, client, run, artifacts))?.after).toBe(`# t\n\n![demo](${target})\n`);
+  });
+
+  it("only rewrites links to the committed GIF", () => {
+    const text = "![a](docs/demo.gif) ![b](./docs/demo.gif) <img src=\"docs/demo.gif\"> ![c](other/docs/demo.gif) ![d](https://x.test/docs/demo.gif) docs/demo.gifs";
+    expect(placeDemoLink(text, "README.md")).toBe(text);
+    expect(placeDemoLink(text, "docs/README.md")).toBe("![a](demo.gif) ![b](demo.gif) <img src=\"demo.gif\"> ![c](other/docs/demo.gif) ![d](https://x.test/docs/demo.gif) demo.gifs");
+    expect(placeDemoLink("![a](docs/demo.gif)", ".github/README.md")).toBe("![a](../docs/demo.gif)");
   });
 
   it("leaves the GIF out when the README does not point to it, and frees the run again when GitHub fails", async () => {

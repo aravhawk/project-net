@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
 import { agentEvents, agentRequests, agentRuns, agentSandboxes } from "@/lib/db/schema";
+import { FAKE_ACCOUNT } from "@/lib/github/fake";
+import { saveConnection } from "./launch-kit";
 import { isRole } from "./models";
 import { recordRequest } from "./metering";
 import { createRun, ingestEvents } from "./runs";
@@ -100,6 +102,34 @@ describe("dispatchQueuedRuns", () => {
     await dispatchQueuedRuns(db, deps);
     await until(async () => (await statusOf(first.id)).status === "done" && (await statusOf(second.id)).status === "done");
     expect((await statusOf(first.id)).startedAt!.getTime()).toBeLessThanOrEqual((await statusOf(second.id)).startedAt!.getTime());
+  });
+});
+
+describe("a Launch Kit run whose repository changed while it waited", () => {
+  it("ends with the reason, not a retry, and never reaches the sandbox", async () => {
+    vi.stubEnv("APPS_WORKER_URL", "https://apps-worker.example.workers.dev");
+    const user = await makeUser(db);
+    await saveConnection(db, user.id, { installationId: 1, accountLogin: FAKE_ACCOUNT });
+    const run = await createRun(
+      db,
+      user.id,
+      {
+        agent: "launch_kit",
+        prompt: "Launch Kit for dev-account/journal-notes",
+        options: { launchKit: { repo: `${FAKE_ACCOUNT}/journal-notes`, branch: "main", installationId: 1, outputs: { readme: true, gif: false, cover: false, posts: false } } },
+      },
+      NOW,
+    );
+    const exec = vi.fn();
+    const live = Object.assign(Object.create(provider), { name: "e2b", exec, previewUrl: async () => null });
+    expect(await dispatchQueuedRuns(db, { ...deps, provider: live, proxyUrl: "https://llm.example.workers.dev" })).toEqual({ started: 1 });
+    const events = await db.select().from(agentEvents).where(eq(agentEvents.runId, run.id));
+    const error = events.find((e) => e.kind === "error")?.payload as { message?: string; retryable?: boolean } | undefined;
+    expect(error?.message).toContain("repository changed while the run waited");
+    expect(error?.message).toContain("private");
+    expect(error?.retryable).toBe(false);
+    expect((await statusOf(run.id)).status).toBe("failed");
+    expect(exec).not.toHaveBeenCalledWith(expect.anything(), expect.stringContaining("pn-runner"), expect.anything());
   });
 });
 

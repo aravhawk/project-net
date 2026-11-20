@@ -165,7 +165,7 @@ const standInFfmpeg: CommandRunner = (command, options) => {
   return Promise.resolve({ code: 0, output: "", timedOut: false });
 };
 
-async function run(config: RunnerConfig, source: string, extra: { exec?: CommandRunner } = {}) {
+async function run(config: RunnerConfig, source: string, extra: { exec?: CommandRunner; now?: () => number } = {}) {
   const { makeCreateSession } = await import("./pi");
   const sender = new EventSender({ proxyUrl: config.proxyUrl, token: RUN_TOKEN, intervalMs: 20, retryDelayMs: 5, maxDelayMs: 20, giveUpAfterMs: 300, log: () => undefined });
   const ok = await runLaunchKit({
@@ -178,6 +178,7 @@ async function run(config: RunnerConfig, source: string, extra: { exec?: Command
     screenshot: stubScreenshot,
     playwrightPath: "/fake/playwright/index.js",
     exec: extra.exec,
+    now: extra.now,
     sleep: async () => undefined,
   });
   await sender.flush(10_000);
@@ -410,6 +411,39 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
     const retry = world.llm.requests.filter((r) => r.role === "write")[1];
     expect(JSON.stringify(retry.body.messages)).toContain("pn has an exclamation mark.");
   }, 60_000);
+
+  it("starts no posts call, and no retry, after reading used the run's whole ten minutes", async () => {
+    let clock = 0;
+    const read: Array<FakeTurn | (() => FakeTurn)> = readTurns({ ...FACTS, webApp: false });
+    const last = read[read.length - 1] as FakeTurn;
+    read[read.length - 1] = () => {
+      clock += 599_000;
+      return last;
+    };
+    world.llm.script.build = read;
+    const bad = JSON.stringify({ ...POSTS, pn: "One sentence only." });
+    world.llm.script.write = [
+      () => {
+        clock += 180_000;
+        return { content: bad };
+      },
+      { content: JSON.stringify(POSTS) },
+    ];
+    const { ok, events } = await run(await configFor({ posts: true }), makeSource({ web: false, daysAgo: [1] }), { now: () => 1_000_000 + clock });
+    expect(world.llm.requests.filter((r) => r.role === "write")).toHaveLength(1);
+    expect(ok).toBe(false);
+    expect(artifacts(events)).toEqual([]);
+    expect(events.at(-1)).toMatchObject({ kind: "error", message: expect.stringContaining("the launch posts because the run used all of its steps or minutes") });
+  }, 60_000);
+
+  it("charts the whole interval, not the last 100 commits, of a repository with more history than the clone takes", async () => {
+    world.llm.script.build = readTurns({ ...FACTS, webApp: false });
+    const daysAgo = Array.from({ length: 130 }, (_, i) => 1 + Math.floor((i * 70) / 130));
+    const { ok, events } = await run(await configFor({ cover: true }), makeSource({ web: false, daysAgo: daysAgo.reverse() }));
+    expect(ok).toBe(true);
+    expect(artifacts(events).map((a) => a.type)).toEqual(["chart"]);
+    expect(readFileSync(path.join(cwd, "repo", ".pn", "chart.svg"), "utf8")).toContain("last 26 weeks, 130 commits");
+  }, 120_000);
 
   it("shortens a README that is over 100 KB by asking the model again", async () => {
     const huge = `# study-timer\n\nstudy-timer counts down a focus block.\n\n${"A long paragraph about timers. ".repeat(4000)}\n`;

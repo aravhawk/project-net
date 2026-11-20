@@ -43,6 +43,7 @@ export function fakeGithubClient(): GithubClient {
     installUrl: (state) => `/api/github/app/callback?fake=1&state=${encodeURIComponent(state)}`,
     completeInstall: async () => ({ accountLogin: FAKE_ACCOUNT }),
     listRepos: async () => FAKE_REPOS,
+    getRepo: async (_installationId, name) => FAKE_REPOS.find((r) => r.fullName === name) ?? null,
     getReadme: async () => ({ path: "README.md", text: FAKE_README }),
     readToken: async () => ({ token: "fake-installation-token", expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
     openPullRequest: async (input) => ({ url: `https://github.com/${input.repo}/pull/1`, number: 1 }),

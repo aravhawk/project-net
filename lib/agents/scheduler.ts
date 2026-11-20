@@ -6,7 +6,7 @@ import { poolIsBusy } from "./metering";
 import { MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, MIN_JOIN_REMAINING_MS, RUN_TOKEN_TTL_SECONDS, SANDBOX_LIFETIME_MS, STEP_CAPS } from "./limits";
 import { ingestEvents } from "./runs";
 import { getAgentProxySecret } from "./env";
-import { buildRunnerConfig, resolveAppSlug } from "./runner-launch";
+import { buildRunnerConfig, resolveAppSlug, RunRefused } from "./runner-launch";
 import { signToken } from "./signing";
 import { addTenantScript, describeTenant, freeSlot, planPlacement, removeTenantScript, runAsTenantCommand } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
@@ -149,7 +149,8 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
     });
   } catch (err) {
     console.error("agent run failed to start", run.id, err);
-    await ingestEvents(db, run.id, [{ kind: "error", message: "The build could not start. Nothing was charged. Try again.", retryable: true }], now);
+    const refused = err instanceof RunRefused;
+    await ingestEvents(db, run.id, [{ kind: "error", message: refused ? err.message : "The build could not start. Nothing was charged. Try again.", retryable: !refused }], now);
     await settleRun(db, run.id, d);
   }
 }

@@ -3,7 +3,17 @@ import type { RunnerConfig } from "../../../lib/agents/runner-config";
 const SLUG = /^[a-z0-9][a-z0-9-]{2,38}$/;
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
-const BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
+
+/**
+ * A branch name git itself accepts (git check-ref-format --branch), so any default branch GitHub reports can be cloned. It also
+ * cannot start with a dash, which would read as an option.
+ */
+export function isGitBranchName(name: string): boolean {
+  if (name.length === 0 || name.length > 255 || name === "@" || name.startsWith("-")) return false;
+  if (/[\x00-\x20\x7f~^:?*[\\]/.test(name) || name.includes("..") || name.includes("@{") || name.includes("//")) return false;
+  if (name.startsWith("/") || name.endsWith("/") || name.endsWith(".")) return false;
+  return name.split("/").every((part) => !part.startsWith(".") && !part.endsWith(".lock"));
+}
 
 function text(value: unknown, name: string): string {
   if (typeof value !== "string" || value === "") throw new Error(`run.json: ${name} must be a non-empty string.`);
@@ -40,7 +50,7 @@ function parseLaunchKit(raw: unknown): NonNullable<RunnerConfig["launchKit"]> {
   const cloneUrl = text(k.cloneUrl, "launchKit.cloneUrl");
   if (cloneUrl !== `https://github.com/${repo}.git`) throw new Error(`run.json: launchKit.cloneUrl must be https://github.com/${repo}.git.`);
   const branch = text(k.branch, "launchKit.branch");
-  if (!BRANCH.test(branch) || branch.includes("..")) throw new Error("run.json: launchKit.branch is not a valid branch name.");
+  if (!isGitBranchName(branch)) throw new Error("run.json: launchKit.branch is not a valid branch name.");
   const outputs = k.outputs as Record<string, unknown> | null | undefined;
   if (typeof outputs !== "object" || outputs === null) throw new Error("run.json: launchKit.outputs must be an object.");
   const asked = { readme: flag(outputs.readme, "launchKit.outputs.readme"), gif: flag(outputs.gif, "launchKit.outputs.gif"), cover: flag(outputs.cover, "launchKit.outputs.cover"), posts: flag(outputs.posts, "launchKit.outputs.posts") };

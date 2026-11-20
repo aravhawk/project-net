@@ -1,14 +1,17 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { agentRuns, type AgentRun } from "@/lib/db/schema";
+import { agentRuns, githubInstallations, type AgentRun } from "@/lib/db/schema";
 import { appsBase, getAgentProxySecret } from "./env";
 import { RUN_TOKEN_TTL_SECONDS, STEP_CAPS } from "./limits";
 import type { RunnerConfig } from "./runner-config";
 import { describeTenant } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
 import { signToken } from "./signing";
-import { getGithubClient, type GithubClient } from "@/lib/github/app";
+import { getGithubClient, repoProblem, type GithubClient } from "@/lib/github/app";
+
+/** A run that must not start, with a plain sentence for the member. Nothing was read or charged. */
+export class RunRefused extends Error {}
 
 /**
  * The address name of a new app: the first words of the request plus six characters of the run id, so two members who ask
@@ -26,6 +29,13 @@ export function makeAppSlug(prompt: string, runId: string): string {
   const suffix = runId.replaceAll("-", "").slice(0, 6);
   return words.length >= 2 ? `${words}-${suffix}` : `app-${suffix}`;
 }
+
+/**
+ * The artifact address of a Launch Kit run: `lk-` and the whole run id without its hyphens, 35 characters. The address is
+ * both the storage path and the subject of the run's tokens, so it must be unique per run; a shorter prefix of the id would
+ * let two runs share files.
+ */
+export const launchKitSlug = (runId: string): string => `lk-${runId.replaceAll("-", "")}`;
 
 /** Where an app is served for people, with a trailing slash. */
 export function appAddress(slug: string): string {
@@ -48,7 +58,7 @@ export async function resolveAppSlug(db: Db, run: AgentRun): Promise<{ slug: str
     parentSlug = parent.appSlug;
     if (!remix) slug = parent.appSlug;
   }
-  slug ??= run.agent === "launch_kit" ? `lk-${run.id.replaceAll("-", "").slice(0, 6)}` : makeAppSlug(run.prompt, run.id);
+  slug ??= run.agent === "launch_kit" ? launchKitSlug(run.id) : makeAppSlug(run.prompt, run.id);
   if (run.appSlug !== slug) await db.update(agentRuns).set({ appSlug: slug }).where(eq(agentRuns.id, run.id));
   return { slug, parentSlug };
 }
@@ -83,6 +93,11 @@ export async function buildRunnerConfig(
   if (kit) {
     const github = input.github === undefined ? getGithubClient() : input.github;
     if (!github) throw new Error("GitHub is not configured, so Launch Kit cannot read the repository.");
+    const [connection] = await db.select().from(githubInstallations).where(eq(githubInstallations.userId, run.userId));
+    if (!connection || connection.installationId !== kit.installationId) throw new RunRefused("Launch Kit stopped before it read anything. Connect GitHub again and start a new run.");
+    const current = await github.getRepo(kit.installationId, kit.repo);
+    const problem = !current || current.fullName.toLowerCase() !== kit.repo.toLowerCase() ? "Project Network can no longer see that repository." : repoProblem(current, connection.accountLogin);
+    if (problem) throw new RunRefused(`Launch Kit stopped before it read anything, because the repository changed while the run waited. ${problem}`);
     const { token } = await github.readToken(kit.installationId, kit.repo);
     launchKit = { repo: kit.repo, branch: kit.branch, cloneUrl: `https://github.com/${kit.repo}.git`, token, outputs: kit.outputs };
   }

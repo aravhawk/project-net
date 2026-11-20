@@ -23,6 +23,9 @@ export function isoWeekStart(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - day));
 }
 
+/** Midnight UTC on the Monday of the oldest week the chart shows. Commits from this moment on are the whole history the chart needs. */
+export const chartWindowStart = (now: Date, weeks = CHART_WEEKS): Date => new Date(isoWeekStart(now).getTime() - (weeks - 1) * 7 * DAY);
+
 /** Commits per ISO week for the `weeks` weeks that end with the week of `now`, oldest first. Older commits are left out. */
 export function bucketCommits(dates: readonly Date[], now: Date, weeks = CHART_WEEKS): WeekBucket[] {
   const last = isoWeekStart(now).getTime();
@@ -83,21 +86,33 @@ export function chartSvg(o: { repo: string; buckets: readonly WeekBucket[] }): s
   ].join("\n");
 }
 
-/** The author dates of the commits git can see in the clone, newest first. */
-export async function readCommitDates(exec: CommandRunner, repoDir: string): Promise<Date[]> {
-  const result = await exec("git log --format=%aI", { cwd: repoDir, env: memberEnv(), timeoutMs: 30_000 });
+/**
+ * The author dates of the commits since `since`, one entry per commit. Git counts them per UTC day, so the answer is a few
+ * lines however busy the repository is: a command result keeps only the last 32 KB of output, which a line per commit overflows.
+ */
+export async function readCommitDates(exec: CommandRunner, repoDir: string, since: Date): Promise<Date[]> {
+  const command = `TZ=UTC git log --since=${since.toISOString()} --date=format-local:%Y-%m-%d --format=%ad | sort | uniq -c`;
+  const result = await exec(command, { cwd: repoDir, env: memberEnv(), timeoutMs: 30_000 });
   if (result.code !== 0) return [];
-  return result.output
-    .split("\n")
-    .map((line) => new Date(line.trim()))
-    .filter((d) => !Number.isNaN(d.getTime()));
+  const dates: Date[] = [];
+  for (const line of result.output.split("\n")) {
+    const found = /^\s*(\d+)\s+(\d{4}-\d{2}-\d{2})$/.exec(line);
+    if (!found) continue;
+    const date = new Date(`${found[2]}T12:00:00Z`);
+    if (Number.isNaN(date.getTime())) continue;
+    for (let i = 0; i < Number(found[1]); i++) dates.push(date);
+  }
+  return dates;
 }
 
 export type ChartResult = { file: string; weeks: number; commits: number } | null;
 
-/** Draws the chart to `<dir>/chart.png` when the history is long enough, and answers null when it is not. */
+/**
+ * Draws the chart to `<dir>/chart.png` when the history is long enough, and answers null when it is not. The clone must
+ * already hold every commit since `chartWindowStart(now)` (see `fetchChartHistory`), or the counts are a sample.
+ */
 export async function drawChart(o: { repo: string; repoDir: string; dir: string; exec: CommandRunner; screenshot: ScreenshotFn; now: Date }): Promise<ChartResult> {
-  const buckets = bucketCommits(await readCommitDates(o.exec, o.repoDir), o.now);
+  const buckets = bucketCommits(await readCommitDates(o.exec, o.repoDir, chartWindowStart(o.now)), o.now);
   if (!hasEnoughHistory(buckets)) return null;
   await mkdir(o.dir, { recursive: true });
   const svg = path.join(o.dir, "chart.svg");

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner } from "./exec";
+import { Skip } from "./failure";
 import { buildGif, GIF_MAX_BYTES, gifArgs, MIN_FRAME_BYTES, pickCovers, pngSize, readFrames, SECONDS_PER_FRAME, thinFrames, type Frame } from "./gif";
 import { makePng } from "./testing/png";
 
@@ -156,6 +157,19 @@ describe("buildGif with a stand-in for ffmpeg", () => {
     const failing: CommandRunner = async () => ({ code: 1, output: "boom", timedOut: false });
     expect(await buildGif({ frames: await withFiles(), workDir: dir, out: path.join(dir, "demo.gif"), exec: failing })).toBeNull();
     expect(await buildGif({ frames: await withFiles(), workDir: dir, out: path.join(dir, "demo.gif"), exec: fake({ 800: GIF_MAX_BYTES + 1, 640: GIF_MAX_BYTES + 1, 480: GIF_MAX_BYTES + 1, 360: GIF_MAX_BYTES + 1 }) })).toBeNull();
+  });
+
+  it("starts no encoding once the run has no time left, and never lets one run longer than what is left", async () => {
+    const timeouts: Array<number | undefined> = [];
+    let left = 40_000;
+    const exec: CommandRunner = async (command, o) => {
+      timeouts.push(o.timeoutMs);
+      left = 0;
+      writeFileSync(/'([^']+\.gif)'$/.exec(command)![1], Buffer.alloc(GIF_MAX_BYTES + 1));
+      return { code: 0, output: "", timedOut: false };
+    };
+    await expect(buildGif({ frames: await withFiles(), workDir: dir, out: path.join(dir, "demo.gif"), exec, remainingMs: () => left })).rejects.toThrow(Skip);
+    expect(timeouts).toEqual([40_000]);
   });
 
   it("needs at least two frames", async () => {

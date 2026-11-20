@@ -1,5 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { parseRunnerConfig } from "./config";
+import { isGitBranchName, parseRunnerConfig } from "./config";
 
 const kit = { repo: "ada/study-timer", branch: "main", cloneUrl: "https://github.com/ada/study-timer.git", token: "ghs_token_value", outputs: { readme: true, gif: true, cover: true, posts: true } };
 
@@ -53,6 +54,28 @@ describe("parseRunnerConfig (launchKit)", () => {
     ["outputs that are missing", { outputs: undefined }, /outputs/],
   ])("rejects %s", (_name, patch, message) => {
     expect(() => parseRunnerConfig({ ...base, launchKit: { ...kit, ...patch } })).toThrow(message);
+  });
+
+  it.each(["_main", "release+stable", "feature/x_y", "v1.2", "dev@home", "ünïcode", "a.b/c"])("accepts the default branch %s, which git accepts", (branch) => {
+    expect(parseRunnerConfig({ ...base, launchKit: { ...kit, branch } }).launchKit?.branch).toBe(branch);
+  });
+
+  it.each(["", "@", "-x", "a..b", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a@{b", "a//b", "/a", "a/", "a.", ".a", "a/.b", "a.lock", "a/b.lock/c", "a\u0001b", "a\u007fb"])("rejects the branch %j", (branch) => {
+    expect(() => parseRunnerConfig({ ...base, launchKit: { ...kit, branch } })).toThrow(/branch/);
+  });
+
+  it("agrees with git check-ref-format on every name in the lists above", () => {
+    const git = (name: string) => {
+      try {
+        execFileSync("git", ["check-ref-format", "--branch", name], { stdio: "ignore" });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (const name of ["_main", "release+stable", "feature/x_y", "v1.2", "dev@home", "a.b/c", "a..b", "a b", "a~1", "a:b", "a@{b", "a//b", "/a", "a/", "a.", ".a", "a/.b", "a.lock", "a/b.lock/c", "a\u0001b"]) {
+      expect(isGitBranchName(name), name).toBe(git(name));
+    }
   });
 
   it("rejects launchKit that is not an object", () => {

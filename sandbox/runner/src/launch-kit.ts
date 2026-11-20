@@ -3,8 +3,8 @@ import path from "node:path";
 import type { AgentEvent, ArtifactType, PlanStep } from "../../../lib/agents/events";
 import { unifiedDiff } from "../../../lib/agents/replay/diff";
 import { uploadArtifact } from "./artifacts";
-import { bucketCommits, CHART_SIZE, drawChart, hasEnoughHistory, readCommitDates } from "./chart";
-import { assertHasFiles, CloneError, cloneRepository } from "./clone";
+import { bucketCommits, CHART_SIZE, chartWindowStart, drawChart, hasEnoughHistory, readCommitDates } from "./chart";
+import { assertHasFiles, CloneError, cloneRepository, fetchRecentHistory } from "./clone";
 import { cleanCopy, clip } from "./copy";
 import { DEMO_PLAN_FILE, parseDemoPlan, recordFrames } from "./demo";
 import { runCommand } from "./exec";
@@ -22,6 +22,7 @@ import { scrubEvent, scrubText } from "./scrub";
 export const README_MAX_BYTES = 100_000;
 /** Reading a repository is mostly looking, so the loop guard waits longer than for a build before it calls that a loop. */
 const IDLE_LIMIT = 25;
+const CHART_HISTORY_TIMEOUT_MS = 2 * 60_000;
 
 export type LaunchKitDeps = RunDeps & {
   /** The run token. It is the key of the posts call and a secret to keep out of every text the run emits. */
@@ -183,7 +184,19 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
     const known: Facts = facts;
     finish(READ, "done");
 
-    if (outputs.cover && !hasEnoughHistory(bucketCommits(await readCommitDates(exec, repoDir), new Date(now())))) drop(CHART);
+    if (outputs.cover) {
+      const chartNow = new Date(now());
+      const since = chartWindowStart(chartNow);
+      let enough = false;
+      try {
+        const recent = await fetchRecentHistory({ branch: kit.branch, token: kit.token, repoDir, since, exec, localSource: Boolean(deps.cloneSource), timeoutMs: Math.max(1, Math.min(CHART_HISTORY_TIMEOUT_MS, guard.remainingMs())), secrets });
+        enough = recent && hasEnoughHistory(bucketCommits(await readCommitDates(exec, repoDir, since), chartNow));
+      } catch (err) {
+        if (!(err instanceof CloneError)) throw err;
+        skip("the commits chart", "the commit history could not be read");
+      }
+      if (!enough) drop(CHART);
+    }
     if (wantDemo && !known.webApp) {
       drop(DEMO);
       skip(demoWhat, "this project is not a web app that can be opened in a browser");
@@ -221,7 +234,7 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
         if (outputs.gif) {
           emit({ kind: "status", verb: "Building the GIF" });
           const ok = await produce("the demo GIF", async () => {
-            const gif = await buildGif({ frames: usable, workDir: scratch, out: path.join(scratch, "demo.gif"), exec });
+            const gif = await buildGif({ frames: usable, workDir: scratch, out: path.join(scratch, "demo.gif"), exec, remainingMs: () => guard.remainingMs() });
             if (!gif) throw new Skip("a GIF under 6 MB could not be made from the frames");
             await publishFile("gif", "demo.gif", "Demo", gif.file, { width: gif.width, height: Math.round((gif.width * FRAME_SIZE.height) / FRAME_SIZE.width) });
             made.push("a demo GIF");
@@ -283,7 +296,7 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
 
     if (outputs.posts) {
       await optional(POSTS, "the launch posts", "Drafting the launch posts", async () => {
-        const { posts } = await writePosts({ proxyUrl: deps.config.proxyUrl, token: deps.runToken, facts: known, readme: newReadme ?? originalReadme ?? "", repo: kit.repo, repoUrl, fetch: deps.fetch, sleep: deps.sleep });
+        const { posts } = await writePosts({ proxyUrl: deps.config.proxyUrl, token: deps.runToken, facts: known, readme: newReadme ?? originalReadme ?? "", repo: kit.repo, repoUrl, remainingMs: () => guard.remainingMs(), fetch: deps.fetch, sleep: deps.sleep });
         if (!posts) throw new Skip("the drafts broke the writing rules twice");
         emit({ kind: "artifact", type: "posts", name: "posts.json", label: "Launch posts", text: JSON.stringify(posts) });
         made.push("the launch posts");

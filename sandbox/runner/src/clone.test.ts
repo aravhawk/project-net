@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { assertCloneUrl, assertHasFiles, CloneError, cloneRepository, gitAuthEnv } from "./clone";
+import { assertCloneUrl, assertHasFiles, CloneError, cloneRepository, fetchRecentHistory, gitAuthEnv } from "./clone";
 import { runCommand, type CommandRunner } from "./exec";
 
 const TOKEN = "ghs-1234567890abcdefTOKEN1";
@@ -55,6 +55,59 @@ describe("gitAuthEnv", () => {
 
   it("allows file URLs only when asked, for the local source of a test", () => {
     expect(gitAuthEnv(TOKEN, true).GIT_ALLOW_PROTOCOL).toBe("https:file");
+  });
+});
+
+describe("fetchRecentHistory", () => {
+  const DAY = 24 * 3600_000;
+  const NOW = Date.UTC(2026, 10, 18, 12);
+
+  function makeSource(commits: number, daysAgo: (i: number) => number): string {
+    const source = path.join(dir, "source");
+    mkdirSync(source);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: source });
+    const stream = Array.from({ length: commits }, (_, i) => {
+      const when = `${Math.floor((NOW - daysAgo(i)) / 1000)} +0000`;
+      return `commit refs/heads/main\nauthor t <t@t> ${when}\ncommitter t <t@t> ${when}\ndata 2\nc\n\n`;
+    }).join("");
+    execFileSync("git", ["fast-import", "--quiet", "--date-format=raw"], { cwd: source, input: stream });
+    execFileSync("git", ["checkout", "-q", "main"], { cwd: source });
+    return source;
+  }
+  const count = (cwd: string) => Number(execFileSync("git", ["rev-list", "--count", "HEAD"], { cwd }).toString().trim());
+  const options = { branch: "main", token: TOKEN, secrets: [TOKEN] };
+
+  it("brings in the commits the shallow clone left out, so a repository with 120 commits in ten weeks is whole", async () => {
+    const source = makeSource(120, (i) => (119 - i) * 0.5 * DAY);
+    const dest = path.join(dir, "repo");
+    await cloneRepository({ repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, token: TOKEN, secrets: [TOKEN], dest, exec: runCommand, localSource: source });
+    expect(count(dest)).toBe(100);
+    expect(await fetchRecentHistory({ ...options, repoDir: dest, since: new Date(NOW - 70 * DAY), exec: runCommand, localSource: true })).toBe(true);
+    expect(count(dest)).toBe(120);
+  });
+
+  it("answers false, and leaves the clone as it was, when no commit is that recent", async () => {
+    const source = makeSource(5, (i) => (200 + i) * DAY);
+    const dest = path.join(dir, "repo");
+    await cloneRepository({ repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, token: TOKEN, secrets: [TOKEN], dest, exec: runCommand, localSource: source });
+    expect(await fetchRecentHistory({ ...options, repoDir: dest, since: new Date(NOW - 70 * DAY), exec: runCommand, localSource: true })).toBe(false);
+    expect(count(dest)).toBe(5);
+  });
+
+  it("puts the token in git's environment only, and says a failure in a plain sentence that never holds the token", async () => {
+    const calls: Array<{ command: string; env?: NodeJS.ProcessEnv }> = [];
+    const exec: CommandRunner = async (command, o) => {
+      calls.push({ command, env: o.env });
+      return { code: 128, output: `fatal: unable to access 'https://x-access-token:${TOKEN}@github.com/'`, timedOut: false };
+    };
+    const err = (await fetchRecentHistory({ ...options, repoDir: dir, since: new Date(NOW), exec }).catch((e: unknown) => e)) as CloneError;
+    expect(err).toBeInstanceOf(CloneError);
+    expect(err.message).toBe("The commit history could not be read.");
+    expect(calls[0].command).toContain("'--shallow-since=2026-11-18T12:00:00.000Z'");
+    expect(calls[0].command).not.toContain(TOKEN);
+    expect(calls[0].env?.GIT_CONFIG_VALUE_0).toContain("Basic ");
+    const slow = (await fetchRecentHistory({ ...options, repoDir: dir, since: new Date(NOW), exec: async () => ({ code: 1, output: "", timedOut: true }) }).catch((e: unknown) => e)) as CloneError;
+    expect(slow.message).toMatch(/took too long/);
   });
 });
 
