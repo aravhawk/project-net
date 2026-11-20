@@ -7,7 +7,8 @@ import { agentRuns, githubInstallations } from "@/lib/db/schema";
 import { fakeGithubClient, FAKE_ACCOUNT } from "@/lib/github/fake";
 import type { GithubClient } from "@/lib/github/app";
 import { posix } from "node:path";
-import { disconnectGithub, getConnection, listRepoChoices, loadReadmeComparison, openLaunchKitPullRequest, placeDemoLink, saveConnection, startLaunchKit } from "./launch-kit";
+import { disconnectGithub, getConnection, listRepoChoices, loadReadmeComparison, openLaunchKitPullRequest, placeDemoLink, saveConnection, signReadmePreview, startLaunchKit } from "./launch-kit";
+import { UserError } from "@/lib/errors";
 import { ingestEvents } from "./runs";
 
 let db: Db;
@@ -80,7 +81,7 @@ describe("startLaunchKit", () => {
     const user = await connected();
     const run = await startLaunchKit(db, fakeGithubClient(), user.id, { repo: `${FAKE_ACCOUNT}/study-timer`, outputs: { ...ALL, gif: false } });
     expect(run).toMatchObject({ agent: "launch_kit", status: "queued", title: "Launch Kit: dev-account/study-timer", repoUrl: "https://github.com/dev-account/study-timer" });
-    expect(run.options).toEqual({ launchKit: { repo: "dev-account/study-timer", branch: "main", installationId: 1, outputs: { readme: true, gif: false, cover: true, posts: true } } });
+    expect(run.options).toEqual({ launchKit: { repo: "dev-account/study-timer", repoId: 1, branch: "main", installationId: 1, outputs: { readme: true, gif: false, cover: true, posts: true } } });
   });
 
   it("refuses an unusable repository, an unknown one, no outputs and a missing connection", async () => {
@@ -186,5 +187,128 @@ describe("loadReadmeComparison", () => {
     expect(await loadReadmeComparison(db, client, run, [])).toBeNull();
     const none = { ...client, getReadme: async () => null } as GithubClient;
     expect(await loadReadmeComparison(db, none, run, artifacts)).toEqual({ path: "README.md", before: null, after: "new" });
+  });
+});
+
+describe("reviewing and opening a Launch Kit pull request", () => {
+  const artifact = { type: "readme" as const, name: "readme.md", text: "# study-timer\n\n![demo](docs/demo.gif)\n" };
+  const gif = async () => ({ bytes: Buffer.from([1, 2, 3]), contentType: "image/gif" });
+  const pull = { url: "https://github.com/dev-account/study-timer/pull/4", number: 4 };
+
+  it.each(["private", "transferred", "replaced", "disconnected"] as const)("only shows the stored draft when the repository is %s after the run", async (change) => {
+    const user = await connected();
+    const client = fakeGithubClient();
+    const run = await finishedRun(user.id, client);
+    const repo = (await client.getRepo(1, `${FAKE_ACCOUNT}/study-timer`))!;
+    const getRepo = vi.fn(async () => ({ ...repo, id: change === "replaced" ? repo.id + 1 : repo.id, isPrivate: change === "private", owner: change === "transferred" ? "someone-else" : repo.owner }));
+    const getReadme = vi.fn(client.getReadme);
+    const openPullRequest = vi.fn(client.openPullRequest);
+    if (change === "disconnected") await disconnectGithub(db, user.id, client);
+    const changed = { ...client, getRepo, getReadme, openPullRequest };
+
+    expect(await loadReadmeComparison(db, changed, run, [artifact])).toMatchObject({ after: artifact.text, before: null, unavailable: expect.any(String) });
+    await expect(openLaunchKitPullRequest(db, changed, user.id, run.id, gif)).rejects.toMatchObject({ code: "invalid" });
+    expect(getReadme).not.toHaveBeenCalled();
+    expect(openPullRequest).not.toHaveBeenCalled();
+    if (change === "disconnected") expect(getRepo).not.toHaveBeenCalled();
+  });
+
+  it("does not present an outage as a new file or allow the draft to be opened on GitHub", async () => {
+    const user = await connected();
+    const client = fakeGithubClient();
+    const run = await finishedRun(user.id, client);
+    const openPullRequest = vi.fn(client.openPullRequest);
+    const offline = { ...client, getReadme: vi.fn().mockRejectedValue(new Error("offline")), openPullRequest };
+
+    expect(await loadReadmeComparison(db, offline, run, [artifact])).toEqual({ path: "README.md", before: null, after: artifact.text, unavailable: expect.stringContaining("could not be reached") });
+    await expect(openLaunchKitPullRequest(db, offline, user.id, run.id, gif)).rejects.toMatchObject({ code: "unavailable" });
+    expect(openPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps an old draft visible without trusting a legacy repository name on its own", async () => {
+    const user = await connected();
+    const client = fakeGithubClient();
+    const run = await finishedRun(user.id, client);
+    const options = { launchKit: { ...run.options!.launchKit!, repoId: undefined } };
+    await db.update(agentRuns).set({ options }).where(eq(agentRuns.id, run.id));
+    const getRepo = vi.fn(client.getRepo);
+    const github = { ...client, getRepo };
+
+    expect(await loadReadmeComparison(db, github, { ...run, options }, [artifact])).toMatchObject({ after: artifact.text, unavailable: expect.stringContaining("Start a new run") });
+    await expect(openLaunchKitPullRequest(db, github, user.id, run.id, gif)).rejects.toThrow("Start a new run");
+    expect(getRepo).not.toHaveBeenCalled();
+  });
+
+  it("requires approval of the current successful preview before writing", async () => {
+    const user = await connected();
+    const client = fakeGithubClient();
+    const run = await finishedRun(user.id, client);
+    const openPullRequest = vi.fn(async () => pull);
+    const current = { ...client, getReadme: async () => ({ path: "docs/README.md", text: "new on GitHub" }), openPullRequest };
+    const before = (await loadReadmeComparison(db, client, run, [artifact]))!;
+    const approval = signReadmePreview(run.id, before);
+    await expect(openLaunchKitPullRequest(db, current, user.id, run.id, gif, { approval: "" })).rejects.toMatchObject({ code: "conflict" });
+    await expect(openLaunchKitPullRequest(db, current, user.id, run.id, gif, { approval })).rejects.toMatchObject({ code: "conflict" });
+    expect(openPullRequest).not.toHaveBeenCalled();
+    const latest = (await loadReadmeComparison(db, current, run, [artifact]))!;
+    await expect(openLaunchKitPullRequest(db, current, user.id, run.id, gif, { approval: signReadmePreview(run.id, latest) })).resolves.toEqual({ url: pull.url });
+    expect(openPullRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not take over a fresh claim, but reconciles a PR left behind by an expired or old-style claim", async () => {
+    const user = await connected();
+    const client = fakeGithubClient();
+    const run = await finishedRun(user.id, client);
+    const now = Date.now();
+    const findOpenPullRequest = vi.fn(async () => pull);
+    const getReadme = vi.fn(client.getReadme);
+    const openPullRequest = vi.fn(client.openPullRequest);
+    const github = { ...client, findOpenPullRequest, getReadme, openPullRequest };
+    const setClaim = (prUrl: string) => db.update(agentRuns).set({ prUrl }).where(eq(agentRuns.id, run.id));
+    await setClaim(`pending:${now - 1}`);
+    await expect(openLaunchKitPullRequest(db, github, user.id, run.id, gif, { now })).rejects.toMatchObject({ code: "conflict" });
+    expect(findOpenPullRequest).not.toHaveBeenCalled();
+
+    for (const claim of [`pending:${now - 11 * 60_000}`, "pending"]) {
+      await setClaim(claim);
+      await expect(openLaunchKitPullRequest(db, github, user.id, run.id, async () => null, { now })).resolves.toEqual({ url: pull.url });
+      const [saved] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+      expect(saved.prUrl).toBe(pull.url);
+    }
+    expect(findOpenPullRequest).toHaveBeenCalledTimes(2);
+    expect(getReadme).not.toHaveBeenCalled();
+    expect(openPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("does not let a stale failure release a newer claim", async () => {
+    const user = await connected();
+    const client = fakeGithubClient();
+    const run = await finishedRun(user.id, client);
+    const newerClaim = `pending:${Date.now() + 60_000}:another-request`;
+    const github = { ...client, openPullRequest: async () => {
+      await db.update(agentRuns).set({ prUrl: newerClaim }).where(eq(agentRuns.id, run.id));
+      throw new Error("old request failed");
+    } };
+    await expect(openLaunchKitPullRequest(db, github, user.id, run.id, gif)).rejects.toThrow("old request failed");
+    const [saved] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+    expect(saved.prUrl).toBe(newerClaim);
+  });
+
+  it.each([
+    ["missing", "invalid", "no longer stored"],
+    ["unavailable", "unavailable", "could not be read"],
+  ] as const)("leaves the repository untouched when a linked demo is %s", async (state, code, message) => {
+    const user = await connected();
+    const client = fakeGithubClient();
+    const run = await finishedRun(user.id, client);
+    const openPullRequest = vi.fn(client.openPullRequest);
+    const fetchFile = async () => {
+      if (state === "unavailable") throw new UserError("The run's files could not be read right now.", "unavailable");
+      return null;
+    };
+    await expect(openLaunchKitPullRequest(db, { ...client, openPullRequest }, user.id, run.id, fetchFile)).rejects.toMatchObject({ code, message: expect.stringContaining(message) });
+    expect(openPullRequest).not.toHaveBeenCalled();
+    const [saved] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+    expect(saved.prUrl).toBeNull();
   });
 });

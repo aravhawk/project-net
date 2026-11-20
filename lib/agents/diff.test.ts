@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { contentToDiffLines, countDiffLines, fileDiffLines, languageForPath, parseUnifiedDiff } from "./diff";
+import { boundedUnifiedDiff } from "./replay/diff";
 
 const PATCH = `--- a/src/App.tsx
 +++ b/src/App.tsx
@@ -38,6 +39,20 @@ describe("parseUnifiedDiff", () => {
   it("ignores text before the first hunk and returns nothing for an empty patch", () => {
     expect(parseUnifiedDiff("")).toEqual([]);
     expect(parseUnifiedDiff("--- a\n+++ b\n")).toEqual([]);
+  });
+});
+
+describe("boundedUnifiedDiff", () => {
+  it("omits patches before diffing when either input has too many lines or characters", () => {
+    const long = "old line\n".repeat(1_800);
+    expect(boundedUnifiedDiff("README.md", long, long + "new")).toBeNull();
+    expect(boundedUnifiedDiff("README.md", "old", long)).toBeNull();
+    expect(boundedUnifiedDiff("README.md", long, "new")).toBeNull();
+    expect(boundedUnifiedDiff("README.md", null, "x".repeat(100_001))).toBeNull();
+  });
+
+  it("still gives a patch and counts for an ordinary edit", () => {
+    expect(boundedUnifiedDiff("README.md", "old\n", "new\n")).toMatchObject({ patch: expect.stringContaining("-old\n+new\n"), additions: 1, deletions: 1 });
   });
 });
 

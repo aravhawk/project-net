@@ -63,21 +63,23 @@ export default function PrivacyPage() {
             which model answered, how many tokens it used and what share of the shared allowance it cost, so your usage
             can be shown and limited. A running total of tokens appears on your profile unless you hide it in Settings
             &gt; Usage. Your prompts and code are sent to the model gateway and the model makers behind it (see below).
+            Code and dependencies that run during a build can access the temporary credentials for that run.
             An app a builder agent makes is served from a separate apps address that anyone with the link can open, not
             only members. We also keep a private copy of the source files of your app so you can ask for changes later; it is not
             public and is deleted when the app is deleted or your account is.
           </p>
           <p>
             <strong className="font-medium text-ink">If you use Launch Kit.</strong> When you connect GitHub we keep the
-            number of the installation and the name of your GitHub account, and nothing else about it. We ask GitHub for
-            short-lived access to one public repository you own when you start a run, and we never keep that access.
+            number of the installation and the name of your GitHub account. Your run records which repository you chose
+            and its GitHub identifier. We ask GitHub for temporary access to that public repository when the run starts.
             The contents of the repository are read by the agent and sent to the model gateway and the makers behind it
             (see below). Launch Kit does not read private repositories. What it makes is kept for you to review: the README text and the
             launch posts stay in the run&rsquo;s record on your account, and the demo GIF, cover images and chart are
             deleted after 30 days. Nothing is written to your repository until you press Open pull request, and
-            then only a branch, the README and the GIF, as you see them on the run page. Disconnecting GitHub, or
-            deleting your account, removes our app from your GitHub account. You can also remove it in your GitHub
-            settings at any time.
+            then only a branch, the README and the GIF, as you see them on the run page. We check that the repository
+            is still public and yours before comparing its README or opening the pull request. Disconnecting GitHub
+            blocks use of the connection right away. We keep the installation number and retry removal until GitHub
+            confirms it. You can also remove the app in your GitHub settings.
           </p>
           <p>
             <strong className="font-medium text-ink">If you use Portfolio.</strong> When you ask for a draft we send the
@@ -91,7 +93,9 @@ export default function PrivacyPage() {
           <p>
             <strong className="font-medium text-ink">If you remix a project, or someone remixes yours.</strong> Any
             member who can see a project made with a builder agent can start from a copy of its saved source. The
-            copy goes into the remixer&rsquo;s own build and is not shown to them as files. When they post the result,
+            copy goes into the remixer&rsquo;s own build, where they can read and keep it: files the agent changes are
+            shown to them as differences that include the original&rsquo;s lines, and those differences are part of their
+            data export. When they post the result,
             we record which project it came from and its place in the chain of remixes. That credit, the original&rsquo;s
             title and author, and the list of remixes on the original are visible to signed-in members. The author of
             the original gets a notification. We never show who invited whom. When you delete your account your
@@ -179,9 +183,9 @@ export default function PrivacyPage() {
             invited someone, a bare record that the account existed, with no name, email or content, stays so the
             invitation records of the people you invited remain intact. If you did not, nothing of the account stays, and
             the invitation you joined with is deleted, which gives your inviter the place back.
-            An administrator can also delete an account straight away, for example when someone asks us to remove a duplicate
-            account. The same things are deleted at once, and the GitHub, ORCID and domain connections it held are freed
-            to be connected to another account.
+            An administrator can also delete an account without the grace period, for example when someone asks us to
+            remove a duplicate account. Account erasure waits for GitHub to confirm that our app has been removed, so a
+            GitHub outage can delay deletion. ORCID and domain connections are freed to be connected to another account.
             Short-lived counters and backups age out on their own, and some records of moderation decisions may be kept
             where needed for safety or the law.
           </p>

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
 import { agentRuns, entries, remixes, type AgentRun } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
@@ -90,15 +90,15 @@ export async function findRemixRoot(db: DbOrTx, run: AgentRun): Promise<AgentRun
 export async function startRemix(db: Db, viewer: FeedViewer, input: { entryId: string; prompt: string } & Pick<NewRun, "offPeak">): Promise<AgentRun> {
   const source = await findRemixSource(db, viewer, input.entryId);
   if (!source) throw new UserError("This project has no app to remix.", "invalid");
-  return createRun(db, viewer.id, { agent: "remix", prompt: input.prompt, parentRunId: source.runId, offPeak: input.offPeak });
+  return createRun(db, viewer.id, { agent: "remix", prompt: input.prompt, parentRunId: source.runId, remixOfEntryId: source.entryId, offPeak: input.offPeak });
 }
 
 /**
  * Publishing a finished run as a project ties the two together: the run now belongs to the project (so the project's page
  * can offer the app and Remix), and a remix is recorded under the project it came from, one level deeper, with a
- * notification for that project's author. Does nothing for a run that is not the member's, is not finished, or is already
- * published, so a second project made from the same run is just a project. A change made to an unpublished remix before it is
- * posted still counts as that remix, so the credit survives any number of edits.
+ * notification for that project's author. Does nothing for a run that is not the member's or is not finished. A build that is
+ * already posted as a project cannot be posted again (a second project would carry no credit), so that is refused. A change made
+ * to an unpublished remix before it is posted still counts as that remix, so the credit survives any number of edits.
  */
 export async function linkRunToEntry(tx: DbOrTx, actorId: string, runId: string, entryId: string): Promise<void> {
   const [run] = await tx
@@ -106,25 +106,35 @@ export async function linkRunToEntry(tx: DbOrTx, actorId: string, runId: string,
     .from(agentRuns)
     .where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, actorId), eq(agentRuns.status, "done"), inArray(agentRuns.agent, ["ship_it", "remix"])))
     .limit(1);
-  if (!run || run.entryId) return;
+  if (!run) return;
+  const alreadyPosted = new UserError("This build is already posted as a project.", "invalid");
+  if (run.entryId) {
+    // A project that was deleted frees its build to be posted again.
+    const [live] = await tx.select({ id: entries.id }).from(entries).where(and(eq(entries.id, run.entryId), isNull(entries.deletedAt))).limit(1);
+    if (live) throw alreadyPosted;
+  }
   const claimed = await tx
     .update(agentRuns)
     .set({ entryId })
-    .where(and(eq(agentRuns.id, run.id), sql`${agentRuns.entryId} is null`))
+    .where(and(eq(agentRuns.id, run.id), run.entryId ? eq(agentRuns.entryId, run.entryId) : isNull(agentRuns.entryId)))
     .returning({ id: agentRuns.id });
-  if (claimed.length === 0) return;
+  if (claimed.length === 0) throw alreadyPosted;
   const root = await findRemixRoot(tx, run);
-  if (!root?.parentRunId) return;
+  if (!root) return;
 
-  const [source] = await tx.select({ entryId: agentRuns.entryId }).from(agentRuns).where(eq(agentRuns.id, root.parentRunId));
-  if (!source?.entryId) return;
-  const [above] = await tx.select({ depth: remixes.depth }).from(remixes).where(eq(remixes.entryId, source.entryId));
+  let sourceEntryId = root.remixOfEntryId;
+  if (!sourceEntryId && root.parentRunId) {
+    const [source] = await tx.select({ entryId: agentRuns.entryId }).from(agentRuns).where(eq(agentRuns.id, root.parentRunId));
+    sourceEntryId = source?.entryId ?? null;
+  }
+  if (!sourceEntryId) return;
+  const [above] = await tx.select({ depth: remixes.depth }).from(remixes).where(eq(remixes.entryId, sourceEntryId));
   await tx
     .insert(remixes)
-    .values({ entryId, parentEntryId: source.entryId, runId: run.id, depth: (above?.depth ?? 0) + 1 })
+    .values({ entryId, parentEntryId: sourceEntryId, runId: run.id, depth: (above?.depth ?? 0) + 1 })
     .onConflictDoNothing();
 
-  const [parent] = await tx.select({ authorId: entries.authorId }).from(entries).where(eq(entries.id, source.entryId));
+  const [parent] = await tx.select({ authorId: entries.authorId }).from(entries).where(eq(entries.id, sourceEntryId));
   if (!parent || parent.authorId === actorId || (await isBlockedEitherWay(tx, parent.authorId, actorId))) return;
   await notify(tx, { userId: parent.authorId, type: "remix", actorId, entryId });
 }
@@ -163,36 +173,52 @@ export function buildRemixTree(rootId: string, edges: RemixEdge[], shown: Readon
   return walk(rootId, new Set([rootId]));
 }
 
-const TREE_DEPTH = 8;
-const TREE_ROWS = 300;
+/** The most projects the tree lists; more than this and the page says so instead of stopping silently. */
+export const REMIX_TREE_LIMIT = 100;
+/** The most remix rows read to build the tree, before visibility is applied. */
+const TREE_ROWS = 2000;
 
 export type RemixTreeItem = { id: string; title: string | null; author: MemberRef; publishedAt: Date; depth: number };
+export type RemixTreePage = { items: RemixTreeItem[]; more: boolean };
 
-/** The projects remixed from this one, any number of levels down, as a flat list in tree order with each one's depth (1 for a direct remix). */
-export async function loadRemixTree(db: DbOrTx, viewer: FeedViewer, rootId: string): Promise<RemixTreeItem[]> {
+/**
+ * The projects remixed from this one, any number of levels down, as a flat list in tree order with each one's depth (1 for a
+ * direct remix). Walks every level, leaving out a link that would loop back. `more` is true when the tree is larger than
+ * what is listed (`REMIX_TREE_LIMIT` visible projects, read from at most `TREE_ROWS` rows).
+ */
+export async function loadRemixTreePage(db: DbOrTx, viewer: FeedViewer, rootId: string): Promise<RemixTreePage> {
   const result = await db.execute<{ entry_id: string; parent_entry_id: string }>(sql`
     with recursive tree as (
-      select entry_id, parent_entry_id, created_at, 1 as depth from remixes where parent_entry_id = ${rootId}
+      select entry_id, parent_entry_id, created_at, array[parent_entry_id, entry_id] as path from remixes where parent_entry_id = ${rootId}
       union all
-      select r.entry_id, r.parent_entry_id, r.created_at, t.depth + 1 from remixes r join tree t on r.parent_entry_id = t.entry_id where t.depth < ${TREE_DEPTH}
+      select r.entry_id, r.parent_entry_id, r.created_at, t.path || r.entry_id from remixes r join tree t on r.parent_entry_id = t.entry_id where not r.entry_id = any(t.path)
     )
-    select entry_id, parent_entry_id from tree order by created_at, entry_id limit ${TREE_ROWS}
+    select entry_id, parent_entry_id from tree order by created_at, entry_id limit ${TREE_ROWS + 1}
   `);
-  if (result.rows.length === 0) return [];
-  const edges = result.rows.map((r) => ({ entryId: r.entry_id, parentEntryId: r.parent_entry_id }));
+  if (result.rows.length === 0) return { items: [], more: false };
+  const truncated = result.rows.length > TREE_ROWS;
+  const edges = result.rows.slice(0, TREE_ROWS).map((r) => ({ entryId: r.entry_id, parentEntryId: r.parent_entry_id }));
   const visible = await db.select({ id: entries.id }).from(entries).where(and(inArray(entries.id, edges.map((e) => e.entryId)), visibleEntries(viewer)));
   const shown = new Set(visible.map((v) => v.id));
-  if (shown.size === 0) return [];
+  if (shown.size === 0) return { items: [], more: truncated };
 
-  const cards = new Map((await hydrateEntryCards(db, [...shown], viewer.id)).map((c) => [c.id, c]));
-  const out: RemixTreeItem[] = [];
+  const order: { id: string; depth: number }[] = [];
   const flatten = (nodes: RemixNode[], depth: number) => {
     for (const node of nodes) {
-      const card = cards.get(node.id);
-      if (card) out.push({ id: card.id, title: card.title, author: card.author, publishedAt: card.publishedAt, depth });
+      order.push({ id: node.id, depth });
       flatten(node.children, depth + 1);
     }
   };
   flatten(buildRemixTree(rootId, edges, shown), 1);
-  return out;
+  const listed = order.slice(0, REMIX_TREE_LIMIT);
+  const cards = new Map((await hydrateEntryCards(db, listed.map((o) => o.id), viewer.id)).map((c) => [c.id, c]));
+  const items = listed.flatMap(({ id, depth }) => {
+    const card = cards.get(id);
+    return card ? [{ id: card.id, title: card.title, author: card.author, publishedAt: card.publishedAt, depth }] : [];
+  });
+  return { items, more: truncated || order.length > listed.length };
+}
+
+export async function loadRemixTree(db: DbOrTx, viewer: FeedViewer, rootId: string): Promise<RemixTreeItem[]> {
+  return (await loadRemixTreePage(db, viewer, rootId)).items;
 }

@@ -1,5 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { settleRun } from "@/lib/agents/scheduler";
+import type { SandboxProvider } from "@/lib/agents/sandbox/types";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
@@ -17,6 +19,7 @@ import {
   entries,
   flags,
   githubInstallations,
+  githubRevocations,
   follows,
   invites,
   mutes,
@@ -37,6 +40,9 @@ import { loadCommentTree } from "@/lib/entries/detail";
 import { getSlotSummary } from "@/lib/invites/slots";
 import { listInvitees } from "@/lib/invites/queries";
 import { getProfile } from "@/lib/profile/queries";
+import { getConnection } from "@/lib/agents/launch-kit";
+import { fakeGithubClient } from "@/lib/github/fake";
+import { retryRevocations } from "@/lib/github/revocations";
 import { cancelAccountDeletion, deleteAccountNow, GRACE_MS, listDueAccounts, pruneLeafTombstones, purgeAccount, purgeDueAccounts, requestAccountDeletion, type PurgeDeps } from "./deletion";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
@@ -305,10 +311,13 @@ describe("account deletion", () => {
     expect((await db.select().from(auditLog).where(eq(auditLog.action, "account.purged"))).length).toBe(1);
   });
 
-  it("forgets the GitHub connection and removes the app from GitHub after the purge commits, whichever way the account goes", async () => {
+  it("removes the app from GitHub before erasing anything, whichever way the account goes", async () => {
     const w = await world(db);
     const uninstalled: number[] = [];
-    const d = { ...deps(), uninstallGithub: async (id: number) => void uninstalled.push(id) };
+    const d = { ...deps(), uninstallGithub: async (id: number) => {
+      expect(d.identities).toEqual(id === 321 ? [] : ["user_ada"]);
+      uninstalled.push(id);
+    } };
     await db.insert(githubInstallations).values({ userId: w.a.id, installationId: 321, accountLogin: "ada" });
     await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
     await purgeDueAccounts(db, d);
@@ -316,16 +325,29 @@ describe("account deletion", () => {
     expect(await db.select().from(githubInstallations).where(eq(githubInstallations.userId, w.a.id))).toEqual([]);
 
     await db.insert(githubInstallations).values({ userId: w.b.id, installationId: 322, accountLogin: "bea" });
-    await deleteAccountNow(db, w.founder.id, w.b.id, { ...d, uninstallGithub: async (id: number) => void uninstalled.push(id) });
+    await deleteAccountNow(db, w.founder.id, w.b.id, d);
     expect(uninstalled).toEqual([321, 322]);
+    expect(await db.select().from(githubRevocations)).toEqual([]);
   });
 
-  it("does not fail the purge when GitHub cannot be reached to remove the app", async () => {
+  it("leaves the account and its content intact during a GitHub outage, then erases it on retry", async () => {
     const w = await world(db);
     const d = { ...deps(), uninstallGithub: async () => Promise.reject(new Error("offline")) };
     await db.insert(githubInstallations).values({ userId: w.a.id, installationId: 321, accountLogin: "ada" });
     await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
-    expect(await purgeDueAccounts(db, d)).toEqual({ purged: 1, failed: 0 });
+    expect(await purgeDueAccounts(db, d)).toEqual({ purged: 0, failed: 1 });
+    expect(await db.select().from(githubRevocations)).toMatchObject([{ installationId: 321 }]);
+    expect(await db.select().from(githubInstallations).where(eq(githubInstallations.userId, w.a.id))).toHaveLength(1);
+    expect(await getConnection(db, w.a.id)).toBeNull();
+    expect((await db.select().from(users).where(eq(users.id, w.a.id)))[0].identityId).toBe("user_ada");
+    expect(await db.select().from(entries).where(eq(entries.authorId, w.a.id))).not.toHaveLength(0);
+    expect(d.deleted).toEqual([]);
+    expect(d.identities).toEqual([]);
+
+    const healthy = { ...d, uninstallGithub: fakeGithubClient().uninstall };
+    expect(await purgeDueAccounts(db, healthy)).toEqual({ purged: 1, failed: 0 });
+    expect(await db.select().from(githubRevocations)).toEqual([]);
+    expect(d.identities).toEqual(["user_ada"]);
   });
 
   it("rolls back completely when storage or the identity provider fails, then succeeds on retry", async () => {
@@ -549,6 +571,23 @@ describe("an administrator deleting an account on the spot", () => {
     expect((await db.select().from(users).where(eq(users.id, w.a.id)))[0].status).toBe("active");
     expect(await db.select().from(verifications).where(eq(verifications.userId, w.a.id))).toHaveLength(1);
   });
+
+  it("disables the connection without erasing the account when GitHub is down, then allows a retry", async () => {
+    const w = await world(db);
+    const d = { ...deps(), uninstallGithub: async () => { throw new Error("offline"); } };
+    await db.insert(githubInstallations).values({ userId: w.b.id, installationId: 322, accountLogin: "bea" });
+    await expect(deleteAccountNow(db, w.founder.id, w.b.id, d)).rejects.toMatchObject({ code: "unavailable" });
+    expect((await db.select().from(users).where(eq(users.id, w.b.id)))[0].identityId).toBe("user_bea");
+    expect(await db.select().from(githubRevocations)).toMatchObject([{ installationId: 322 }]);
+    expect(await getConnection(db, w.b.id)).toBeNull();
+    expect(d.identities).toEqual([]);
+
+    expect(await retryRevocations(db, fakeGithubClient())).toEqual({ confirmed: 1, pending: 0 });
+    expect(await db.select().from(users).where(eq(users.id, w.b.id))).toHaveLength(1);
+    await deleteAccountNow(db, w.founder.id, w.b.id, d);
+    expect(d.identities).toEqual(["user_bea"]);
+    expect(await db.select().from(users).where(eq(users.id, w.b.id))).toEqual([]);
+  });
 });
 
 describe("builder apps and their saved source", () => {
@@ -611,22 +650,111 @@ describe("builder apps and their saved source", () => {
     expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, member.id))).toEqual([]);
   });
 
-  it("gives back the sandbox places of runs that are still going, and closes a sandbox that was theirs alone", async () => {
+  /** A provider that is not the fake one, so settleRun runs its real tenant removal against scripted answers. */
+  const provider = (failRemoval: () => boolean) => {
+    const execs: string[] = [];
+    const destroyed: string[] = [];
+    const stub = {
+      name: "e2b",
+      exec: async (_id: string, command: string) => {
+        execs.push(command);
+        return command.includes("userdel") && failRemoval() ? { exitCode: 1, stdout: "", stderr: "busy" } : { exitCode: 0, stdout: "", stderr: "" };
+      },
+      destroy: async (id: string) => void destroyed.push(id),
+    } as unknown as SandboxProvider;
+    return { stub, execs, destroyed };
+  };
+
+  async function sandboxWorld() {
     const member = await makeUser(db, { deletionRequestedAt: daysAgo(31) });
     const neighbour = await makeUser(db);
     const expiresAt = new Date(Date.now() + 3_600_000);
     const [shared] = await db.insert(agentSandboxes).values({ provider: "e2b", providerId: "sbx-shared", tenants: 2, expiresAt }).returning();
     const [alone] = await db.insert(agentSandboxes).values({ provider: "e2b", providerId: "sbx-alone", tenants: 1, expiresAt }).returning();
-    await db.insert(agentRuns).values([
-      { userId: member.id, agent: "ship_it", prompt: "a study timer", status: "running", appSlug: "study-timer-aaaaaa", sandboxRowId: shared.id, tenantSlot: 0 },
-      { userId: neighbour.id, agent: "ship_it", prompt: "other", status: "running", appSlug: "other-bbbbbb", sandboxRowId: shared.id, tenantSlot: 1 },
-      { userId: member.id, agent: "ship_it", prompt: "a second", status: "running", appSlug: "second-cccccc", sandboxRowId: alone.id },
-    ]);
-    expect(await purgeAccount(db, member.id, deps())).toBe("purged");
-    const [after] = await db.select().from(agentSandboxes).where(eq(agentSandboxes.id, shared.id));
-    expect(after).toMatchObject({ tenants: 1, status: "active" });
-    const [closed] = await db.select().from(agentSandboxes).where(eq(agentSandboxes.id, alone.id));
-    expect(closed).toMatchObject({ tenants: 0, status: "closing" });
-    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, neighbour.id))).toHaveLength(1);
+    const [mine, theirs, second] = await db
+      .insert(agentRuns)
+      .values([
+        { userId: member.id, agent: "ship_it", prompt: "a study timer", status: "running", appSlug: "study-timer-aaaaaa", sandboxRowId: shared.id, tenantSlot: 0 },
+        { userId: neighbour.id, agent: "ship_it", prompt: "other", status: "running", appSlug: "other-bbbbbb", sandboxRowId: shared.id, tenantSlot: 1 },
+        { userId: member.id, agent: "ship_it", prompt: "a second", status: "running", appSlug: "second-cccccc", sandboxRowId: alone.id, tenantSlot: 0 },
+      ])
+      .returning();
+    return { member, neighbour, shared, alone, mine, theirs, second };
+  }
+
+  it("stops the member's unfinished runs and removes their tenants through the provider before any row goes", async () => {
+    const w = await sandboxWorld();
+    const world = provider(() => false);
+    const d = { ...deps(), settleRun: (id: string) => settleRun(db, id, { provider: world.stub }) };
+    expect(await purgeAccount(db, w.member.id, d)).toBe("purged");
+    expect(world.execs.filter((c) => c.includes("userdel"))).toHaveLength(2);
+    expect(world.destroyed).toEqual(["sbx-alone"]);
+    const [shared] = await db.select().from(agentSandboxes).where(eq(agentSandboxes.id, w.shared.id));
+    expect(shared).toMatchObject({ tenants: 1, status: "active" });
+    const [alone] = await db.select().from(agentSandboxes).where(eq(agentSandboxes.id, w.alone.id));
+    expect(alone).toMatchObject({ tenants: 0, status: "closed" });
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, w.neighbour.id))).toHaveLength(1);
+  });
+
+  it.each(["member", "administrator"] as const)("revokes GitHub, then releases sandbox places before %s erasure", async (who) => {
+    const w = await sandboxWorld();
+    const founder = await makeUser(db, { role: "founder" });
+    await db.insert(githubInstallations).values({ userId: w.member.id, installationId: 321, accountLogin: "ada" });
+    const world = provider(() => false);
+    const steps: string[] = [];
+    let offline = true;
+    const d: PurgeDeps = {
+      ...deps(),
+      uninstallGithub: async () => {
+        steps.push("revoke");
+        if (offline) throw new Error("GitHub offline");
+      },
+      settleRun: async (id) => {
+        steps.push("release");
+        await settleRun(db, id, { provider: world.stub });
+      },
+      deleteApp: async () => { steps.push("erase"); },
+    };
+    const erase = () => who === "member" ? purgeAccount(db, w.member.id, d) : deleteAccountNow(db, founder.id, w.member.id, d);
+    await expect(erase()).rejects.toMatchObject({ code: "unavailable" });
+    expect(steps).toEqual(["revoke"]);
+    const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, w.mine.id));
+    expect(run.status).toBe("running");
+
+    offline = false;
+    steps.length = 0;
+    await erase();
+    expect(steps).toEqual(["revoke", "release", "release", "erase", "erase"]);
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, w.member.id))).toEqual([]);
+  });
+
+  it("keeps the run rows, and so the shared slot, while a tenant cannot be removed, and finishes on a retry", async () => {
+    const w = await sandboxWorld();
+    let down = true;
+    const world = provider(() => down);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const d = { ...deps(), settleRun: (id: string) => settleRun(db, id, { provider: world.stub }) };
+    expect(await purgeDueAccounts(db, d)).toEqual({ purged: 0, failed: 1 });
+    expect((await db.select().from(users).where(eq(users.id, w.member.id)))[0].status).toBe("active");
+    const rows = await db.select().from(agentRuns).where(eq(agentRuns.id, w.mine.id));
+    expect(rows[0]).toMatchObject({ status: "cancelled", sandboxRowId: w.shared.id, tenantSlot: 0 });
+    expect(world.destroyed).toEqual([]);
+    expect((await db.select().from(agentSandboxes).where(eq(agentSandboxes.id, w.shared.id)))[0].tenants).toBe(2);
+
+    down = false;
+    expect(await purgeDueAccounts(db, d)).toEqual({ purged: 1, failed: 0 });
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, w.member.id))).toEqual([]);
+    expect((await db.select().from(agentSandboxes).where(eq(agentSandboxes.id, w.shared.id)))[0].tenants).toBe(1);
+  });
+
+  it("does the same for an administrator deleting the account now, and refuses to erase while a place is held without a way to release it", async () => {
+    const w = await sandboxWorld();
+    const founder = await makeUser(db, { role: "founder" });
+    await expect(deleteAccountNow(db, founder.id, w.member.id, deps())).rejects.toThrow(/still holds a place/);
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, w.member.id))).toHaveLength(2);
+    const world = provider(() => false);
+    await deleteAccountNow(db, founder.id, w.member.id, { ...deps(), settleRun: (id) => settleRun(db, id, { provider: world.stub }) });
+    expect(world.execs.some((c) => c.includes("userdel"))).toBe(true);
+    expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, w.member.id))).toEqual([]);
   });
 });

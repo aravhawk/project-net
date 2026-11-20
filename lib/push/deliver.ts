@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/lib/db";
 import { entries, notifications, pushOutbox, pushSubscriptions, users } from "@/lib/db/schema";
 import { APP_NAME } from "@/lib/env";
-import { actorVisible, notMuted } from "@/lib/notifications/queries";
+import { actorVisible, entryVisibleToRecipient, notMuted } from "@/lib/notifications/queries";
 import { describeNotification, notificationHref, plainSentence } from "@/lib/notifications/text";
 import { pushConfig, type PushConfig } from "./config";
 import { classifyPushStatus, PUSH_TTL_SECONDS, webPushSender, type PushOutcome, type PushSender } from "./send";
@@ -105,14 +105,7 @@ export async function deliverPushes(
     })
     .from(notifications)
     .innerJoin(recipient, and(eq(recipient.id, notifications.userId), eq(recipient.status, "active"), isNull(recipient.deletionRequestedAt)))
-    .leftJoin(
-      entries,
-      and(
-        eq(entries.id, notifications.entryId),
-        isNull(entries.deletedAt),
-        or(isNull(entries.hiddenAt), eq(entries.authorId, notifications.userId)),
-      ),
-    )
+    .leftJoin(entries, and(eq(entries.id, notifications.entryId), entryVisibleToRecipient))
     .leftJoin(parent, eq(parent.id, entries.parentId))
     .leftJoin(actor, eq(actor.id, notifications.actorId))
     .where(

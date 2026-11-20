@@ -19,11 +19,6 @@ describe("withPreviewUrl", () => {
     expect(withPreviewUrl(view, null).preview.url).toBe(LIVE);
   });
 
-  it("keeps the preview when done names no address", () => {
-    const view = fold([{ kind: "preview", url: SANDBOX }, { kind: "done" }]);
-    expect(withPreviewUrl(view, null).preview.url).toBe(SANDBOX);
-  });
-
   it("falls back to the app a change starts from until the run has its own preview", () => {
     expect(withPreviewUrl(EMPTY_RUN_VIEW, "https://old.pnapps.example/").preview.url).toBe("https://old.pnapps.example/");
     const own = fold([{ kind: "preview", url: SANDBOX, reload: true }]);
@@ -32,5 +27,23 @@ describe("withPreviewUrl", () => {
 
   it("leaves a view with no preview and no parent alone", () => {
     expect(withPreviewUrl(EMPTY_RUN_VIEW, null)).toBe(EMPTY_RUN_VIEW);
+  });
+
+  it("drops the sandbox address once the run failed, with or without a parent app to show instead", () => {
+    const failed = fold([{ kind: "preview", url: SANDBOX }, { kind: "error", message: "It stopped.", retryable: true }]);
+    expect(withPreviewUrl(failed, null).preview.url).toBeNull();
+    expect(withPreviewUrl(failed, "https://old.pnapps.example/").preview.url).toBe("https://old.pnapps.example/");
+  });
+
+  it("drops it for a run the database says is failed or cancelled even though no event said so", () => {
+    const view = fold([{ kind: "preview", url: SANDBOX }]);
+    for (const status of ["failed", "cancelled", "done"]) expect(withPreviewUrl(view, null, status).preview.url).toBeNull();
+    expect(withPreviewUrl(view, null, "running").preview.url).toBe(SANDBOX);
+    expect(withPreviewUrl(view, null, "needs_input").preview.url).toBe(SANDBOX);
+  });
+
+  it("keeps showing nothing of its own for a done run without an address", () => {
+    const view = fold([{ kind: "preview", url: SANDBOX }, { kind: "done" }]);
+    expect(withPreviewUrl(view, null).preview.url).toBeNull();
   });
 });

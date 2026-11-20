@@ -3,12 +3,12 @@ import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-o
 import type { Db } from "@/lib/db";
 import { agentRuns, agentSandboxes, users, type AgentRun } from "@/lib/db/schema";
 import { poolIsBusy } from "./metering";
-import { MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, MIN_JOIN_REMAINING_MS, RUN_TOKEN_TTL_SECONDS, SANDBOX_LIFETIME_MS, STEP_CAPS } from "./limits";
+import { MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, MIN_JOIN_REMAINING_MS, RUN_TOKEN_TTL_SECONDS, SANDBOX_LIFETIME_MS } from "./limits";
 import { ingestEvents } from "./runs";
 import { getAgentProxySecret } from "./env";
-import { buildRunnerConfig, resolveAppSlug, RunRefused } from "./runner-launch";
+import { buildRunnerConfig, claimSlug, runDeadlineMinutes, RunRefused } from "./runner-launch";
 import { signToken } from "./signing";
-import { addTenantScript, describeTenant, freeSlot, planPlacement, removeTenantScript, runAsTenantCommand } from "./sandbox/tenancy";
+import { addTenantScript, describeTenant, freeSlot, planPlacement, removeTenantScript, runAsTenantCommand, runTokenPath } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
 
 /** The kinds of run that execute in a sandbox. Portfolio and recaps run in the LLM proxy Worker with no sandbox. */
@@ -21,13 +21,7 @@ export type SchedulerDeps = {
   proxyUrl?: string;
 };
 
-/** How long a run may take before the sweep fails it, with five minutes of slack over the cap. */
-export function runDeadlineMinutes(run: Pick<AgentRun, "agent" | "parentRunId">): number {
-  if (run.agent === "ship_it") return (run.parentRunId ? STEP_CAPS.edit : STEP_CAPS.ship_it).minutes + 5;
-  if (run.agent === "remix") return STEP_CAPS.remix.minutes + 5;
-  if (run.agent === "portfolio") return STEP_CAPS.portfolio.minutes + 5;
-  return STEP_CAPS.launch_kit.minutes + 5;
-}
+export { runDeadlineMinutes };
 
 const defaultToken = (runId: string) => signToken(getAgentProxySecret(), "run", runId, RUN_TOKEN_TTL_SECONDS);
 
@@ -143,7 +137,7 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
   try {
     const token = await (d.mintRunToken ?? defaultToken)(run.id);
     if (d.provider.name === "fake") {
-      await resolveAppSlug(db, run).catch(() => null);
+      await claimSlug(db, run).catch(() => null);
       await d.provider.exec(sandbox.providerId, run.parentRunId ? "pn-runner --edit" : "pn-runner", {
         background: true,
         env: { PN_RUN_ID: run.id, PN_RUN_AGENT: run.agent, ...(run.parentRunId ? { PN_PARENT_RUN_ID: run.parentRunId } : {}) },
@@ -159,13 +153,26 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
       if (result.exitCode !== 0) throw new Error(`${what} exited with ${result.exitCode}: ${result.stderr.slice(-500)}`);
     };
     await step("tenant setup", addTenantScript(run.id, sandbox.slot));
-    await d.provider.writeFiles(sandbox.providerId, [{ path: `${tenant.home}/run.json`, data: config }], { user: "root" });
-    await step("run file ownership change", `chown ${tenant.user}: ${tenant.home}/run.json`);
-    await d.provider.exec(sandbox.providerId, runAsTenantCommand(tenant, "pn-runner run.json", { runToken: token }), {
+    await d.provider.writeFiles(
+      sandbox.providerId,
+      [
+        { path: `${tenant.home}/run.json`, data: config },
+        { path: runTokenPath(tenant), data: token },
+      ],
+      { user: "root" },
+    );
+    await step("run file ownership change", `chown ${tenant.user}: ${tenant.home}/run.json ${runTokenPath(tenant)} && chmod 0400 ${runTokenPath(tenant)}`);
+    await d.provider.exec(sandbox.providerId, runAsTenantCommand(tenant, "pn-runner run.json", { withRunToken: true }), {
       user: "root",
       background: true,
       timeoutMs: runDeadlineMinutes(run) * 60_000,
     });
+    // A cancel that came in while the tenant was being set up has already released this place, so settleRun will not
+    // look at it again: remove the tenant that was just created.
+    const [current] = await db.select({ status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, run.id));
+    if (current && (current.status === "done" || current.status === "failed" || current.status === "cancelled")) {
+      await d.provider.exec(sandbox.providerId, removeTenantScript(run.id, sandbox.slot), { user: "root", timeoutMs: 30_000 }).catch((err) => console.error("agent tenant cleanup failed", run.id, err));
+    }
   } catch (err) {
     console.error("agent run failed to start", run.id, err);
     const refused = err instanceof RunRefused;

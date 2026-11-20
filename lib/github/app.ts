@@ -19,6 +19,7 @@ export function githubAppMode(): GithubAppMode {
 }
 
 export type GithubRepo = {
+  id: number;
   fullName: string;
   owner: string;
   name: string;
@@ -43,6 +44,7 @@ export function repoProblem(repo: GithubRepo, account: string): string | null {
 }
 
 type ApiRepo = {
+  id: number;
   full_name: string;
   name: string;
   owner: { login: string };
@@ -56,6 +58,7 @@ type ApiRepo = {
 };
 
 const toRepo = (r: ApiRepo): GithubRepo => ({
+  id: r.id,
   fullName: r.full_name,
   owner: r.owner.login,
   name: r.name,
@@ -97,8 +100,9 @@ export type GithubClient = {
   listCommits(installationId: number, repo: string, limit: number, author?: string): Promise<GithubCommit[]>;
   /** A token that can read the contents of this one repository, for the sandbox. */
   readToken(installationId: number, repo: string): Promise<{ token: string; expiresAt: string }>;
+  findOpenPullRequest?(input: Pick<PullRequestInput, "installationId" | "repo" | "branch" | "baseBranch">): Promise<{ url: string; number: number } | null>;
   openPullRequest(input: PullRequestInput): Promise<{ url: string; number: number }>;
-  /** Removes the installation from the member's account. Best effort: a missing installation is fine. */
+  /** Removes the installation from the member's account. Resolves when GitHub confirms or says it is already gone (404), and throws otherwise so the caller can retry. */
   uninstall(installationId: number): Promise<void>;
 };
 
@@ -156,6 +160,17 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
     );
   };
 
+  const findOpen = async ({ repo, branch, baseBranch }: Pick<PullRequestInput, "repo" | "branch" | "baseBranch">, token: string) => {
+    const owner = repo.split("/")[0];
+    const [open] = await json<{ html_url: string; number: number }[]>(
+      `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&base=${encodeURIComponent(baseBranch)}`,
+      token,
+      undefined,
+      "the pull request",
+    );
+    return open ? { url: open.html_url, number: open.number } : null;
+  };
+
   return {
     installUrl: (state) => `https://github.com/apps/${config.slug}/installations/new?state=${encodeURIComponent(state)}`,
 
@@ -209,7 +224,10 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
       const { token } = await installationToken(installationId, { repositories: [repo.split("/")[1]], permissions: { contents: "read" } });
       const res = await call(`/repos/${repo}/readme?ref=${encodeURIComponent(ref)}`, token, undefined, "the README");
       if (res.status === 404) return null;
-      const file = (await res.json()) as { path: string; content: string; encoding: string };
+      const file = (await res.json()) as { path?: unknown; content?: unknown; encoding?: unknown } | null;
+      if (typeof file?.path !== "string" || !file.path || typeof file.content !== "string" || (file.encoding !== "base64" && file.encoding !== "utf-8")) {
+        throw new UserError("GitHub did not return readable README content.", "unavailable");
+      }
       return { path: file.path, text: file.encoding === "base64" ? Buffer.from(file.content, "base64").toString("utf8") : file.content };
     },
 
@@ -237,22 +255,22 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
       return { token, expiresAt: expires_at };
     },
 
+    async findOpenPullRequest(input) {
+      const { token } = await installationToken(input.installationId, { repositories: [input.repo.split("/")[1]], permissions: { pull_requests: "read" } });
+      return findOpen(input, token);
+    },
+
     /**
      * Safe to run again after a partial failure, since the branch name is fixed per run: it opens the pull request that is
      * already there, reuses the branch when it exists (adding commits only, never rewriting it) and skips files already
      * committed with the same content.
      */
     async openPullRequest(input) {
-      const [owner, name] = input.repo.split("/");
+      const name = input.repo.split("/")[1];
       const { token } = await installationToken(input.installationId, { repositories: [name], permissions: { contents: "write", pull_requests: "write" } });
       const segments = (value: string) => value.split("/").map(encodeURIComponent).join("/");
-      const open = await json<{ html_url: string; number: number }[]>(
-        `/repos/${input.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${input.branch}`)}&base=${encodeURIComponent(input.baseBranch)}`,
-        token,
-        undefined,
-        "the pull request",
-      );
-      if (open[0]) return { url: open[0].html_url, number: open[0].number };
+      const open = await findOpen(input, token);
+      if (open) return open;
       const branch = await call(`/repos/${input.repo}/git/ref/heads/${segments(input.branch)}`, token, undefined, "the branch");
       if (branch.status === 404) {
         const base = await json<{ object: { sha: string } }>(`/repos/${input.repo}/git/ref/heads/${segments(input.baseBranch)}`, token, undefined, "the default branch");
@@ -281,7 +299,12 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
     },
 
     async uninstall(installationId) {
-      await call(`/app/installations/${installationId}`, appJwt(config.appId, config.privateKey), { method: "DELETE" }, "the installation").catch(() => undefined);
+      const path = `/app/installations/${installationId}`;
+      const jwt = appJwt(config.appId, config.privateKey);
+      const res = await call(path, jwt, { method: "DELETE" }, "remove the installation");
+      if (res.status === 204 || res.status === 404) return;
+      if (res.status === 202 && (await call(path, jwt, {}, "check the installation")).status === 404) return;
+      throw new UserError("GitHub has not confirmed the installation was removed yet.", "unavailable");
     },
   };
 }

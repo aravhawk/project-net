@@ -3,14 +3,16 @@ import type { DbOrTx } from "@/lib/db";
 import type { AgentRun } from "@/lib/db/schema";
 import type { StoredAgentEvent } from "./events";
 import { foldStoredEvents, type RunView } from "./run-view";
-import { and, desc, eq } from "drizzle-orm";
-import { agentEvents } from "@/lib/db/schema";
+import { and, desc, eq, isNull, max } from "drizzle-orm";
+import { agentEvents, entries } from "@/lib/db/schema";
 import { LIMITS } from "@/lib/entries/limits";
 import { findRemixOrigin, findRemixRoot } from "./remix";
 import { getQueueInfo, getRun, readEvents, type QueueInfo } from "./runs";
 
 const PAGE = 500;
 const MAX_EVENTS = 5000;
+/** How many of a long finished run's last events are added after the first ones, so the page still ends where the run ended. */
+const TAIL_EVENTS = 200;
 
 /** The project a remix run copies: its page, its name and where the original runs. */
 export type RemixOfData = { entryId: string; title: string | null; liveUrl: string | null };
@@ -35,6 +37,12 @@ export async function loadRunPage(db: DbOrTx, userId: string, runId: string): Pr
     events.push(...page);
     if (page.length < PAGE) break;
     after = page[page.length - 1].seq;
+  }
+  if (events.length >= MAX_EVENTS && ["done", "failed", "cancelled"].includes(run.status)) {
+    // A finished run has no stream to catch up on, so the page would stop short of its ending. Add the last events.
+    const lastSeq = events[events.length - 1].seq;
+    const [{ top }] = await db.select({ top: max(agentEvents.seq) }).from(agentEvents).where(eq(agentEvents.runId, run.id));
+    if (top !== null && top > lastSeq) events.push(...(await readEvents(db, run.id, Math.max(lastSeq, top - TAIL_EVENTS), TAIL_EVENTS + 1)));
   }
   // A remix's parent run belongs to another member, so it is described by the project it was published as, never by the run.
   const remix = run.agent === "remix";
@@ -78,5 +86,6 @@ export async function getPublishDraft(db: DbOrTx, userId: string, runId: string)
     { label: "Live app", url: run.liveUrl },
     { label: "Source", url: run.repoUrl },
   ].filter((l): l is { label: string; url: string } => Boolean(l.url?.startsWith("https://")));
-  return { title, summary: clip(summary, LIMITS.projectSummary), links };
+  const [posted] = run.entryId ? await db.select({ id: entries.id }).from(entries).where(and(eq(entries.id, run.entryId), isNull(entries.deletedAt))).limit(1) : [];
+  return { title, summary: clip(summary, LIMITS.projectSummary), links, postedAs: posted?.id ?? null };
 }

@@ -1,21 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentEvent } from "../../../lib/agents/events";
-import { agentEventSchema, eventBatchSchema } from "../../../lib/agents/event-schema";
+import { agentEventSchema, DELIVERY_ID_PATTERN, eventBatchSchema } from "../../../lib/agents/event-schema";
 import { EventSender, MAX_BATCH_BYTES, TEXT_LIMITS } from "./sender";
 
-type Call = { url: string; auth: string | null; events: AgentEvent[] };
+type Call = { url: string; auth: string | null; events: AgentEvent[]; batchId?: string };
 
 function stub(statuses: Array<number | "network"> = []) {
   const calls: Call[] = [];
+  const attempts: Array<string | undefined> = [];
   const queue = [...statuses];
   const fetchStub = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const next = queue.shift() ?? 204;
+    const body = JSON.parse(String(init?.body));
+    attempts.push(body.batchId);
     if (next === "network") throw new Error("socket hang up");
     const headers = new Headers(init?.headers);
-    if (next < 300) calls.push({ url: String(url), auth: headers.get("authorization"), events: JSON.parse(String(init?.body)).events });
+    if (next < 300) calls.push({ url: String(url), auth: headers.get("authorization"), events: body.events, batchId: body.batchId });
     return new Response(null, { status: next });
   }) as unknown as typeof fetch;
-  return { fetchStub, calls };
+  return { fetchStub, calls, attempts };
 }
 
 const status = (verb: string): AgentEvent => ({ kind: "status", verb });
@@ -30,6 +33,35 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("EventSender", () => {
+  it("sends one batch id per delivery, the same on every retry, in the shape the app accepts", async () => {
+    const { fetchStub, calls, attempts } = stub([503, "network", 429]);
+    const s = sender(fetchStub);
+    s.push(status("a"));
+    await s.flush();
+    expect(attempts).toHaveLength(4);
+    expect(new Set(attempts).size).toBe(1);
+    expect(attempts[0]).toMatch(DELIVERY_ID_PATTERN);
+    expect(calls[0].batchId).toBe(attempts[0]);
+    expect(eventBatchSchema.safeParse({ batchId: attempts[0], events: calls[0].events }).success).toBe(true);
+  });
+
+  it("gives separate batches separate ids, and each half of a split batch its own", async () => {
+    const { fetchStub, calls, attempts } = stub([413]);
+    const s = sender(fetchStub);
+    for (let i = 0; i < 4; i++) s.push(status(`v${i}`));
+    await s.flush();
+    expect(calls).toHaveLength(2);
+    expect(new Set(attempts).size).toBe(3);
+    expect(calls[0].batchId).not.toBe(calls[1].batchId);
+    expect(attempts[0]).not.toBe(calls[0].batchId);
+
+    const next = stub();
+    const t2 = sender(next.fetchStub);
+    for (let i = 0; i < 60; i++) t2.push(status(`w${i}`));
+    await t2.flush();
+    expect(new Set(next.calls.map((c) => c.batchId)).size).toBe(next.calls.length);
+  });
+
   it("posts to <proxyUrl>/events with the run token, batched every 250 ms", async () => {
     const { fetchStub, calls } = stub();
     const s = sender(fetchStub);

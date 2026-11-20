@@ -6,10 +6,11 @@ import { Page } from "@/components/shell/page";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { toMemberPct } from "@/lib/agents/ledger";
-import { loadReadmeComparison } from "@/lib/agents/launch-kit";
+import { isPendingPr, loadReadmeComparison, signReadmePreview } from "@/lib/agents/launch-kit";
 import { loadRunPage } from "@/lib/agents/run-page";
-import { unifiedDiff } from "@/lib/agents/replay/diff";
+import { boundedUnifiedDiff } from "@/lib/agents/replay/diff";
 import { getGithubClient } from "@/lib/github/app";
+import type { ReadmeDiff } from "@/components/agents/launch-kit-results";
 
 export const metadata: Metadata = { title: "Build" };
 
@@ -22,11 +23,21 @@ export default async function RunPage(props: PageProps<"/build/[runId]">) {
   const { run, parent, remixOf, view, lastSeq, queue } = data;
 
   const kit = run.agent === "launch_kit" ? run.options?.launchKit : undefined;
-  let launchKit: { repo: string; prUrl: string | null; readme: { path: string; patch: string; additions: number; deletions: number; isNew: boolean } | null } | null = null;
+  let launchKit: { repo: string; prUrl: string | null; readme: ReadmeDiff | null } | null = null;
   if (kit) {
     const comparison = run.status === "done" ? await loadReadmeComparison(await getDb(), getGithubClient(), run, view.artifacts) : null;
-    const diff = comparison && unifiedDiff(comparison.path, comparison.before, comparison.after);
-    launchKit = { repo: kit.repo, prUrl: run.prUrl && run.prUrl !== "pending" ? run.prUrl : null, readme: comparison && diff ? { path: comparison.path, ...diff, isNew: comparison.before === null } : null };
+    const readme = !comparison
+      ? null
+      : comparison.unavailable
+        ? { unavailable: comparison.unavailable }
+        : {
+            path: comparison.path,
+            diff: boundedUnifiedDiff(comparison.path, comparison.before, comparison.after),
+            after: comparison.after,
+            isNew: comparison.before === null,
+            approval: signReadmePreview(run.id, comparison),
+          };
+    launchKit = { repo: kit.repo, prUrl: isPendingPr(run.prUrl) ? null : run.prUrl, readme };
   }
 
   const state: LiveState = {

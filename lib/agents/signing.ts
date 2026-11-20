@@ -3,11 +3,12 @@
  * only and no imports, so Cloudflare Workers can bundle this file directly (the Workers under cloudflare/ import it by relative path).
  *
  * A token is `v1.<scope>.<subject>.<expiresAtSeconds>.<hmac>`: "run" tokens let a sandbox talk to the proxy for one run,
- * "deploy" tokens let it upload one app (subject is the app slug), and "source" tokens only read the saved source of one app (what a remix copies). The key is AGENT_PROXY_SECRET. Subjects are ids and
- * slugs, which never contain a dot.
+ * "deploy" tokens let it upload one app, "source" tokens only read one app's saved source, and "artifact" tokens only
+ * read and write one Launch Kit run's files. The key is AGENT_PROXY_SECRET. Subjects are ids and slugs, which never
+ * contain a dot.
  */
 
-export type TokenScope = "run" | "deploy" | "source";
+export type TokenScope = "run" | "deploy" | "source" | "artifact";
 
 const encoder = new TextEncoder();
 

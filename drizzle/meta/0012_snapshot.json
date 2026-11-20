@@ -275,6 +275,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "remix_of_entry_id": {
+          "name": "remix_of_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "agent_run_status",

@@ -1,9 +1,9 @@
+import { isLaunchKitArtifactName } from "../../../lib/agents/limits";
 import { verifyBody, verifyToken } from "../../../lib/agents/signing";
 import { appUrl, contentTypeFor } from "./serve";
 import { isValidSlug } from "./slug";
 import {
   appPrefix,
-  ARTIFACT_NAME_PATTERN,
   artifactPrefix,
   json,
   listAll,
@@ -15,6 +15,7 @@ import {
   MAX_TOTAL_BYTES,
   normalizePath,
   privatePrefix,
+  PRUNE_GRACE_MS,
   problem,
   readLimited,
   sourceKey,
@@ -57,14 +58,14 @@ async function currentVersion(env: Env, slug: string): Promise<string | null> {
   return typeof version === "string" ? version : null;
 }
 
-/** Checks the bearer token (a deploy token, or also a source token where `readOnly` is set). A token for another app is a 403, a missing or bad one a 401. */
-async function checkDeployToken(request: Request, env: Env, slug: string, readOnly = false): Promise<Response | null> {
+async function checkToken(request: Request, env: Env, slug: string, scope: "deploy" | "source" | "artifact"): Promise<Response | null> {
   const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "");
+  const tokenScope = scope === "source" ? "deploy" : scope;
   const subject = match
-    ? ((await verifyToken(env.AGENT_PROXY_SECRET, match[1], "deploy")) ?? (readOnly ? await verifyToken(env.AGENT_PROXY_SECRET, match[1], "source") : null))
+    ? ((await verifyToken(env.AGENT_PROXY_SECRET, match[1], tokenScope)) ?? (scope === "source" ? await verifyToken(env.AGENT_PROXY_SECRET, match[1], "source") : null))
     : null;
-  if (!subject) return problem(401, "unauthorized", "The deploy token is missing, expired or not valid.");
-  if (subject !== slug) return problem(403, "wrong_app", "This deploy token is for a different app.");
+  if (!subject) return problem(401, "unauthorized", `The ${tokenScope} token is missing, expired or not valid.`);
+  if (subject !== slug) return problem(403, "wrong_app", `This ${tokenScope} token is for a different ${scope === "artifact" ? "run" : "app"}.`);
   return null;
 }
 
@@ -89,18 +90,27 @@ async function upload(request: Request, env: Env, slug: string, version: string,
 }
 
 /**
- * Deletes what a version other than the new one, the one before it and the one live right now holds under a prefix. The
- * live version is read again after listing, because another commit can have gone live since this one did: it must never
- * lose its files or its source to a commit that was already past that point. A failure here only leaves old files behind.
+ * Deletes the versions under a prefix that are old enough (`PRUNE_GRACE_MS`, counted from the newest file in the version)
+ * and are not the new version, the one before it or the one live right now. Age is what makes this safe without a lock:
+ * a version that is staged or has just gone live is younger than the grace period, and live.json is read again right
+ * before the delete for the one that has been live a long time. Nothing here is atomic, so what a race can leave behind
+ * is old files, never the live app. A failure only leaves old files behind too.
  */
-async function prune(env: Env, slug: string, prefix: string, version: string, previous: string | null): Promise<void> {
-  const listed = await listAll(env.APPS, prefix);
-  const keep = new Set([version, previous, await currentVersion(env, slug)]);
-  const stale = listed.filter((o) => {
+async function prune(env: Env, slug: string, prefix: string, version: string, previous: string | null, now = Date.now()): Promise<void> {
+  const newest = new Map<string, number>();
+  const keysOf = new Map<string, string[]>();
+  for (const o of await listAll(env.APPS, prefix)) {
     const name = o.key.slice(prefix.length);
-    return name !== "live.json" && !keep.has(name.split("/")[0]);
-  });
-  await deleteKeys(env, stale.map((o) => o.key));
+    if (name === "live.json") continue;
+    const owner = name.split("/")[0];
+    newest.set(owner, Math.max(newest.get(owner) ?? 0, o.uploaded.getTime()));
+    keysOf.set(owner, [...(keysOf.get(owner) ?? []), o.key]);
+  }
+  const old = [...newest].filter(([owner, at]) => now - at > PRUNE_GRACE_MS && owner !== version && owner !== previous).map(([owner]) => owner);
+  if (old.length === 0) return;
+  const live = await liveManifest(env, slug);
+  const doomed = old.filter((owner) => owner !== live?.version && owner !== live?.previous);
+  await deleteKeys(env, doomed.flatMap((owner) => keysOf.get(owner) ?? []));
 }
 
 async function commit(request: Request, env: Env, requestUrl: URL, slug: string, version: string): Promise<Response> {
@@ -188,7 +198,7 @@ export async function handleDeploy(request: Request, env: Env, requestUrl: URL, 
 
   if (route === "delete") return unpublish(request, env, slug);
 
-  const denied = await checkDeployToken(request, env, slug);
+  const denied = await checkToken(request, env, slug, "deploy");
   if (denied) return denied;
   if (!VERSION_PATTERN.test(version)) return problem(400, "invalid_version", "The version is not allowed.");
   if (route === "commit") return commit(request, env, requestUrl, slug, version);
@@ -215,7 +225,7 @@ export async function handleSource(request: Request, env: Env, rest: string): Pr
   if (parts.length > 2) return problem(404, "not_found", "There is nothing at this address.");
   const method = parts.length === 1 ? "GET" : "PUT";
   if (request.method !== method) return problem(405, "method_not_allowed", `Use ${method}.`, { allow: method });
-  const denied = await checkDeployToken(request, env, slug, method === "GET");
+  const denied = await checkToken(request, env, slug, method === "GET" ? "source" : "deploy");
   if (denied) return denied;
 
   if (method === "GET") {
@@ -240,16 +250,16 @@ export async function handleSource(request: Request, env: Env, rest: string): Pr
 }
 
 /**
- * A file a run made for its member. `rest` is "<slug>/<name>". PUT and GET both take the deploy token of that slug: the
- * runner writes with its own, and the app reads with one it mints for the member's request. Stored privately and expired after 30 days, so nothing
- * that serves an app can reach it, and removed with the app.
+ * A file a Launch Kit run made for its member. PUT and GET both take an artifact token for that run's slug: the runner
+ * writes with its own, and the app reads with one it mints for the member's request. Files are private, expire after 30
+ * days, and are removed by a signed delete.
  */
 export async function handleArtifact(request: Request, env: Env, rest: string): Promise<Response> {
   const [slug, name, ...extra] = rest.split("/");
   if (!isValidSlug(slug)) return problem(400, "invalid_slug", "The slug is not allowed.");
-  if (!name || extra.length > 0 || !ARTIFACT_NAME_PATTERN.test(name)) return problem(400, "invalid_name", "The file name is not allowed.");
+  if (extra.length > 0 || !isLaunchKitArtifactName(name)) return problem(400, "invalid_name", "The file name is not allowed.");
   if (request.method !== "PUT" && request.method !== "GET") return problem(405, "method_not_allowed", "Use GET or PUT.", { allow: "GET, PUT" });
-  const denied = await checkDeployToken(request, env, slug);
+  const denied = await checkToken(request, env, slug, "artifact");
   if (denied) return denied;
 
   const key = `${artifactPrefix(slug)}${name}`;

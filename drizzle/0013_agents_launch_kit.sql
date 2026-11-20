@@ -1,3 +1,8 @@
+CREATE TABLE "github_revocations" (
+	"installation_id" bigint PRIMARY KEY NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "github_installations" (
 	"user_id" uuid PRIMARY KEY NOT NULL,
 	"installation_id" bigint NOT NULL,

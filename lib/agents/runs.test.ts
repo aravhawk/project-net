@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { agentRequests, agentRuns, users } from "@/lib/db/schema";
+import { agentEventBatches, agentEvents, agentRequests, agentRuns, users } from "@/lib/db/schema";
 import { getAllowance } from "./ledger";
 import { authorizeRequest, poolIsBusy, recordRequest } from "./metering";
 import type { AgentEvent } from "./events";
@@ -222,6 +222,45 @@ describe("events", () => {
     await ingestEvents(db, run.id, batch);
     await ingestEvents(db, run.id, batch);
     expect((await readEvents(db, run.id)).map((e) => e.seq)).toHaveLength(8);
+  });
+
+  describe("per-run bounds", () => {
+    const failedWith = { status: "failed", error: "The build went past its limits and was stopped." };
+
+    it("stops a run that passes its step cap, but lets the batch that finishes it through", async () => {
+      const user = await makeUser(db);
+      const run = await startRun(user.id);
+      await db.update(agentRuns).set({ stepCount: 120 }).where(eq(agentRuns.id, run.id));
+      await ingestEvents(db, run.id, [{ kind: "done", liveUrl: "https://study.example.com/" }]);
+      expect((await getRun(db, user.id, run.id))?.status).toBe("done");
+      const other = await startRun(user.id);
+      await db.update(agentRuns).set({ stepCount: 120 }).where(eq(agentRuns.id, other.id));
+      expect(await ingestEvents(db, other.id, [{ kind: "status", verb: "More work" }])).toEqual({ accepted: 1, finished: true });
+      expect(await getRun(db, user.id, other.id)).toMatchObject(failedWith);
+      expect((await readEvents(db, other.id)).map((e) => e.event.kind)).toEqual(["error"]);
+    });
+
+    it("stops a run that stores too many events or too many bytes", async () => {
+      const user = await makeUser(db);
+      const many = await startRun(user.id);
+      await db.insert(agentEvents).values(Array.from({ length: 5000 }, (_, i) => ({ runId: many.id, seq: i + 1, kind: "status", payload: { verb: "x" } })));
+      await ingestEvents(db, many.id, [{ kind: "status", verb: "one more" }]);
+      expect(await getRun(db, user.id, many.id)).toMatchObject(failedWith);
+
+      const big = await startRun(user.id);
+      const payload = { text: "x".repeat(11 * 1024 * 1024) };
+      await db.insert(agentEvents).values([1, 2].map((seq) => ({ runId: big.id, seq, kind: "log", payload })));
+      await ingestEvents(db, big.id, [{ kind: "status", verb: "one more" }]);
+      expect(await getRun(db, user.id, big.id)).toMatchObject(failedWith);
+    });
+
+    it("forgets a finished run's batch ids", async () => {
+      const user = await makeUser(db);
+      const run = await startRun(user.id);
+      await ingestEvents(db, run.id, [{ kind: "status", verb: "a" }], new Date(), "batch-0001-aaaa");
+      await ingestEvents(db, run.id, [{ kind: "done" }], new Date(), "batch-0002-bbbb");
+      expect(await db.select().from(agentEventBatches).where(eq(agentEventBatches.runId, run.id))).toHaveLength(0);
+    });
   });
 
   it("drops events for queued, cancelled and finished runs", async () => {

@@ -3,6 +3,8 @@
 export interface R2ObjectLike {
   key: string;
   size: number;
+  /** When the object was last written. */
+  uploaded: Date;
 }
 
 export interface R2ObjectBodyLike extends R2ObjectLike {
@@ -46,12 +48,18 @@ export interface LiveManifest {
   deployedAt: string;
 }
 
+/**
+ * Versions are deleted only once everything in them is older than this. The longest run is 25 minutes, so a version still
+ * being staged or just committed is always younger, and a commit that read the live version long ago can never delete one
+ * that became live since.
+ */
+export const PRUNE_GRACE_MS = 60 * 60 * 1000;
+
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 export const MAX_FILES = 500;
 export const MAX_SOURCE_BYTES = 5 * 1024 * 1024;
 export const MAX_ARTIFACT_BYTES = 8 * 1024 * 1024;
-export const ARTIFACT_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,59}$/;
 export const VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export const appPrefix = (slug: string) => `apps/${slug}/`;

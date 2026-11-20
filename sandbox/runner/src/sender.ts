@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { AgentEvent } from "../../../lib/agents/events";
 
 export const MAX_EVENTS_PER_BATCH = 50;
@@ -142,8 +143,11 @@ export class EventSender {
   private async deliver(batch: AgentEvent[]): Promise<void> {
     const startedAt = this.o.now();
     let delay = this.o.retryDelayMs;
+    // One id for this delivery, sent again unchanged on every retry, so the app stores the batch once even when an answer
+    // was lost. A batch split after a 413 is two new deliveries and each gets its own.
+    const batchId = randomUUID();
     for (;;) {
-      const outcome = await this.post(batch);
+      const outcome = await this.post(batch, batchId);
       if (outcome === "ok") {
         this.sent.push(...batch);
         return;
@@ -164,12 +168,12 @@ export class EventSender {
     }
   }
 
-  private async post(batch: AgentEvent[]): Promise<"ok" | "retry" | "refused" | "too_large"> {
+  private async post(batch: AgentEvent[], batchId: string): Promise<"ok" | "retry" | "refused" | "too_large"> {
     try {
       const res = await this.fetchImpl(`${this.options.proxyUrl.replace(/\/+$/, "")}/events`, {
         method: "POST",
         headers: { authorization: `Bearer ${this.options.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ events: batch }),
+        body: JSON.stringify({ batchId, events: batch }),
       });
       await res.arrayBuffer().catch(() => undefined);
       if (res.ok) return "ok";

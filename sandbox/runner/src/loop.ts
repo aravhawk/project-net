@@ -72,8 +72,11 @@ export type LoopPrompts = {
   rescue: (input: { reason: string; recent: string[]; doneSteps: string[]; buildOutput?: string }) => string;
 };
 
+export type LoopRole = "build" | "read" | "write";
+
 export type LoopOptions = {
   mode: "build" | "edit";
+  initialRole?: LoopRole;
   request: string;
   steps: PlanStep[];
   createSession: CreateSession;
@@ -91,7 +94,7 @@ export type LoopOptions = {
 };
 
 /**
- * The build loop (docs/agents.md section 3): a Pi session with the `build` role that works through the plan, with the
+ * The build loop (docs/agents.md section 3): a Pi session (role `build` by default) that works through the plan, with the
  * guard watching every tool call. A loop (the same call three times, or fifteen calls with no file changed) hands the work to
  * a fresh `rescue` session, once for the whole run; a hit cap, a second loop or a model that refuses stops the run with a
  * `RunFailure` whose message is for the member. Later prompts (build fixes) go to whichever session is current.
@@ -114,7 +117,7 @@ export class AgentLoop {
     return this.budget.used;
   }
 
-  private async open(role: "build" | "rescue", systemPrompt: string): Promise<Live> {
+  private async open(role: LoopRole | "rescue", systemPrompt: string): Promise<Live> {
     const handle = await this.o.createSession({ role, systemPrompt, tools: TOOLS, completeStep: (id) => this.tracker.complete(id) });
     const mapper = new PiEventMapper({
       emit: this.o.emit,
@@ -185,7 +188,7 @@ export class AgentLoop {
   async start(): Promise<void> {
     this.tracker.begin();
     const system = this.o.prompts?.system ?? (this.o.mode === "build" ? buildSystemPrompt(this.o.steps) : editSystemPrompt(this.o.steps));
-    this.live = await this.open("build", system);
+    this.live = await this.open(this.o.initialRole ?? "build", system);
     await this.settle(await this.drive(this.live, this.o.prompts?.user ?? buildUserPrompt(this.o.mode, this.o.request)), {});
   }
 

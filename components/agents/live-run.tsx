@@ -97,7 +97,7 @@ export function LiveRun({
 
   const shown = useMemo<RunView>(() => {
     // A change or a remix starts from an app that is already live, so its preview shows that app until the new one is up, and a finished run shows its own live address.
-    const base = withPreviewUrl(view, parent?.liveUrl ?? remixOf?.liveUrl ?? null);
+    const base = withPreviewUrl(view, parent?.liveUrl ?? remixOf?.liveUrl ?? null, state.status);
     if ((state.status !== "failed" && state.status !== "cancelled") || view.terminal === "error") return base;
     const message = state.status === "cancelled" ? "You stopped this build." : (state.error ?? "The build stopped before it finished.");
     return applyEvent(base, { kind: "error", message, retryable: true });
