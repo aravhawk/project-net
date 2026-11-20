@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { agentEvents, agentRuns, entries, spaces, type AgentRun } from "@/lib/db/schema";
+import { agentEvents, agentRuns, entries, spaces, users, type AgentRun } from "@/lib/db/schema";
 import { fakeGithubClient, FAKE_ACCOUNT } from "@/lib/github/fake";
 import { saveConnection } from "./launch-kit";
 import { recordRequest } from "./metering";
@@ -224,6 +224,25 @@ describe("startPortfolio", () => {
     expect(await db.select().from(agentRuns)).toEqual([]);
     expect(never).not.toHaveBeenCalled();
     expect(await db.select().from(agentEvents)).toEqual([]);
+  });
+});
+
+describe("resuming a queued draft for a member who is no longer eligible", () => {
+  it.each([
+    ["suspended", { status: "suspended" as const }],
+    ["banned", { status: "banned" as const }],
+    ["asked to delete the account", { deletionRequestedAt: new Date() }],
+  ])("sends nothing and fails the run when the owner is %s", async (_name, change) => {
+    const me = await makeUser(db);
+    const a = await entry(me.id);
+    const run = await createRun(db, me.id, { agent: "portfolio", prompt: "Resume bullets", options: { portfolio: { format: "resume", entryIds: [a.id], target: null } } });
+    await db.update(users).set(change).where(eq(users.id, me.id));
+    const dispatch = vi.fn();
+    expect(await resumeQueuedPortfolios(db, null, dispatch)).toEqual({ started: 1 });
+    expect(dispatch).not.toHaveBeenCalled();
+    const [failed] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+    expect(failed).toMatchObject({ status: "failed", error: expect.stringContaining("no longer active") });
+    expect(failed.usagePct).toBe(0);
   });
 });
 

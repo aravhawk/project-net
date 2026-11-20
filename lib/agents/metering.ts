@@ -80,25 +80,28 @@ export function reportedPct(allowance: number | null): number | null {
   return allowance === null ? null : allowanceToPct(allowance);
 }
 
+/** A member may start or continue agent work while active and without a pending account deletion request, the same rule as `requireActiveMember`. */
+export const memberMayBuild = (member: { status: string | null; deletionRequestedAt: Date | null }) => member.status === "active" && !member.deletionRequestedAt;
+
 export type Authorization =
   | { allowed: true; route: ReturnType<typeof getModel> }
   | { allowed: false; reason: "run_ended" | "ineligible" | "month" | "week"; message: string };
 
 /**
  * Asked by the LLM proxy before every model call. A call is refused when the run is no longer active (finished or
- * cancelled), the member is no longer active (suspended, banned or deleted), or the member has spent their month or
+ * cancelled), the member is no longer active (suspended, banned or deleted) or has asked to delete their account, or the member has spent their month or
  * week. A call already authorized may finish, so a member is never charged for a response they cannot use.
  */
 export async function authorizeRequest(db: Db, runId: string, role: Role, now = new Date()): Promise<Authorization> {
   const [run] = await db
-    .select({ userId: agentRuns.userId, status: agentRuns.status, ownerStatus: users.status })
+    .select({ userId: agentRuns.userId, status: agentRuns.status, ownerStatus: users.status, ownerDeletionRequestedAt: users.deletionRequestedAt })
     .from(agentRuns)
     .leftJoin(users, eq(users.id, agentRuns.userId))
     .where(eq(agentRuns.id, runId));
   if (!run || (run.status !== "running" && run.status !== "needs_input")) {
     return { allowed: false, reason: "run_ended", message: "This run has ended." };
   }
-  if (run.ownerStatus !== "active") return { allowed: false, reason: "ineligible", message: "This account can no longer build." };
+  if (!memberMayBuild({ status: run.ownerStatus, deletionRequestedAt: run.ownerDeletionRequestedAt })) return { allowed: false, reason: "ineligible", message: "This account can no longer build." };
   const allowance = await getAllowance(db, run.userId, now);
   if (allowance.blocked === "month") return { allowed: false, reason: "month", message: "Your usage for this month is spent." };
   if (allowance.blocked === "week") return { allowed: false, reason: "week", message: "Your usage for this week is spent." };

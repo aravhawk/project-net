@@ -163,6 +163,13 @@ describe("metering", () => {
     expect(await authorizeRequest(db, run.id, "build", OFF_PEAK)).toMatchObject({ allowed: false, reason: "ineligible" });
   });
 
+  it("refuses further calls once the owner has asked to delete their account", async () => {
+    const user = await makeUser(db);
+    const run = await startRun(user.id);
+    await db.update(users).set({ deletionRequestedAt: new Date() }).where(eq(users.id, user.id));
+    expect(await authorizeRequest(db, run.id, "build", OFF_PEAK)).toMatchObject({ allowed: false, reason: "ineligible" });
+  });
+
   it("flags a busy pool above 16 percent in five hours", async () => {
     const user = await makeUser(db);
     const run = await startRun(user.id);
