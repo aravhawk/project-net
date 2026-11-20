@@ -108,7 +108,19 @@ export function RunSurface({
         </div>
       </div>
 
-      <div role="tablist" aria-label="Run sections" className="grid grid-cols-3 border-b border-rule lg:hidden">
+      <div
+        role="tablist"
+        aria-label="Run sections"
+        className="grid grid-cols-3 border-b border-rule lg:hidden"
+        onKeyDown={(e) => {
+          const at = TABS.findIndex((t) => t.id === tab);
+          const next = { ArrowRight: (at + 1) % TABS.length, ArrowLeft: (at - 1 + TABS.length) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key];
+          if (next === undefined) return;
+          e.preventDefault();
+          setTab(TABS[next].id);
+          document.getElementById(`run-tab-${TABS[next].id}`)?.focus();
+        }}
+      >
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -116,6 +128,7 @@ export function RunSurface({
             role="tab"
             id={`run-tab-${t.id}`}
             aria-selected={tab === t.id}
+            tabIndex={tab === t.id ? 0 : -1}
             aria-controls={`run-panel-${t.id}`}
             onClick={() => setTab(t.id)}
             data-haptic="selection"

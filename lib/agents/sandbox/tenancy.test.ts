@@ -59,6 +59,12 @@ describe("addTenantScript", () => {
     expect(bashSyntaxOk(script)).toBe(true);
   });
 
+  it("fails when /proc is not hidden from other tenants instead of carrying on", () => {
+    expect(script).toContain("grep -Eq 'hidepid=(2|invisible)' /proc/mounts ||");
+    expect(script).toMatch(/hidepid is not active[^\n]*exit 1/);
+    expect(bashSyntaxOk(script)).toBe(true);
+  });
+
   it("creates an unprivileged user with a private home and no sudo", () => {
     expect(script).toContain("set -eu");
     expect(script).toContain(`useradd --create-home --home-dir '${t.home}' --shell /bin/bash --user-group '${t.user}'`);
@@ -116,13 +122,10 @@ describe("removeTenantScript", () => {
 });
 
 describe("tenantEnv", () => {
-  it("holds the run token and the basics, and nothing that looks like a secret", () => {
+  it("holds the basics and no secret, the run token least of all", () => {
     const t = describeTenant("run-0001-abcd", 1);
-    const env = tenantEnv(t, "v1.run.abc.123.sig");
-    expect(Object.keys(env).sort()).toEqual(
-      ["HOME", "LOGNAME", "PATH", "PN_PORT_END", "PN_PORT_START", "PN_RUN_TOKEN", "PORT", "USER"].sort(),
-    );
-    expect(env.PN_RUN_TOKEN).toBe("v1.run.abc.123.sig");
+    const env = tenantEnv(t);
+    expect(Object.keys(env).sort()).toEqual(["HOME", "LOGNAME", "PATH", "PN_PORT_END", "PN_PORT_START", "PORT", "USER"].sort());
     expect(env.PORT).toBe("3100");
   });
 });
@@ -151,7 +154,7 @@ describe("runAsTenantCommand", () => {
   }
 
   it("runs as the tenant, from its working directory, with a cleared environment", () => {
-    const argv = argvOf(runAsTenantCommand(tenant, "npm install", { runToken: "tok" }));
+    const argv = argvOf(runAsTenantCommand(tenant, "npm install"));
     expect(argv.slice(0, 9)).toEqual([
       "--nproc=512",
       "--nofile=4096",
@@ -165,23 +168,30 @@ describe("runAsTenantCommand", () => {
     ]);
     expect(argv.slice(-3)).toEqual(["/bin/bash", "-c", `cd '${tenant.workdir}' && npm install`]);
     const env = argv.slice(9, -3);
-    expect(env).toContain("PN_RUN_TOKEN=tok");
+    expect(env.some((entry) => entry.startsWith("PN_RUN_TOKEN"))).toBe(false);
     expect(env).toContain(`HOME=${tenant.home}`);
     expect(env.every((entry) => /^[A-Z_]+=/.test(entry))).toBe(true);
   });
 
   it("keeps a hostile command and hostile values inside single arguments", () => {
     const evil = "x'; touch pwned; echo '";
-    const token = "tok'$(touch pwned)`touch pwned`";
-    const argv = argvOf(runAsTenantCommand(tenant, evil, { runToken: token, env: { EXTRA: "a b; touch pwned" } }));
+    const argv = argvOf(runAsTenantCommand(tenant, evil, { env: { EXTRA: "a b; touch pwned" } }));
     expect(argv.at(-1)).toBe(`cd '${tenant.workdir}' && ${evil}`);
-    expect(argv).toContain(`PN_RUN_TOKEN=${token}`);
     expect(argv).toContain("EXTRA=a b; touch pwned");
     expect(existsSync(path.join(dir, "pwned"))).toBe(false);
   });
 
+  it("reads the run token from its private file inside the tenant's shell, never from the command line", () => {
+    const wrapped = runAsTenantCommand(tenant, "pn-runner run.json", { withRunToken: true });
+    const file = `${tenant.home}/.pn-run-token`;
+    const argv = argvOf(wrapped);
+    expect(argv.at(-1)).toBe(`cd '${tenant.workdir}' && export PN_RUN_TOKEN="$(cat '${file}')" && rm -f '${file}' && pn-runner run.json`);
+    expect(wrapped).not.toContain("v1.run");
+    expect(argv.slice(9, -3).some((entry) => entry.startsWith("PN_RUN_TOKEN"))).toBe(false);
+  });
+
   it("refuses an environment name that could inject", () => {
-    expect(() => runAsTenantCommand(tenant, "ls", { runToken: "t", env: { "A=B; touch pwned #": "x" } })).toThrow(
+    expect(() => runAsTenantCommand(tenant, "ls", { env: { "A=B; touch pwned #": "x" } })).toThrow(
       /environment variable name/,
     );
   });
