@@ -16,3 +16,6 @@ FROM "agent_runs"
 WHERE "app_slug" IS NOT NULL AND "agent" <> 'launch_kit'
 ORDER BY "app_slug", "created_at" ASC
 ON CONFLICT ("slug") DO NOTHING;
+--> statement-breakpoint
+-- A run's title is now only a name the member chose; before, it also held the request cut at 80 characters when no name was given.
+UPDATE "agent_runs" SET "title" = NULL WHERE "title" = "prompt" OR "title" = left("prompt", 77) || '...';

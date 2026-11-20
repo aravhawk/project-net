@@ -5,7 +5,7 @@ import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
 import { agentEvents, agentRuns } from "@/lib/db/schema";
 import { getPublishDraft, loadRunPage } from "./run-page";
-import { chosenRunTitle, createRun, ingestEvents } from "./runs";
+import { createRun, ingestEvents } from "./runs";
 
 let db: Db;
 beforeEach(async () => {
@@ -90,15 +90,24 @@ describe("getPublishDraft", () => {
     await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, run.id));
     expect((await getPublishDraft(db, user.id, run.id))?.title).toBe("My chosen name");
 
-    const edit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: run.id, title: chosenRunTitle(run) ?? undefined }, NOW);
+    const edit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: run.id, title: run.title ?? undefined }, NOW);
     await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, edit.id));
     expect((await getPublishDraft(db, user.id, edit.id))?.title).toBe("My chosen name");
 
     const unnamed = await finishedRun(user.id, "a habit tracker");
-    expect(chosenRunTitle(unnamed)).toBeNull();
-    const unnamedEdit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it blue", parentRunId: unnamed.id, title: chosenRunTitle(unnamed) ?? undefined }, NOW);
+    expect(unnamed.title).toBeNull();
+    const unnamedEdit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it blue", parentRunId: unnamed.id, title: unnamed.title ?? undefined }, NOW);
     await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, unnamedEdit.id));
     expect((await getPublishDraft(db, user.id, unnamedEdit.id))?.title).toBe("make it blue");
+  });
+
+  it("keeps a name that is the same text as the request, through an edit", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "Study timer", title: "Study timer", appSlug: "study-timer" }, NOW);
+    expect(run.title).toBe("Study timer");
+    const edit = await createRun(db, user.id, { agent: "ship_it", prompt: "Make the timer red", parentRunId: run.id, title: run.title ?? undefined }, NOW);
+    await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, edit.id));
+    expect((await getPublishDraft(db, user.id, edit.id))?.title).toBe("Study timer");
   });
 
   it("leaves out links that are not https, cuts long titles and refuses unfinished or foreign runs", async () => {

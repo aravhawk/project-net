@@ -23,12 +23,6 @@ import { isPeak, nextOffPeak } from "./peak";
 export const ACTIVE_STATUSES = ["queued", "running", "needs_input"] as const;
 export const TERMINAL_STATUSES = ["done", "failed", "cancelled"] as const;
 
-/** The title a run gets when the member did not name it: the request, cut at 80 characters. */
-export const defaultRunTitle = (prompt: string): string => (prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt);
-
-/** The name a member gave a run, or null when its title is only the request. */
-export const chosenRunTitle = (run: Pick<AgentRun, "title" | "prompt">): string | null => (run.title && run.title !== defaultRunTitle(run.prompt) ? run.title : null);
-
 export type NewRun = {
   agent: AgentRun["agent"];
   prompt: string;
@@ -84,7 +78,7 @@ export async function createRun(db: Db, userId: string, input: NewRun, now = new
         entryId: input.entryId ?? null,
       remixOfEntryId: input.remixOfEntryId ?? null,
         prompt,
-        title: input.title ?? defaultRunTitle(prompt),
+        title: input.title ?? null,
         repoUrl: input.repoUrl ?? null,
         options: input.options ?? null,
         peak,

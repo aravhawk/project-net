@@ -28,7 +28,7 @@ describe("createRun", () => {
   it("queues a run with an estimate and a title", async () => {
     const user = await makeUser(db);
     const run = await createRun(db, user.id, { agent: "ship_it", prompt: "  a study timer  " }, OFF_PEAK);
-    expect(run).toMatchObject({ status: "queued", prompt: "a study timer", title: "a study timer", peak: false, scheduledFor: null });
+    expect(run).toMatchObject({ status: "queued", prompt: "a study timer", title: null, peak: false, scheduledFor: null });
     expect(run.estimateLowPct).toBeCloseTo(0.0675);
     expect(run.estimateHighPct).toBeCloseTo(0.135);
   });
