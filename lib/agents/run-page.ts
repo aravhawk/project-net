@@ -7,7 +7,7 @@ import { and, desc, eq, isNull, max } from "drizzle-orm";
 import { agentEvents, entries } from "@/lib/db/schema";
 import { LIMITS } from "@/lib/entries/limits";
 import { findRemixOrigin, findRemixRoot } from "./remix";
-import { chosenRunTitle, getQueueInfo, getRun, readEvents, type QueueInfo } from "./runs";
+import { getQueueInfo, getRun, readEvents, type QueueInfo } from "./runs";
 
 const PAGE = 500;
 const MAX_EVENTS = 5000;
@@ -76,9 +76,8 @@ export async function getPublishDraft(db: DbOrTx, userId: string, runId: string)
     .orderBy(desc(agentEvents.seq))
     .limit(1);
   const summary = typeof done?.payload.summary === "string" ? done.payload.summary : run.prompt;
-  const chosen = chosenRunTitle(run);
-  let title = clip(chosen ?? run.prompt, LIMITS.title);
-  const root = chosen ? null : await findRemixRoot(db, run);
+  let title = clip(run.title ?? run.prompt, LIMITS.title);
+  const root = run.title ? null : await findRemixRoot(db, run);
   if (root?.parentRunId) {
     const origin = await findRemixOrigin(db, userId, root.parentRunId);
     if (origin?.title) title = clip(`${origin.title}, remixed`, LIMITS.title);
