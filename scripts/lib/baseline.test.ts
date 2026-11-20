@@ -72,7 +72,7 @@ describe("baselineJournal", () => {
     expect(await baselineJournal(sqlFor(db), FULL)).toBe("0009_invite_reset");
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     expect((await db.query("select id from users where handle = 'gone_leaf'")).rows).toHaveLength(0);
-    expect(await journalRows(db)).toBe(3); // baseline row, 0010 and 0011
+    expect(await journalRows(db)).toBe(4); // baseline row, 0010, 0011 and 0012
   });
 
   it("activates members left pending when 0004 runs", async () => {
