@@ -25,8 +25,10 @@ import {
   tagFollows,
   uploads,
   githubInstallations,
+  buildWeekends,
   weekendEntries,
   weekendMembers,
+  weekendRooms,
   usageLedger,
   users,
   verifications,
@@ -79,9 +81,11 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
     listPushDevices(db, userId),
   ]);
 
-  const [weekendRows, weekendEntryRows] = await Promise.all([
+  const [weekendRows, weekendEntryRows, ownRoomRows, ownWeekendRows] = await Promise.all([
     db.select().from(weekendMembers).where(eq(weekendMembers.userId, userId)).orderBy(asc(weekendMembers.joinedAt)),
     db.select().from(weekendEntries).where(eq(weekendEntries.userId, userId)).orderBy(asc(weekendEntries.createdAt)),
+    db.select().from(weekendRooms).where(eq(weekendRooms.createdBy, userId)).orderBy(asc(weekendRooms.createdAt)),
+    db.select().from(buildWeekends).where(eq(buildWeekends.createdBy, userId)).orderBy(asc(buildWeekends.createdAt)),
   ]);
   const [agentRunRows, ledgerRows, agentCallRows, githubRow] = await Promise.all([
     db.select().from(agentRuns).where(eq(agentRuns.userId, userId)).orderBy(asc(agentRuns.createdAt)),
@@ -187,6 +191,17 @@ export async function buildAccountExport(db: Db, userId: string, now = new Date(
       buildWeekends: {
         joined: weekendRows.map((w) => ({ weekendId: w.weekendId, roomId: w.roomId, joinedAt: iso(w.joinedAt) })),
         entries: weekendEntryRows.map((e) => ({ weekendId: e.weekendId, entryId: e.entryId, roomId: e.roomId, enteredAt: iso(e.createdAt) })),
+        // What the member wrote, whether or not they are still in the room or weekend.
+        roomsCreated: ownRoomRows.map((r) => ({ id: r.id, weekendId: r.weekendId, name: r.name, createdAt: iso(r.createdAt) })),
+        weekendsScheduled: ownWeekendRows.map((w) => ({
+          id: w.id,
+          theme: w.theme,
+          brief: w.brief,
+          startsAt: iso(w.startsAt),
+          endsAt: iso(w.endsAt),
+          votingEndsAt: iso(w.votingEndsAt),
+          createdAt: iso(w.createdAt),
+        })),
       },
       usage: ledgerRows.map((l) => ({ period: l.period, grantedPct: l.grantedPct, bonusPct: l.bonusPct, usedPct: l.usedPct })),
       runs: agentRunRows.map((r) => ({

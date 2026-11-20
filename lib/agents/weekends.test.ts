@@ -7,6 +7,7 @@ import { auditLog, blocks, buildWeekends, entries, notifications, reserveGrants,
 vi.mock("@/lib/identity/screening", () => ({ screenText: () => ({ severity: "clean", matches: [] }) }));
 
 import { deleteAccountNow } from "@/lib/account/deletion";
+import { buildAccountExport } from "@/lib/account/export";
 import { createEntry } from "@/lib/entries/service";
 import { setSignal } from "@/lib/entries/social";
 import { makeUser } from "@/test/membership";
@@ -541,5 +542,169 @@ describe("erasing a leading author", () => {
       [3, 1, 0.2],
     ]);
     expect((await db.select().from(reserveGrants))[0].grantedPct).toBeCloseTo(1, 6);
+  });
+});
+
+describe("serialized writes", () => {
+  /** Runs `before` inside the first transaction a call opens, ahead of its callback: the moment another request could slip in. */
+  async function beforeTransaction<T>(before: (tx: Parameters<Parameters<Db["transaction"]>[0]>[0]) => Promise<void>, fn: () => Promise<T>): Promise<T> {
+    const original = db.transaction.bind(db);
+    let fired = false;
+    const spy = vi.spyOn(db, "transaction").mockImplementation(((cb: Parameters<Db["transaction"]>[0], cfg?: Parameters<Db["transaction"]>[1]) => {
+      if (fired) return original(cb, cfg);
+      fired = true;
+      return original(async (tx) => {
+        await before(tx);
+        return cb(tx);
+      }, cfg);
+    }) as unknown as typeof db.transaction);
+    try {
+      return await fn();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  async function lockLog<T>(fn: () => Promise<T>): Promise<string[]> {
+    const log: string[] = [];
+    const original = db.transaction.bind(db);
+    const spy = vi.spyOn(db, "transaction").mockImplementation(((cb: Parameters<Db["transaction"]>[0], cfg?: Parameters<Db["transaction"]>[1]) =>
+      original(async (tx) => {
+        const execute = tx.execute.bind(tx);
+        tx.execute = ((q: SQLWrapper) => {
+          log.push(JSON.stringify((q as SQL).queryChunks));
+          return execute(q);
+        }) as typeof tx.execute;
+        return cb(tx);
+      }, cfg)) as unknown as typeof db.transaction);
+    try {
+      await fn();
+    } finally {
+      spy.mockRestore();
+    }
+    return log.filter((q) => q.includes("pg_advisory_xact_lock"));
+  }
+
+  it("refuses a join or a room from a member erased while the request waited", async () => {
+    const w = await building();
+    const a = await mkUser("ada");
+    const b = await mkUser("bob");
+    const erase = (id: string) => async (tx: Parameters<Parameters<typeof beforeTransaction>[0]>[0]) => void (await tx.update(users).set({ status: "deleted" }).where(eq(users.id, id)));
+    await expect(beforeTransaction(erase(a.id), () => createRoom(db, a.id, w.id, "Ghost room"))).rejects.toThrow(/active members/);
+    await expect(beforeTransaction(erase(b.id), () => joinWeekend(db, b.id, w.id))).rejects.toThrow(/active members/);
+    expect(await db.select().from(weekendRooms)).toHaveLength(0);
+    expect(await db.select().from(weekendMembers)).toHaveLength(0);
+  });
+
+  it("checks for members while removing a weekend, so a join that lands first keeps it", async () => {
+    const w = await building();
+    const a = await mkUser("ada");
+    const join = async (tx: Parameters<Parameters<typeof beforeTransaction>[0]>[0]) => void (await tx.insert(weekendMembers).values({ weekendId: w.id, userId: a.id }));
+    await expect(beforeTransaction(join, () => deleteWeekend(db, adminId, w.id))).rejects.toThrow(/stays on record/);
+    expect(await db.select().from(buildWeekends)).toHaveLength(1);
+  });
+
+  it("locks the weekend for withdrawing an entry and for settling it", async () => {
+    const w = await building();
+    const a = await mkUser("ada");
+    await joinWeekend(db, a.id, w.id);
+    expect((await lockLog(() => withdrawEntry(db, a.id, w.id))).length).toBeGreaterThan(0);
+    const log = await lockLog(() => settleWeekend(db, w.id, after(w)));
+    expect(log[0]).toContain(w.id);
+  });
+
+  it("locks every weekend an erased member has a place, an entry or a Signal in", async () => {
+    const w = await building();
+    const [ada, voter] = [await mkUser("ada"), await mkUser("v1")];
+    await joinWeekend(db, ada.id, w.id);
+    const e = await publish(ada, "Ada app");
+    await submitEntry(db, ada.id, w.id, e);
+    await db.insert(signals).values({ entryId: e, userId: voter.id });
+    const founder = await makeUser(db, { role: "founder" });
+    const deps = { deleteObject: async () => {}, deleteIdentity: async () => {}, deleteApp: async () => {} };
+    expect((await lockLog(() => deleteAccountNow(db, founder.id, voter.id, deps))).some((q) => q.includes(w.id))).toBe(true);
+  });
+
+  it("judges the deadline by the clock after the lock, not before it", async () => {
+    const w = await building();
+    const a = await mkUser("ada");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(w.endsAt.getTime() - 1000));
+      const original = db.transaction.bind(db);
+      const spy = vi.spyOn(db, "transaction").mockImplementation(((cb: Parameters<Db["transaction"]>[0], cfg?: Parameters<Db["transaction"]>[1]) =>
+        original(async (tx) => {
+          const execute = tx.execute.bind(tx);
+          tx.execute = (async (q: SQLWrapper) => {
+            const res = await execute(q);
+            vi.setSystemTime(new Date(w.endsAt.getTime() + 1000));
+            return res;
+          }) as typeof tx.execute;
+          return cb(tx);
+        }, cfg)) as unknown as typeof db.transaction);
+      try {
+        await expect(joinWeekend(db, a.id, w.id)).rejects.toThrow(/until building ends/);
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await db.select().from(weekendMembers)).toHaveLength(0);
+  });
+});
+
+describe("rosters and the reward month", () => {
+  it("hides members who are deleting, blocked or suspended from rooms and credits, but still counts their places", async () => {
+    const w = await building();
+    const [ada, bob, cy, di, viewer] = await Promise.all(["ada", "bob", "cy", "di", "viewer"].map((h) => mkUser(h)));
+    const { roomId } = await createRoom(db, ada.id, w.id, "Full room");
+    for (const u of [bob, cy, di]) await joinWeekend(db, u.id, w.id, roomId);
+    const e = await publish(ada, "Room app");
+    await submitEntry(db, ada.id, w.id, e);
+    await db.update(users).set({ deletionRequestedAt: new Date() }).where(eq(users.id, bob.id));
+    await db.update(users).set({ status: "suspended" }).where(eq(users.id, cy.id));
+    await db.insert(blocks).values({ userId: viewer.id, blockedId: di.id });
+    const view = await loadWeekend(db, w.id, { id: viewer.id, staff: false });
+    expect(view?.rooms[0].members.map((m) => m.handle)).toEqual(["ada"]);
+    expect(view?.rooms[0].full).toBe(true);
+    expect(view?.entries[0].team.map((m) => m.handle)).toEqual(["ada"]);
+    for (const v of [await mkUser("v1")]) await db.insert(signals).values({ entryId: e, userId: v.id });
+    await settleWeekend(db, w.id, after(w));
+    const [past] = await loadArchive(db, { id: viewer.id, staff: false }, 10, after(w));
+    expect(past.winners[0].team.map((m) => m.handle)).toEqual(["ada"]);
+  });
+
+  it("pays from the month voting closed in when the job runs after the month changes", async () => {
+    const [w] = await db
+      .insert(buildWeekends)
+      .values({ theme: "Edge", brief: "Build something at the edge.", startsAt: new Date("2026-11-27T12:00:00Z"), endsAt: new Date("2026-11-29T12:00:00Z"), votingEndsAt: new Date("2026-11-30T23:59:00Z"), createdBy: adminId })
+      .returning();
+    const ada = await mkUser("ada");
+    const voter = await mkUser("v1");
+    const e = await publish(ada, "Edge app");
+    await db.insert(weekendMembers).values({ weekendId: w.id, userId: ada.id });
+    await db.insert(weekendEntries).values({ entryId: e, weekendId: w.id, userId: ada.id });
+    await db.insert(signals).values({ entryId: e, userId: voter.id, createdAt: new Date("2026-11-30T20:00:00Z") });
+    await db.insert(reserveGrants).values({ period: "2026-11", grantedPct: 5 });
+    await settleWeekend(db, w.id, new Date("2026-12-01T00:05:00Z"));
+    expect((await db.select().from(weekendAwards))[0].bonusPct).toBe(0);
+    expect((await db.select().from(reserveGrants).where(eq(reserveGrants.period, "2026-12"))).length).toBe(0);
+  });
+});
+
+describe("account export of weekends", () => {
+  it("includes a room name the member wrote after they left it, and the weekends an administrator scheduled", async () => {
+    const w = await building();
+    const a = await mkUser("ada");
+    const b = await mkUser("bob");
+    const { roomId } = await createRoom(db, a.id, w.id, "Tide watchers");
+    await joinWeekend(db, b.id, w.id, roomId);
+    await leaveWeekend(db, a.id, w.id);
+    const mine = await buildAccountExport(db, a.id);
+    expect(mine.builderAgents.buildWeekends.joined).toEqual([]);
+    expect(mine.builderAgents.buildWeekends.roomsCreated).toMatchObject([{ id: roomId, weekendId: w.id, name: "Tide watchers" }]);
+    const admin = await buildAccountExport(db, adminId);
+    expect(admin.builderAgents.buildWeekends.weekendsScheduled).toMatchObject([{ id: w.id, theme: "Tools for tides", brief: "Build something small that helps a person." }]);
   });
 });

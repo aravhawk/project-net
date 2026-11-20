@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, notInArray, sql } from "drizzle-orm";
 import type { Db, DbOrTx, Tx } from "@/lib/db";
 import { buildWeekends, entries, reserveGrants, signals, usageLedger, users, verifications, weekendAwards, weekendEntries, weekendMembers, weekendRooms, type BuildWeekend } from "@/lib/db/schema";
-import { visibleEntries, type FeedViewer } from "@/lib/feed/queries";
+import { visibleEntries, visibleMembers, type FeedViewer } from "@/lib/feed/queries";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { notify } from "@/lib/notify";
@@ -56,10 +56,13 @@ export async function createWeekend(db: Db, actorId: string, input: WeekendInput
 
 /** A weekend nobody has joined yet can be removed. */
 export async function deleteWeekend(db: Db, actorId: string, weekendId: string): Promise<void> {
-  const [member] = await db.select({ u: weekendMembers.userId }).from(weekendMembers).where(eq(weekendMembers.weekendId, weekendId)).limit(1);
-  if (member) throw new UserError("Members have joined this weekend, so it stays on record.", "conflict");
-  const removed = await db.delete(buildWeekends).where(eq(buildWeekends.id, weekendId)).returning({ id: buildWeekends.id });
-  if (removed.length) await audit(db, actorId, "weekend.delete", { type: "weekend", id: weekendId });
+  await db.transaction(async (tx) => {
+    await lockWeekend(tx, weekendId);
+    const [member] = await tx.select({ u: weekendMembers.userId }).from(weekendMembers).where(eq(weekendMembers.weekendId, weekendId)).limit(1);
+    if (member) throw new UserError("Members have joined this weekend, so it stays on record.", "conflict");
+    const removed = await tx.delete(buildWeekends).where(eq(buildWeekends.id, weekendId)).returning({ id: buildWeekends.id });
+    if (removed.length) await audit(tx, actorId, "weekend.delete", { type: "weekend", id: weekendId });
+  });
 }
 
 /** The weekend happening now, else the next one to start. Null when none is scheduled. */
@@ -79,8 +82,9 @@ export async function listWeekends(db: DbOrTx, { past, limit = 20 }: { past: boo
 
 const timesOf = (w: BuildWeekend) => ({ startsAt: w.startsAt, endsAt: w.endsAt, votingEndsAt: w.votingEndsAt });
 
-async function activeMember(db: DbOrTx, userId: string) {
-  const [row] = await db.select({ status: users.status }).from(users).where(eq(users.id, userId));
+/** Checks the member is active and holds their row, so an erasure waits for this transaction or is seen by it. Taken before the weekend lock, the order erasure uses. */
+async function activeMember(tx: DbOrTx, userId: string) {
+  const [row] = await tx.select({ status: users.status }).from(users).where(eq(users.id, userId)).for("share");
   if (row?.status !== "active") throw new UserError("Only active members can take part.", "forbidden");
 }
 
@@ -89,18 +93,19 @@ export async function lockWeekend(tx: DbOrTx, weekendId: string): Promise<void> 
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${weekendId}))`);
 }
 
-async function openWeekend(db: DbOrTx, weekendId: string, now: Date, phases: WeekendPhase[], what: string): Promise<BuildWeekend> {
-  const [w] = await db.select().from(buildWeekends).where(eq(buildWeekends.id, weekendId));
+/** Takes the weekend lock, then checks the phase against the clock read after the lock, so a request that queued behind another cannot act on a stale deadline. */
+async function openWeekend(tx: DbOrTx, weekendId: string, now: Date | undefined, phases: WeekendPhase[], what: string): Promise<BuildWeekend> {
+  await lockWeekend(tx, weekendId);
+  const [w] = await tx.select().from(buildWeekends).where(eq(buildWeekends.id, weekendId));
   if (!w) throw new UserError("That weekend was not found.", "not_found");
-  if (!phases.includes(phaseOf(timesOf(w), now))) throw new UserError(what, "invalid");
+  if (!phases.includes(phaseOf(timesOf(w), now ?? new Date()))) throw new UserError(what, "invalid");
   return w;
 }
 
 /** Joins a weekend alone, or in a team room with a free place. A member has one place, so leave before changing it. */
-export async function joinWeekend(db: Db, userId: string, weekendId: string, roomId: string | null = null, now = new Date()): Promise<void> {
-  await activeMember(db, userId);
+export async function joinWeekend(db: Db, userId: string, weekendId: string, roomId: string | null = null, now?: Date): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockWeekend(tx, weekendId);
+    await activeMember(tx, userId);
     await openWeekend(tx, weekendId, now, ["upcoming", "building"], "You can join until building ends.");
     const [existing] = await tx.select().from(weekendMembers).where(and(eq(weekendMembers.weekendId, weekendId), eq(weekendMembers.userId, userId)));
     if (existing) throw new UserError("You are already in this weekend. Leave it first to change how you take part.", "conflict");
@@ -114,12 +119,11 @@ export async function joinWeekend(db: Db, userId: string, weekendId: string, roo
   });
 }
 
-export async function createRoom(db: Db, userId: string, weekendId: string, nameInput: string, now = new Date()): Promise<{ roomId: string }> {
+export async function createRoom(db: Db, userId: string, weekendId: string, nameInput: string, now?: Date): Promise<{ roomId: string }> {
   const name = nameInput.trim().replace(/\s+/g, " ");
   if (name.length < ROOM_NAME_MIN_CHARS || name.length > ROOM_NAME_MAX_CHARS) throw new UserError("Name the room with " + ROOM_NAME_MIN_CHARS + " to " + ROOM_NAME_MAX_CHARS + " characters.", "invalid");
-  await activeMember(db, userId);
   return db.transaction(async (tx) => {
-    await lockWeekend(tx, weekendId);
+    await activeMember(tx, userId);
     await openWeekend(tx, weekendId, now, ["upcoming", "building"], "You can start a room until building ends.");
     const [existing] = await tx.select().from(weekendMembers).where(and(eq(weekendMembers.weekendId, weekendId), eq(weekendMembers.userId, userId)));
     if (existing) throw new UserError("You are already in this weekend. Leave it first to start a room.", "conflict");
@@ -130,9 +134,8 @@ export async function createRoom(db: Db, userId: string, weekendId: string, name
 }
 
 /** Steps out of a weekend before building ends. The member's entry is withdrawn, and an empty room is removed. */
-export async function leaveWeekend(db: Db, userId: string, weekendId: string, now = new Date()): Promise<void> {
+export async function leaveWeekend(db: Db, userId: string, weekendId: string, now?: Date): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockWeekend(tx, weekendId);
     await openWeekend(tx, weekendId, now, ["upcoming", "building"], "You can leave until building ends.");
     const [member] = await tx.delete(weekendMembers).where(and(eq(weekendMembers.weekendId, weekendId), eq(weekendMembers.userId, userId))).returning();
     if (!member) return;
@@ -159,9 +162,8 @@ export async function enterableProjects(db: DbOrTx, userId: string, weekend: Bui
 }
 
 /** Enters one of the member's projects, made during building, for the member or their room. Replaces an earlier entry from the same place. */
-export async function submitEntry(db: Db, userId: string, weekendId: string, entryId: string, now = new Date()): Promise<void> {
+export async function submitEntry(db: Db, userId: string, weekendId: string, entryId: string, now?: Date): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockWeekend(tx, weekendId);
     const w = await openWeekend(tx, weekendId, now, ["building"], "Entries are open while building runs.");
     const [member] = await tx.select().from(weekendMembers).where(and(eq(weekendMembers.weekendId, weekendId), eq(weekendMembers.userId, userId)));
     if (!member) throw new UserError("Join the weekend first.", "forbidden");
@@ -176,12 +178,14 @@ export async function submitEntry(db: Db, userId: string, weekendId: string, ent
   });
 }
 
-export async function withdrawEntry(db: Db, userId: string, weekendId: string, now = new Date()): Promise<void> {
-  await openWeekend(db, weekendId, now, ["building"], "Entries can be withdrawn while building runs.");
-  const [member] = await db.select().from(weekendMembers).where(and(eq(weekendMembers.weekendId, weekendId), eq(weekendMembers.userId, userId)));
-  if (!member) return;
-  const same = member.roomId ? eq(weekendEntries.roomId, member.roomId) : and(eq(weekendEntries.userId, userId), isNull(weekendEntries.roomId));
-  await db.delete(weekendEntries).where(and(eq(weekendEntries.weekendId, weekendId), same));
+export async function withdrawEntry(db: Db, userId: string, weekendId: string, now?: Date): Promise<void> {
+  await db.transaction(async (tx) => {
+    await openWeekend(tx, weekendId, now, ["building"], "Entries can be withdrawn while building runs.");
+    const [member] = await tx.select().from(weekendMembers).where(and(eq(weekendMembers.weekendId, weekendId), eq(weekendMembers.userId, userId)));
+    if (!member) return;
+    const same = member.roomId ? eq(weekendEntries.roomId, member.roomId) : and(eq(weekendEntries.userId, userId), isNull(weekendEntries.roomId));
+    await tx.delete(weekendEntries).where(and(eq(weekendEntries.weekendId, weekendId), same));
+  });
 }
 
 export type WeekendMemberView = { id: string; handle: string; legalName: string; verified: boolean };
@@ -246,6 +250,15 @@ export async function loadWeekend(db: DbOrTx, weekendId: string, viewer: FeedVie
     .orderBy(asc(weekendMembers.joinedAt));
   const rooms = await db.select().from(weekendRooms).where(eq(weekendRooms.weekendId, weekendId)).orderBy(asc(weekendRooms.createdAt));
   const mineRow = viewerId ? memberRows.find((m) => m.userId === viewerId) : undefined;
+  // Occupancy and judging use every place; what is shown follows the same visibility rule as member lists, and a member always sees themselves.
+  const shown = new Set(
+    (memberRows.length
+      ? await db.select({ id: users.id }).from(users).where(and(inArray(users.id, memberRows.map((m) => m.userId)), visibleMembers(viewer ?? NO_VIEWER)))
+      : []
+    ).map((u) => u.id),
+  );
+  if (viewerId) shown.add(viewerId);
+  const displayed = memberRows.filter((m) => shown.has(m.userId));
   const entryRows = await db
     .select({ entryId: weekendEntries.entryId, roomId: weekendEntries.roomId, userId: weekendEntries.userId, title: entries.title, summary: entries.summary, submittedAt: weekendEntries.createdAt })
     .from(weekendEntries)
@@ -266,7 +279,7 @@ export async function loadWeekend(db: DbOrTx, weekendId: string, viewer: FeedVie
     summary: e.summary,
     submittedAt: e.submittedAt,
     room: e.roomId ? { id: e.roomId, name: rooms.find((r) => r.id === e.roomId)?.name ?? "Team" } : null,
-    team: memberRows.filter((m) => (e.roomId ? m.roomId === e.roomId : m.userId === e.userId)).map((m) => memberView({ id: m.userId, handle: m.handle, legalName: m.legalName, verified: m.verified })),
+    team: displayed.filter((m) => (e.roomId ? m.roomId === e.roomId : m.userId === e.userId)).map((m) => memberView({ id: m.userId, handle: m.handle, legalName: m.legalName, verified: m.verified })),
     signals: votes ? (votes.get(e.entryId)?.signals ?? 0) : null,
     rank: ranked.find((r) => r.entryId === e.entryId)?.rank ?? null,
   }));
@@ -275,8 +288,8 @@ export async function loadWeekend(db: DbOrTx, weekendId: string, viewer: FeedVie
     weekend,
     phase,
     rooms: rooms.map((r) => {
-      const members = memberRows.filter((m) => m.roomId === r.id).map((m) => memberView({ id: m.userId, handle: m.handle, legalName: m.legalName, verified: m.verified }));
-      return { id: r.id, name: r.name, members, full: members.length >= ROOM_MAX_MEMBERS };
+      const members = displayed.filter((m) => m.roomId === r.id).map((m) => memberView({ id: m.userId, handle: m.handle, legalName: m.legalName, verified: m.verified }));
+      return { id: r.id, name: r.name, members, full: memberRows.filter((m) => m.roomId === r.id).length >= ROOM_MAX_MEMBERS };
     }),
     soloCount: memberRows.filter((m) => !m.roomId).length,
     mine: mineRow
@@ -291,8 +304,12 @@ export async function loadWeekend(db: DbOrTx, weekendId: string, viewer: FeedVie
  * from the reserve within the month's cap, records the awards and tells the winners. Safe to call again; only the first call
  * after voting ends does anything. Called by the maintenance job.
  */
-export async function settleWeekend(db: DbOrTx, weekendId: string, now = new Date()): Promise<{ awarded: number } | null> {
+export async function settleWeekend(db: DbOrTx, weekendId: string, nowInput?: Date): Promise<{ awarded: number } | null> {
   return db.transaction(async (tx) => {
+    // The same lock as joins, entries and erasure, taken before anything is read: an erasure either finishes first and
+    // settlement sees it, or waits and then removes what settlement wrote.
+    await lockWeekend(tx, weekendId);
+    const now = nowInput ?? new Date();
     const [w] = await tx.select().from(buildWeekends).where(eq(buildWeekends.id, weekendId)).for("update");
     if (!w || w.rewardedAt || phaseOf(timesOf(w), now) !== "closed") return null;
     const votes = await countVotes(tx, w);
@@ -306,7 +323,8 @@ export async function settleWeekend(db: DbOrTx, weekendId: string, now = new Dat
         return active.map((a) => a.id);
       }),
     );
-    const period = periodOf(now);
+    // The reward belongs to the month voting closed in, however late the maintenance job runs.
+    const period = periodOf(w.votingEndsAt);
     await tx.insert(reserveGrants).values({ period }).onConflictDoNothing();
     const [{ granted }] = await tx.select({ granted: reserveGrants.grantedPct }).from(reserveGrants).where(eq(reserveGrants.period, period)).for("update");
     const bonuses = allocateBonuses(teams.map((t) => Math.max(1, t.length)), granted);
@@ -316,7 +334,7 @@ export async function settleWeekend(db: DbOrTx, weekendId: string, now = new Dat
       await tx.insert(weekendAwards).values({ weekendId, rank: r.rank, entryId: r.entryId, signals: r.signals, bonusPct: bonuses[i] });
       for (const userId of teams[i]) {
         if (bonuses[i] > 0) {
-          await ensureLedger(tx, userId, now);
+          await ensureLedger(tx, userId, w.votingEndsAt);
           await tx
             .update(usageLedger)
             .set({ bonusPct: sql`${usageLedger.bonusPct} + ${bonuses[i]}` })
@@ -352,9 +370,12 @@ export async function settleBeforeErasure(tx: Tx, userId: string, now = new Date
   for (const { id } of due) await settleWeekend(tx, id, now);
 }
 
-/** Takes the weekend lock for every weekend the member has a place in, in a fixed order, before their places are erased. */
+/** Takes the weekend lock, in a fixed order, for every weekend the member has a place, an entry or a Signal in, before anything of theirs is erased. */
 export async function lockWeekendsOf(tx: Tx, userId: string): Promise<void> {
-  const mine = await tx.selectDistinct({ id: weekendMembers.weekendId }).from(weekendMembers).where(eq(weekendMembers.userId, userId)).orderBy(weekendMembers.weekendId);
+  const places = tx.select({ id: weekendMembers.weekendId }).from(weekendMembers).where(eq(weekendMembers.userId, userId));
+  const entered = tx.select({ id: weekendEntries.weekendId }).from(weekendEntries).where(eq(weekendEntries.userId, userId));
+  const voted = tx.select({ id: weekendEntries.weekendId }).from(signals).innerJoin(weekendEntries, eq(weekendEntries.entryId, signals.entryId)).where(eq(signals.userId, userId));
+  const mine = await places.union(entered).union(voted).orderBy(sql`1`);
   for (const { id } of mine) await lockWeekend(tx, id);
 }
 
@@ -386,7 +407,7 @@ export async function loadArchive(db: DbOrTx, viewer: FeedViewer | null, limit =
         .select({ id: users.id, handle: users.handle, legalName: users.legalName, verified: VERIFIED })
         .from(weekendMembers)
         .innerJoin(users, eq(users.id, weekendMembers.userId))
-        .where(and(eq(weekendMembers.weekendId, weekend.id), a.roomId ? eq(weekendMembers.roomId, a.roomId) : and(eq(weekendMembers.userId, a.userId!), isNull(weekendMembers.roomId))));
+        .where(and(visibleMembers(viewer ?? NO_VIEWER), eq(weekendMembers.weekendId, weekend.id), a.roomId ? eq(weekendMembers.roomId, a.roomId) : and(eq(weekendMembers.userId, a.userId!), isNull(weekendMembers.roomId))));
       winners.push({ rank: a.rank, entryId: a.entryId, title: a.title, signals: a.signals, team: team.map(memberView) });
     }
     out.push({ weekend, winners });

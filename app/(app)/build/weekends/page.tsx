@@ -115,7 +115,7 @@ export default async function WeekendsPage() {
                     <span className="type-meta">{day(weekend.startsAt)}</span>
                   </div>
                   {winners.length === 0 ? (
-                    <p className="text-[13px] text-ink-3">No entry got a Signal from another member.</p>
+                    <p className="text-[13px] text-ink-3">{weekend.rewardedAt ? "No winners to show for this weekend." : "Results are being counted."}</p>
                   ) : (
                     <ol className="grid gap-1">
                       {winners.map((w) => (
