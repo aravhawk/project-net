@@ -291,6 +291,7 @@ describe("remix credit through changes", () => {
     const draft = await getPublishDraft(db, grace.id, edit.id);
     expect(draft?.title).toBe("Tide table, remixed");
     const queued = await createRun(db, grace.id, { agent: "ship_it", prompt: "and a dark mode", parentRunId: edit.id });
+    await db.update(agentRuns).set({ status: "running", startedAt: new Date() }).where(eq(agentRuns.id, queued.id));
     const config = await buildRunnerConfig(db, { run: queued, slot: 0, provider: { previewUrl: async () => null } as unknown as SandboxProvider, sandboxId: "sbx1", proxyUrl: "https://llm.example" });
     expect(config.slug).toBe("purple-abc123");
     vi.unstubAllEnvs();
@@ -338,6 +339,7 @@ describe("the original after a remix started", () => {
     launchEnv();
     try {
       const { ada, grace, entryId, remix } = await remixOfTide();
+      await db.update(agentRuns).set({ status: "running", startedAt: new Date() }).where(eq(agentRuns.id, remix.id));
       const config = await buildRunnerConfig(db, { run: remix, slot: 0, provider, sandboxId: "sbx1", proxyUrl: "https://llm.example" });
       expect(config.source?.slug).toBe("tide-aaa111");
 
@@ -359,6 +361,7 @@ describe("the original after a remix started", () => {
       await db.update(entries).set({ hiddenAt: new Date() }).where(eq(entries.id, entryId));
       await db.insert(blocks).values({ userId: ada.id, blockedId: grace.id });
       const edit = await createRun(db, grace.id, { agent: "ship_it", prompt: "make the buttons big", parentRunId: remix.id });
+      await db.update(agentRuns).set({ status: "running", startedAt: new Date() }).where(eq(agentRuns.id, edit.id));
       const config = await buildRunnerConfig(db, { run: edit, slot: 0, provider, sandboxId: "sbx1", proxyUrl: "https://llm.example" });
       expect(config.slug).toBe("purple-abc123");
       expect(config.source?.slug).toBe("purple-abc123");
