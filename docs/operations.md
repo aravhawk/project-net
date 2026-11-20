@@ -31,7 +31,7 @@ Placement marked *(brief)* is what Arav set; the rest is from `docs/deployment.m
 | `OPENCODE_GO_API_KEY` | llm-proxy Worker | Worker secret only. Never Netlify, never a sandbox |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID` | app | Netlify, Production, Functions *(brief)* |
 | `GITHUB_APP_CLIENT_SECRET` | app | Netlify, Production, Functions, secret *(brief)* |
-| `GITHUB_APP_PRIVATE_KEY` | app | Netlify, Production, Functions, secret; set by Arav *(brief)*. Never reaches a sandbox or a Worker |
+| `GITHUB_APP_PRIVATE_KEY` | app | Netlify, Production, Functions, secret; set by Arav. May be pasted with `\n` escapes, with stray whitespace, or flattened onto one line with spaces: `normalizePrivateKey` in `lib/github/app.ts` rebuilds a proper PEM. Never reaches a sandbox or a Worker |
 | `LLM_PROXY_URL`, `APPS_WORKER_URL`, `APPS_MODE`, `APPS_DOMAIN` | app (`APPS_MODE` and `APPS_DOMAIN` also the member-apps Worker) | Netlify, all contexts *(brief)*. Worker side: vars in `cloudflare/member-apps/wrangler.toml` |
 | `PN_APP_URL`, `GO_BASE_URL` | llm-proxy Worker (`PN_APP_URL` also member-apps) | Worker vars in `wrangler.toml` |
 | `E2B_TEMPLATE` | app, template build | optional, default `pn-builder` |
