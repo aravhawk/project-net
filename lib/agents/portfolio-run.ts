@@ -1,12 +1,12 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
-import { agentRuns, entries, type AgentRun } from "@/lib/db/schema";
+import { agentRuns, entries, users, type AgentRun } from "@/lib/db/schema";
 import { APP_URL } from "@/lib/env";
 import { UserError } from "@/lib/errors";
 import type { GithubClient } from "@/lib/github/app";
 import { agentsMode, getAgentProxySecret } from "./env";
-import { poolIsBusy, recordRequest } from "./metering";
+import { memberMayBuild, poolIsBusy, recordRequest } from "./metering";
 import {
   FORMAT_INFO,
   MAX_PORTFOLIO_ENTRIES,
@@ -220,7 +220,8 @@ export async function startPortfolio(
 
 /**
  * Starts the Portfolio runs that waited for the shared pool, oldest first, while the pool has room. The sources are
- * gathered again now, so a draft sees the member's projects as they are when it starts; a project deleted in the
+ * gathered again now (only for a member who is still active and has not asked to delete their account; otherwise the run
+ * fails without anything being sent), so a draft sees the member's projects as they are when it starts; a project deleted in the
  * meantime fails the run with a plain message. Dispatching only hands the job to the background function, so this is
  * quick enough for the maintenance pass.
  */
@@ -238,6 +239,11 @@ export async function resumeQueuedPortfolios(db: Db, client: GithubClient | null
     if (!run) continue;
     started += 1;
     const options = run.options?.portfolio;
+    const [owner] = await db.select({ status: users.status, deletionRequestedAt: users.deletionRequestedAt }).from(users).where(eq(users.id, run.userId));
+    if (!owner || !memberMayBuild(owner)) {
+      await ingestEvents(db, run.id, [{ kind: "error", message: "This draft did not start because the account is no longer active.", retryable: false }]);
+      continue;
+    }
     try {
       if (!options || !isFormat(options.format)) throw new UserError("This run has no projects.", "invalid");
       const sources = await gatherSources(db, client, run.userId, options.entryIds);
