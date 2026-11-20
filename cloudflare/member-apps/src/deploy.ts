@@ -24,15 +24,19 @@ async function deleteKeys(env: Env, keys: string[]): Promise<void> {
   for (let i = 0; i < keys.length; i += DELETE_BATCH) await env.APPS.delete(keys.slice(i, i + DELETE_BATCH));
 }
 
-async function currentVersion(env: Env, slug: string): Promise<string | null> {
+async function liveManifest(env: Env, slug: string): Promise<Partial<LiveManifest> | null> {
   const live = await env.APPS.get(liveKey(slug));
   if (!live) return null;
   try {
-    const manifest = JSON.parse(await live.text()) as Partial<LiveManifest>;
-    return typeof manifest.version === "string" ? manifest.version : null;
+    return JSON.parse(await live.text()) as Partial<LiveManifest>;
   } catch {
     return null;
   }
+}
+
+async function currentVersion(env: Env, slug: string): Promise<string | null> {
+  const version = (await liveManifest(env, slug))?.version;
+  return typeof version === "string" ? version : null;
 }
 
 /** Checks the bearer deploy token. A token for another app is a 403, a missing or bad one a 401. */
@@ -78,8 +82,10 @@ async function commit(request: Request, env: Env, requestUrl: URL, slug: string,
   }
   if (uploaded.length > MAX_FILES || bytes > MAX_TOTAL_BYTES) return problem(413, "version_too_large", "The version is over the file or size limit.");
 
-  const previous = await currentVersion(env, slug);
-  const manifest: LiveManifest = { version, ...(previous && previous !== version ? { previous } : {}), files, bytes, deployedAt: new Date().toISOString() };
+  // Committing the version that is already live again (a client retrying after a lost answer) keeps its predecessor.
+  const live = await liveManifest(env, slug);
+  const previous = live?.version === version ? live.previous : live?.version;
+  const manifest: LiveManifest = { version, ...(typeof previous === "string" ? { previous } : {}), files, bytes, deployedAt: new Date().toISOString() };
   await env.APPS.put(liveKey(slug), JSON.stringify(manifest), { httpMetadata: { contentType: "application/json" } });
 
   const keep = new Set([version, previous]);
