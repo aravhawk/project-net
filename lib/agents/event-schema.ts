@@ -2,6 +2,8 @@ import { z } from "zod";
 import { TOOL_KINDS, type AgentEvent } from "./events";
 
 const text = (max: number) => z.string().max(max);
+/** Links in events end up in an iframe, anchors and stored rows: https only, so `javascript:`, `data:` and `file:` never pass. */
+const httpsUrl = (max: number) => z.url({ protocol: /^https$/ }).max(max);
 
 /** Validates events arriving from the proxy before they are stored. Limits keep one run from filling the table. */
 export const agentEventSchema: z.ZodType<AgentEvent> = z.discriminatedUnion("kind", [
@@ -34,11 +36,11 @@ export const agentEventSchema: z.ZodType<AgentEvent> = z.discriminatedUnion("kin
     content: text(60_000).optional(),
   }),
   z.object({ kind: z.literal("log"), stream: z.enum(["stdout", "stderr"]), text: text(4000) }),
-  z.object({ kind: z.literal("preview"), url: z.url().max(500), reload: z.boolean().optional() }),
-  z.object({ kind: z.literal("screenshot"), url: text(500), width: z.number().int().optional(), height: z.number().int().optional() }),
+  z.object({ kind: z.literal("preview"), url: httpsUrl(500), reload: z.boolean().optional() }),
+  z.object({ kind: z.literal("screenshot"), url: httpsUrl(500), width: z.number().int().optional(), height: z.number().int().optional() }),
   z.object({ kind: z.literal("message"), id: text(60), text: text(8000), done: z.boolean().optional() }),
   z.object({ kind: z.literal("needs_input"), question: text(600) }),
-  z.object({ kind: z.literal("done"), liveUrl: z.url().max(500).optional(), repoUrl: z.url().max(500).optional(), summary: text(1000).optional() }),
+  z.object({ kind: z.literal("done"), liveUrl: httpsUrl(500).optional(), repoUrl: httpsUrl(500).optional(), summary: text(1000).optional() }),
   z.object({ kind: z.literal("error"), message: text(600), retryable: z.boolean().optional() }),
 ]);
 

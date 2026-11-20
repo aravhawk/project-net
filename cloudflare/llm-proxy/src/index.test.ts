@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GO_MAX_TOKENS } from "../../../lib/agents/models";
 import { signToken, verifyBody } from "../../../lib/agents/signing";
 import worker, { MAX_CHAT_BODY_BYTES, MAX_EVENTS_BODY_BYTES, MAX_EVENTS_PER_BATCH, type Env } from "./index";
 
@@ -195,6 +196,15 @@ describe("forwarding to Go", () => {
     authorizeHandler = () => json({ allowed: true, route: { model: "glm-5", fallbacks: [] } });
     await chat(basic({ reasoning_effort: "max" }));
     expect(goCalls()[1].json).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("applies the shared request limits: one choice and a fixed output size, however the sandbox asks", async () => {
+    await chat(basic({ n: 8, max_tokens: 4_000_000, max_completion_tokens: 4_000_000 }));
+    await chat(basic({ max_tokens: 50 }));
+    expect(goCalls()[0].json).not.toHaveProperty("n");
+    expect(goCalls()[0].json).not.toHaveProperty("max_completion_tokens");
+    expect(goCalls()[0].json?.max_tokens).toBe(GO_MAX_TOKENS);
+    expect(goCalls()[1].json?.max_tokens).toBe(GO_MAX_TOKENS);
   });
 
   it("forces include_usage when streaming and keeps other stream options", async () => {

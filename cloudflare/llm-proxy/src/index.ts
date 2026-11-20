@@ -6,6 +6,7 @@
  */
 
 import { EVENT_KINDS } from "../../../lib/agents/events";
+import { limitGoBody } from "../../../lib/agents/go-client";
 import { signBody, verifyToken } from "../../../lib/agents/signing";
 
 export interface Env {
@@ -135,7 +136,7 @@ function goUrl(env: Env): string {
 }
 
 function rewriteBody(body: Record<string, unknown>, route: Route): string {
-  const out: Record<string, unknown> = { ...body, model: route.model };
+  const out: Record<string, unknown> = { ...limitGoBody(body), model: route.model };
   if (route.effort) out.reasoning_effort = route.effort;
   else delete out.reasoning_effort;
   if (body.stream === true) out.stream_options = { ...(isObject(body.stream_options) ? body.stream_options : {}), include_usage: true };

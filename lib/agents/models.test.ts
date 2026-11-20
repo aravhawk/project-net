@@ -26,6 +26,13 @@ describe("go client", () => {
     expect(out.max_tokens as number).toBeGreaterThanOrEqual(32_000);
   });
 
+  it("limits what a sandbox may ask of one call", () => {
+    const out = buildGoRequest({ model: "build", n: 5, max_tokens: 9_000_000, max_completion_tokens: 9_000_000, messages: [] }, { model: "m", effort: "high" });
+    expect(out).not.toHaveProperty("n");
+    expect(out).not.toHaveProperty("max_completion_tokens");
+    expect(out.max_tokens).toBe(32_000);
+  });
+
   it("sends the session and user agent headers", () => {
     expect(goHeaders("k", "run-1")).toMatchObject({ authorization: "Bearer k", "x-opencode-session": "run-1", "user-agent": "projectnet-agents/1.0" });
   });

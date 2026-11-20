@@ -38,6 +38,18 @@ export const STEP_CAPS = {
   launch_kit: { steps: 60, minutes: 10 },
 } as const satisfies Record<string, StepCap>;
 
+/** The step cap of a run (docs/agents.md section 3), or null for kinds that have none here. */
+export function stepCapFor(run: { agent: string; parentRunId: string | null }): number | null {
+  if (run.agent === "ship_it") return (run.parentRunId ? STEP_CAPS.edit : STEP_CAPS.ship_it).steps;
+  if (run.agent === "remix") return STEP_CAPS.remix.steps;
+  if (run.agent === "launch_kit") return STEP_CAPS.launch_kit.steps;
+  return null;
+}
+
+/** What one run may store. A run past either is failed, so a runaway or hostile runner cannot fill the table, the replay stream or the account export. */
+export const MAX_EVENTS_PER_RUN = 5000;
+export const MAX_EVENT_BYTES_PER_RUN = 20 * 1024 * 1024;
+
 /** Used for queue estimates until real runs exist. */
 export const DEFAULT_RUN_MINUTES = 8;
 

@@ -103,6 +103,7 @@ export function addTenantScript(tenantId: string, slot: number, limits: TenantLi
     `install -d -o ${shellQuote(t.user)} -g ${shellQuote(t.user)} -m 700 ${shellQuote(t.workdir)}`,
     `if [ -d ${shellQuote(NPM_CACHE_SEED)} ]; then cp -a ${shellQuote(NPM_CACHE_SEED)} ${shellQuote(`${t.home}/.npm`)} && chown -R ${shellQuote(`${t.user}:${t.user}`)} ${shellQuote(`${t.home}/.npm`)}; fi`,
     "mount -o remount,hidepid=2 /proc 2>/dev/null || true",
+    "grep -Eq 'hidepid=(2|invisible)' /proc/mounts || { echo 'hidepid is not active on /proc, so tenants could see each other processes' >&2; exit 1; }",
     `if [ -w ${shellQuote(`${CGROUP_ROOT}/cgroup.subtree_control`)} ]; then`,
     `  { echo '+cpu +memory +pids' > ${shellQuote(`${CGROUP_ROOT}/cgroup.subtree_control`)}; } 2>/dev/null || true`,
     `  mkdir -p ${cgroup}`,
@@ -148,17 +149,22 @@ export function removeTenantScript(tenantId: string, slot: number): string {
   ].join("\n");
 }
 
+/** Where the run token is kept for the tenant: a file in its private home, written by root and readable only by the tenant. */
+export function runTokenPath(tenant: Tenant): string {
+  return `${tenant.home}/.pn-run-token`;
+}
+
 /**
- * The environment a tenant command sees: the run token and the few values a process needs to start. Nothing else is
- * inherited (`env -i`), so the sandbox's own variables and the other tenant's token never leak in.
+ * The environment a tenant command sees: the few values a process needs to start. Nothing else is inherited
+ * (`env -i`), so the sandbox's own variables and the other tenant's token never leak in. The run token is not here:
+ * anything in this list is on a command line that every process of the sandbox could list (see runAsTenantCommand).
  */
-export function tenantEnv(tenant: Tenant, runToken: string, extra: Record<string, string> = {}): Record<string, string> {
+export function tenantEnv(tenant: Tenant, extra: Record<string, string> = {}): Record<string, string> {
   return {
     HOME: tenant.home,
     USER: tenant.user,
     LOGNAME: tenant.user,
     PATH: TENANT_PATH,
-    PN_RUN_TOKEN: runToken,
     PN_PORT_START: String(tenant.portStart),
     PN_PORT_END: String(tenant.portEnd),
     PORT: String(tenant.portStart),
@@ -170,13 +176,18 @@ export function tenantEnv(tenant: Tenant, runToken: string, extra: Record<string
  * Wraps `command` so that, started as root, it runs as the tenant in its working directory, inside its cgroup, with its
  * process and file caps and the clean environment. Every dynamic piece is quoted, and `command` is passed to bash as
  * one argument, so nothing in it can alter the wrapper. The command itself runs with the tenant's own rights.
+ *
+ * The returned string is itself an argument of a root process that lives as long as the command, so it never holds a
+ * secret. With `withRunToken` the tenant's shell reads the token from `runTokenPath(tenant)` (written beforehand, mode
+ * 0400, owned by the tenant), puts it in `PN_RUN_TOKEN` and deletes the file, so the command sees it only in its
+ * environment.
  */
 export function runAsTenantCommand(
   tenant: Tenant,
   command: string,
-  options: { runToken: string; env?: Record<string, string> },
+  options: { withRunToken?: boolean; env?: Record<string, string> } = {},
 ): string {
-  const env = tenantEnv(tenant, options.runToken, options.env);
+  const env = tenantEnv(tenant, options.env);
   for (const name of Object.keys(env)) {
     if (!isEnvName(name)) throw new Error(`Not a valid environment variable name: ${name}`);
   }
@@ -195,7 +206,7 @@ export function runAsTenantCommand(
     ...envArgs,
     "/bin/bash",
     "-c",
-    `cd ${shellQuote(tenant.workdir)} && ${command}`,
+    `cd ${shellQuote(tenant.workdir)} && ${options.withRunToken ? `export PN_RUN_TOKEN="$(cat ${shellQuote(runTokenPath(tenant))})" && rm -f ${shellQuote(runTokenPath(tenant))} && ` : ""}${command}`,
   ]);
   const joinCgroup = `{ echo $$ > ${shellQuote(`${tenant.cgroup}/cgroup.procs`)}; } 2>/dev/null || true`;
   return shellJoin(["/bin/bash", "-c", `${joinCgroup}; exec ${launch}`]);

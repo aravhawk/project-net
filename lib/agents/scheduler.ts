@@ -8,7 +8,7 @@ import { ingestEvents } from "./runs";
 import { getAgentProxySecret } from "./env";
 import { buildRunnerConfig } from "./runner-launch";
 import { signToken } from "./signing";
-import { addTenantScript, describeTenant, freeSlot, planPlacement, removeTenantScript, runAsTenantCommand } from "./sandbox/tenancy";
+import { addTenantScript, describeTenant, freeSlot, planPlacement, removeTenantScript, runAsTenantCommand, runTokenPath } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
 
 /** The kinds of run that execute in a sandbox. Portfolio and recaps run in the LLM proxy Worker with no sandbox. */
@@ -157,13 +157,26 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
       if (result.exitCode !== 0) throw new Error(`${what} exited with ${result.exitCode}: ${result.stderr.slice(-500)}`);
     };
     await step("tenant setup", addTenantScript(run.id, sandbox.slot));
-    await d.provider.writeFiles(sandbox.providerId, [{ path: `${tenant.home}/run.json`, data: config }], { user: "root" });
-    await step("run file ownership change", `chown ${tenant.user}: ${tenant.home}/run.json`);
-    await d.provider.exec(sandbox.providerId, runAsTenantCommand(tenant, "pn-runner run.json", { runToken: token }), {
+    await d.provider.writeFiles(
+      sandbox.providerId,
+      [
+        { path: `${tenant.home}/run.json`, data: config },
+        { path: runTokenPath(tenant), data: token },
+      ],
+      { user: "root" },
+    );
+    await step("run file ownership change", `chown ${tenant.user}: ${tenant.home}/run.json ${runTokenPath(tenant)} && chmod 0400 ${runTokenPath(tenant)}`);
+    await d.provider.exec(sandbox.providerId, runAsTenantCommand(tenant, "pn-runner run.json", { withRunToken: true }), {
       user: "root",
       background: true,
       timeoutMs: runDeadlineMinutes(run) * 60_000,
     });
+    // A cancel that came in while the tenant was being set up has already released this place, so settleRun will not
+    // look at it again: remove the tenant that was just created.
+    const [current] = await db.select({ status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, run.id));
+    if (current && (current.status === "done" || current.status === "failed" || current.status === "cancelled")) {
+      await d.provider.exec(sandbox.providerId, removeTenantScript(run.id, sandbox.slot), { user: "root", timeoutMs: 30_000 }).catch((err) => console.error("agent tenant cleanup failed", run.id, err));
+    }
   } catch (err) {
     console.error("agent run failed to start", run.id, err);
     await ingestEvents(db, run.id, [{ kind: "error", message: "The build could not start. Nothing was charged. Try again.", retryable: true }], now);
