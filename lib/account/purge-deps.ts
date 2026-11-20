@@ -1,6 +1,8 @@
 import "server-only";
 import type { PurgeDeps } from "@/lib/account/deletion";
 import { deleteMemberApp } from "@/lib/agents/apps-client";
+import { settleRun } from "@/lib/agents/scheduler";
+import { getDb } from "@/lib/db";
 import { deleteClerkUser } from "@/lib/auth/clerk-admin";
 import { clerkEnabled } from "@/lib/env";
 import { getGithubClient } from "@/lib/github/app";
@@ -14,6 +16,7 @@ import { storage } from "@/lib/storage";
 export const accountPurgeDeps: PurgeDeps = {
   deleteObject: (key) => storage.del(key),
   deleteApp: (slug) => deleteMemberApp(slug),
+  settleRun: async (runId) => settleRun(await getDb(), runId),
   purgeMedia: purgeUploads,
   uninstallGithub: async (installationId) => {
     const client = getGithubClient();

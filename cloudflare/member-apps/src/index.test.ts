@@ -191,8 +191,31 @@ describe("commit", () => {
     await deploy("my-app", "v2", { "index.html": "2", "b.js": "2" });
     expect(bucket.keys("apps/my-app/").filter((k) => k.includes("/v1/"))).toHaveLength(2);
     await put("my-app", "orphan", "index.html", "never committed");
+    bucket.age(2 * 60 * 60 * 1000);
     await deploy("my-app", "v3", { "index.html": "3" });
     expect(bucket.keys("apps/my-app/")).toEqual(["apps/my-app/live.json", "apps/my-app/v2/b.js", "apps/my-app/v2/index.html", "apps/my-app/v3/index.html"]);
+  });
+
+  it("keeps versions younger than an hour, so a version being staged is never pruned", async () => {
+    await deploy("my-app", "v1", { "index.html": "1" });
+    await deploy("my-app", "v2", { "index.html": "2" });
+    await put("my-app", "v3", "index.html", "staged");
+    await deploy("my-app", "v4", { "index.html": "4" });
+    expect(bucket.keys("apps/my-app/").map((k) => k.split("/")[2])).toEqual(["live.json", "v1", "v2", "v3", "v4"]);
+    bucket.age(2 * 60 * 60 * 1000);
+    await put("my-app", "v5", "index.html", "staged");
+    await deploy("my-app", "v6", { "index.html": "6" });
+    expect(bucket.keys("apps/my-app/").map((k) => k.split("/")[2])).toEqual(["live.json", "v4", "v5", "v6"]);
+  });
+
+  it("lets two overlapping edits both commit, the second one finding its staged files intact", async () => {
+    await deploy("my-app", "v1", { "index.html": "1" });
+    bucket.age(2 * 60 * 60 * 1000);
+    await put("my-app", "v2", "index.html", "2");
+    await put("my-app", "v3", "index.html", "3");
+    expect((await commit("my-app", "v2", 1)).status).toBe(200);
+    expect((await commit("my-app", "v3", 1)).status).toBe(200);
+    expect(await (await get(`${PATH_HOST}/my-app/`)).text()).toBe("3");
   });
 
   it("never prunes another app", async () => {
@@ -606,6 +629,7 @@ describe("saved source", () => {
   it("keeps the source of the live and the previous version, and prunes older ones with their files", async () => {
     await release("my-app", "v1", gzip(30));
     await release("my-app", "v2", gzip(31));
+    bucket.age(2 * 60 * 60 * 1000);
     await release("my-app", "v3", gzip(32));
     expect(bucket.keys("private/")).toEqual(["private/my-app/v2/source.tgz", "private/my-app/v3/source.tgz"]);
     expect(bucket.keys("apps/my-app/")).toEqual(["apps/my-app/live.json", "apps/my-app/v2/index.html", "apps/my-app/v3/index.html"]);

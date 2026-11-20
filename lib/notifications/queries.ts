@@ -31,6 +31,13 @@ export const notMuted = sql`not exists (select 1 from notification_prefs p where
 export const actorVisible = (viewerId: string | SQLWrapper) =>
   sql`(${notifications}.actor_id is null or (not exists (select 1 from blocks b where (b.user_id = ${viewerId} and b.blocked_id = ${notifications}.actor_id) or (b.user_id = ${notifications}.actor_id and b.blocked_id = ${viewerId})) and not exists (select 1 from mutes m where m.user_id = ${viewerId} and m.target_type = 'user' and m.target = ${notifications}.actor_id::text)))`;
 
+/**
+ * The notification's entry, when its recipient may still see it: not deleted, not hidden (unless theirs), by an author who
+ * is active and not deleting their account, and by no one the recipient blocked or who blocked them. The same rule as
+ * `visibleEntries` (lib/feed/queries.ts), written against the recipient column so lists, digests and pushes share it.
+ */
+export const entryVisibleToRecipient = sql`(${entries.deletedAt} is null and (${entries.hiddenAt} is null or ${entries.authorId} = ${notifications.userId}) and exists (select 1 from users au where au.id = ${entries.authorId} and au.status = 'active' and au.deletion_requested_at is null) and not exists (select 1 from blocks eb where (eb.user_id = ${notifications.userId} and eb.blocked_id = ${entries.authorId}) or (eb.user_id = ${entries.authorId} and eb.blocked_id = ${notifications.userId})))`;
+
 const mine = (userId: string): SQL =>
   and(eq(notifications.userId, userId), notMuted, actorVisible(userId)) as SQL;
 
@@ -82,14 +89,7 @@ export async function listNotifications(
       },
     })
     .from(notifications)
-    .leftJoin(
-      entries,
-      and(
-        eq(entries.id, notifications.entryId),
-        isNull(entries.deletedAt),
-        or(isNull(entries.hiddenAt), eq(entries.authorId, userId)),
-      ),
-    )
+    .leftJoin(entries, and(eq(entries.id, notifications.entryId), entryVisibleToRecipient))
     .leftJoin(parent, eq(parent.id, entries.parentId))
     .leftJoin(users, eq(users.id, notifications.actorId))
     .leftJoin(actorAvatar, eq(actorAvatar.id, users.avatarUploadId))

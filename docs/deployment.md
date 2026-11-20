@@ -126,7 +126,7 @@ Optional. Without the variables below the build pages say agents are not availab
 | `DAYTONA_API_KEY` | optional | Second sandbox vendor, not used yet |
 | `PN_AGENT_REPLAY_SPEED` | development | Speed of the fake sandbox's recorded run |
 
-Launch Kit turns on when all five `GITHUB_APP_*` variables are set as well; without them the hub hides it and `/build/launch-kit` says it is not available yet. The app needs all four of `E2B_API_KEY`, `AGENT_PROXY_SECRET`, `LLM_PROXY_URL` and `APPS_WORKER_URL` to turn agents on. A partial set is reported as a warning at startup and leaves agents off.
+The app needs all five of `E2B_API_KEY`, `AGENT_PROXY_SECRET`, `LLM_PROXY_URL`, `APPS_WORKER_URL` and `APPS_DOMAIN` (the host apps are served from, in either mode) to turn agents on. A partial set is reported as a warning at startup and leaves agents off. Launch Kit also needs all five `GITHUB_APP_*` variables. Without them the hub hides it and `/build/launch-kit` says it is not available yet.
 
 ### Limits to know
 

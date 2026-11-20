@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { agentRuns } from "@/lib/db/schema";
+import { agentEvents, agentRuns } from "@/lib/db/schema";
 import { getPublishDraft, loadRunPage } from "./run-page";
 import { createRun, ingestEvents } from "./runs";
 
@@ -41,6 +41,18 @@ describe("loadRunPage", () => {
     expect(page?.view.plan?.steps).toEqual([{ id: "a", title: "Write the page", state: "done" }]);
   });
 
+  it("still ends where a long finished run ended, when it holds more events than the page reads", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer" }, NOW);
+    await db.update(agentRuns).set({ status: "done", startedAt: NOW, finishedAt: NOW }).where(eq(agentRuns.id, run.id));
+    const rows = Array.from({ length: 5100 }, (_, i) => ({ runId: run.id, seq: i + 1, kind: "status" as const, payload: { verb: `Step ${i + 1}` } }));
+    for (let i = 0; i < rows.length; i += 1000) await db.insert(agentEvents).values(rows.slice(i, i + 1000));
+    await db.insert(agentEvents).values({ runId: run.id, seq: 5101, kind: "done", payload: { liveUrl: "https://study.pnapps.example/", summary: "Built it." } });
+    const page = await loadRunPage(db, user.id, run.id);
+    expect(page?.lastSeq).toBe(5101);
+    expect(page?.view).toMatchObject({ status: "done", terminal: "done", result: { liveUrl: "https://study.pnapps.example/" } });
+  });
+
   it("never returns another member's run", async () => {
     const owner = await makeUser(db);
     const other = await makeUser(db);
@@ -68,6 +80,7 @@ describe("getPublishDraft", () => {
       title: "a study timer that roasts you",
       summary: "A 25 minute timer that roasts you when you leave the tab.",
       links: [{ label: "Live app", url: "https://study.pnapps.example/" }],
+      postedAs: null,
     });
   });
 

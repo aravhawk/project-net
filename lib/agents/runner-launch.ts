@@ -1,11 +1,12 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { agentRuns, type AgentRun } from "@/lib/db/schema";
+import { UserError } from "@/lib/errors";
+import { agentRuns, users, type AgentRun } from "@/lib/db/schema";
 import { appsBase, getAgentProxySecret } from "./env";
 import { checkRepoAccess } from "./launch-kit";
 import { findRemixOrigin } from "./remix";
-import { STEP_CAPS } from "./limits";
+import { DEPLOY_TOKEN_GRACE_MINUTES, RUN_DEADLINE_GRACE_MINUTES, STEP_CAPS } from "./limits";
 import type { RunnerConfig } from "./runner-config";
 import { describeTenant } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
@@ -16,20 +17,18 @@ import { getGithubClient, type GithubClient } from "@/lib/github/app";
 export class RunRefused extends Error {}
 
 /**
- * The address name of a new app: the first words of the request plus six characters of the run id, so two members who ask
- * for the same thing never share one. 3 to 39 characters of lowercase letters, digits and hyphens (the member-apps
- * Worker's rule, cloudflare/member-apps/src/slug.ts).
+ * The address name of a new app: up to six letters or digits from the first word of the request, a hyphen and the whole run
+ * id as 32 hex digits, so two apps never share a name (an address is also the authority to deploy to it, so a clash would
+ * share an app between members). 39 characters at most, which is the member-apps Worker's limit
+ * (cloudflare/member-apps/src/slug.ts). An edit keeps the name of the app it changes.
  */
 export function makeAppSlug(prompt: string, runId: string): string {
-  const words = prompt
+  const word = prompt
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 24)
-    .replace(/-+$/g, "");
-  const suffix = runId.replaceAll("-", "").slice(0, 6);
-  return words.length >= 2 ? `${words}-${suffix}` : `app-${suffix}`;
+    .split(/[^a-z0-9]+/)
+    .find((w) => w.length >= 2);
+  return `${word ? word.slice(0, 6) : "app"}-${runId.replaceAll("-", "").toLowerCase()}`;
 }
 
 /**
@@ -46,7 +45,7 @@ function runCaps(run: Pick<AgentRun, "agent" | "parentRunId">) {
 
 /** How long a run may take before the sweep fails it, with five minutes of slack over the cap. */
 export function runDeadlineMinutes(run: Pick<AgentRun, "agent" | "parentRunId">): number {
-  return runCaps(run).minutes + 5;
+  return runCaps(run).minutes + RUN_DEADLINE_GRACE_MINUTES;
 }
 
 /** Where an app is served for people, with a trailing slash. */
@@ -57,22 +56,32 @@ export function appAddress(slug: string): string {
 }
 
 /**
- * The address of a run's app, saved on the run: a new app gets one from its request, a change reuses the address of the run it
- * continues, and a remix gets its own. `parentSlug` is the address of the app a change or remix starts from.
+ * Records the app address of a run before any credential for it exists. The claim happens under the owner's row lock, the
+ * lock account erasure also takes, so either the erasure sees the slug and deletes that app, or this sees the owner gone
+ * (or the run stopped) and issues nothing. A run that is not running, or whose owner is not active, gets no address.
+ * A new app gets one from its request, a change reuses the address of the run it continues, and a remix gets its own.
+ * `parentSlug` is the address of the app a change or remix starts from.
  */
-export async function resolveAppSlug(db: Db, run: AgentRun): Promise<{ slug: string; parentSlug: string | null }> {
+export async function claimSlug(db: Db, run: AgentRun): Promise<{ slug: string; parentSlug: string | null }> {
   const remix = run.agent === "remix";
-  let slug = run.appSlug;
-  let parentSlug: string | null = null;
-  if (run.parentRunId) {
-    const [parent] = await db.select({ appSlug: agentRuns.appSlug }).from(agentRuns).where(eq(agentRuns.id, run.parentRunId));
-    if (!parent?.appSlug) throw new Error(remix ? "The app to remix is no longer available." : "The app to change has no saved address.");
-    parentSlug = parent.appSlug;
-    if (!remix) slug = parent.appSlug;
-  }
-  slug ??= run.agent === "launch_kit" ? launchKitSlug(run.id) : makeAppSlug(run.prompt, run.id);
-  if (run.appSlug !== slug) await db.update(agentRuns).set({ appSlug: slug }).where(eq(agentRuns.id, run.id));
-  return { slug, parentSlug };
+  return db.transaction(async (tx) => {
+    const [owner] = await tx.select({ status: users.status }).from(users).where(eq(users.id, run.userId)).for("update");
+    const [current] = await tx.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+    if (owner?.status !== "active" || current?.status !== "running") throw new UserError("This build cannot start: the account or the run is no longer active.", "forbidden");
+
+    let parentSlug: string | null = null;
+    if (run.parentRunId) {
+      const [parent] = await tx.select({ appSlug: agentRuns.appSlug }).from(agentRuns).where(eq(agentRuns.id, run.parentRunId));
+      if (!parent?.appSlug) throw new Error(remix ? "The app to remix is no longer available." : "The app to change has no saved address.");
+      parentSlug = parent.appSlug;
+    }
+    if (current.appSlug) return { slug: current.appSlug, parentSlug };
+
+    const slug = run.agent === "launch_kit" ? launchKitSlug(run.id) : run.parentRunId && !remix ? parentSlug! : makeAppSlug(run.prompt, run.id);
+    const claimed = await tx.update(agentRuns).set({ appSlug: slug }).where(and(eq(agentRuns.id, run.id), isNull(agentRuns.appSlug), eq(agentRuns.status, "running"))).returning({ id: agentRuns.id });
+    if (claimed.length === 0) throw new UserError("This build cannot start: the account or the run is no longer active.", "forbidden");
+    return { slug, parentSlug };
+  });
 }
 
 /**
@@ -93,13 +102,13 @@ export async function buildRunnerConfig(
 
   const remix = run.agent === "remix";
   const isLaunchKit = run.agent === "launch_kit";
-  const { slug, parentSlug } = await resolveAppSlug(db, run);
+  const { slug, parentSlug } = await claimSlug(db, run);
   // A remix may wait in line while the original is hidden or blocked, and then its saved source is no longer the remixer's to read.
   if (remix && run.parentRunId && !(await findRemixOrigin(db, run.userId, run.parentRunId))) throw new Error("The app to remix is no longer available.");
 
+  const caps = runCaps(run);
+  const deployTtl = (caps.minutes + RUN_DEADLINE_GRACE_MINUTES + DEPLOY_TOKEN_GRACE_MINUTES) * 60;
   const secret = getAgentProxySecret();
-  const tokenTtlSeconds = (runDeadlineMinutes(run) + 5) * 60;
-  const tokenStartMs = run.startedAt?.getTime() ?? Date.now();
   const tenant = describeTenant(run.id, slot);
   const previewUrl = await provider.previewUrl(sandboxId, tenant.portStart).catch(() => null);
   const edit = Boolean(run.parentRunId);
@@ -114,7 +123,7 @@ export async function buildRunnerConfig(
     const { token } = await github.readToken(kit.installationId, kit.repo);
     launchKit = { repo: kit.repo, branch: kit.branch, cloneUrl: `https://github.com/${kit.repo}.git`, token, outputs: kit.outputs };
   }
-  const deployToken = await signToken(secret, isLaunchKit ? "artifact" : "deploy", slug, tokenTtlSeconds, tokenStartMs);
+  const deployToken = await signToken(secret, isLaunchKit ? "artifact" : "deploy", slug, deployTtl);
   return {
     runId: run.id,
     agent: run.agent,
@@ -126,10 +135,10 @@ export async function buildRunnerConfig(
     slug,
     version: run.id,
     deployToken,
-    source: !parentSlug || isLaunchKit ? null : { token: remix ? await signToken(secret, "source", parentSlug, tokenTtlSeconds, tokenStartMs) : deployToken, slug: parentSlug },
+    source: !parentSlug || isLaunchKit ? null : { token: remix ? await signToken(secret, "source", parentSlug, deployTtl) : deployToken, slug: parentSlug },
     previewUrl,
     launchKit,
-    caps: runCaps(run),
+    caps,
     ports: { start: tenant.portStart, end: tenant.portEnd },
   };
 }

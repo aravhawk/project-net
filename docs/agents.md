@@ -64,7 +64,7 @@ PN app (Netlify, Next.js)          Agent worker (long-running Node)           Sa
 - **Secrets:** the Go key, GitHub App key and sandbox key live only on the worker. Members connect GitHub through a PN GitHub App (fine-grained, the repos they pick) for Launch Kit PRs and pushing Ship It code to their account.
 
 ## 4. Data (Drizzle, new migration)
-- `agent_runs`: id, user_id, agent (`ship_it`|`remix`|`launch_kit`|`portfolio`|`weekend_recap`), parent_run_id, entry_id, status (`queued`|`running`|`needs_input`|`done`|`failed`|`cancelled`), prompt, plan (jsonb), sandbox_id, snapshot_id, app_slug, live_url, repo_url, step_count, usage_pct (numeric 10,6), tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, peak (bool), scheduled_for, error, timestamps.
+- `agent_runs`: id, user_id, agent (`ship_it`|`remix`|`launch_kit`|`portfolio`|`weekend_recap`), parent_run_id, entry_id, remix_of_entry_id (a remix's original project), status (`queued`|`running`|`needs_input`|`done`|`failed`|`cancelled`), prompt, plan (jsonb), sandbox_id, snapshot_id, app_slug, live_url, repo_url, step_count, usage_pct (numeric 10,6), tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, peak (bool), scheduled_for, error, timestamps.
 - `agent_events`: run_id, seq, kind (`plan`|`step`|`file`|`log`|`screenshot`|`message`|`done`|`error`), payload jsonb, created_at.
 - `agent_requests`: run_id, model, role, usage_pct, tokens (4 kinds), latency_ms, created_at. One row per Go call (audit + calibration).
 - `usage_ledger`: user_id, period (yyyy-mm), granted_pct, used_pct, bonus_pct. Lifetime token total = sum over `agent_requests`; cache it on `users.lifetime_tokens`.

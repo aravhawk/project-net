@@ -32,6 +32,7 @@ beforeEach(async () => {
     { id: APP_RUN_ID, userId: viewer.id, agent: "ship_it", prompt: "Build a timer" },
   ]);
   vi.stubEnv("APPS_WORKER_URL", WORKER);
+  vi.stubEnv("APPS_DOMAIN", "apps.example.com");
   vi.stubEnv("E2B_API_KEY", "test-sandbox");
   vi.stubEnv("AGENT_PROXY_SECRET", SECRET);
   vi.stubEnv("LLM_PROXY_URL", "https://llm.example.com");

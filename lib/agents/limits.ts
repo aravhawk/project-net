@@ -29,6 +29,9 @@ export const SANDBOX_LIFETIME_MS = 60 * 60 * 1000;
 export const MIN_JOIN_REMAINING_MS = 25 * 60 * 1000;
 /** The run token outlives the longest run (Ship It, 20 minutes) with room for one retry. */
 export const RUN_TOKEN_TTL_SECONDS = 70 * 60;
+/** A run is failed this long after its step cap minutes (scheduler.ts `runDeadlineMinutes`), and its deploy token expires this long after that. */
+export const RUN_DEADLINE_GRACE_MINUTES = 5;
+export const DEPLOY_TOKEN_GRACE_MINUTES = 5;
 
 export type StepCap = { steps: number; minutes: number };
 /** Step and time caps per kind of job (docs/agents.md section 3). */
@@ -38,6 +41,18 @@ export const STEP_CAPS = {
   remix: { steps: 80, minutes: 15 },
   launch_kit: { steps: 60, minutes: 10 },
 } as const satisfies Record<string, StepCap>;
+
+/** The step cap of a run (docs/agents.md section 3), or null for kinds that have none here. */
+export function stepCapFor(run: { agent: string; parentRunId: string | null }): number | null {
+  if (run.agent === "ship_it") return (run.parentRunId ? STEP_CAPS.edit : STEP_CAPS.ship_it).steps;
+  if (run.agent === "remix") return STEP_CAPS.remix.steps;
+  if (run.agent === "launch_kit") return STEP_CAPS.launch_kit.steps;
+  return null;
+}
+
+/** What one run may store. A run past either is failed, so a runaway or hostile runner cannot fill the table, the replay stream or the account export. */
+export const MAX_EVENTS_PER_RUN = 5000;
+export const MAX_EVENT_BYTES_PER_RUN = 20 * 1024 * 1024;
 
 /** Used for queue estimates until real runs exist. */
 export const DEFAULT_RUN_MINUTES = 8;

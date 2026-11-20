@@ -107,8 +107,8 @@ export default function TermsPage() {
             GitHub at any time.
           </p>
           <p>
-            Anyone who can see a project made with a builder agent can remix it: they start from a copy of its code, change
-            it and post the result under their own name, with credit to yours shown on their project. Do not post an app
+            Anyone who can see a project made with a builder agent can remix it: they start from a copy of its code, which they
+            can read and keep, change it and post the result under their own name, with credit to yours shown on their project. Do not post an app
             you do not want others to build on. A remix gets its own address and is the remixer&rsquo;s to keep, and you
             cannot remove the credit from a remix of someone else&rsquo;s project.
           </p>

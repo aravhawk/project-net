@@ -218,6 +218,7 @@ type ExecCall = { id: string; command: string; options: ExecOptions };
 /** A provider that is not the fake one, so the scheduler runs the real tenant setup and teardown paths against scripted answers. */
 function scriptedProvider(script: { exec?: (call: ExecCall, n: number) => ExecResult | Promise<ExecResult>; destroy?: (id: string, n: number) => Promise<void>; capacity?: boolean } = {}) {
   const execs: ExecCall[] = [];
+  const written: { path: string; data: string }[] = [];
   const destroyed: string[] = [];
   let sandboxes = 0;
   const ok: ExecResult = { exitCode: 0, stdout: "", stderr: "" };
@@ -233,7 +234,9 @@ function scriptedProvider(script: { exec?: (call: ExecCall, n: number) => ExecRe
       if (options.background) return { pid: 1, wait: async () => ok, kill: async () => true };
       return script.exec ? script.exec({ id, command, options }, execs.length) : ok;
     },
-    writeFiles: async () => {},
+    writeFiles: async (_id: string, files: { path: string; data: string }[]) => {
+      written.push(...files);
+    },
     previewUrl: async (id: string, port: number) => `https://${port}-${id}.sandbox.example`,
     destroy: async (id: string) => {
       destroyed.push(id);
@@ -241,7 +244,7 @@ function scriptedProvider(script: { exec?: (call: ExecCall, n: number) => ExecRe
     },
     isCapacityError: () => script.capacity === true,
   } as unknown as SandboxProvider;
-  return { provider, execs, destroyed };
+  return { provider, execs, written, destroyed };
 }
 
 describe("starting a run in a real sandbox", () => {
@@ -255,6 +258,43 @@ describe("starting a run in a real sandbox", () => {
       expect(await statusOf(run.id)).toMatchObject({ status: "failed", sandboxRowId: null, tenantSlot: null, error: "The build could not start. Nothing was charged. Try again." });
       expect(world.destroyed).toHaveLength(1);
     }
+  });
+
+  it("never puts the run token on a command line: it goes into a private file the tenant's shell reads", async () => {
+    const token = "v1.run.secret-value-0001.123.abcdef";
+    const user = await makeUser(db);
+    await createRun(db, user.id, { agent: "ship_it", prompt: "a timer" }, NOW);
+    const world = scriptedProvider();
+    await dispatchQueuedRuns(db, { ...deps, provider: world.provider, mintRunToken: async () => token });
+    expect(world.execs.length).toBeGreaterThan(2);
+    for (const e of world.execs) expect(JSON.stringify(e)).not.toContain(token);
+    expect(world.written.find((f) => f.path.endsWith("/.pn-run-token"))?.data).toBe(token);
+    expect(world.written.find((f) => f.path.endsWith("/run.json"))?.data).not.toContain(token);
+    expect(world.execs.some((e) => e.command.includes("chmod 0400") && e.command.includes(".pn-run-token"))).toBe(true);
+    expect(world.execs.find((e) => e.options.background)?.command).toContain("PN_RUN_TOKEN=\"$(cat");
+  });
+
+  it("removes the tenant it just started when the run was cancelled while it was being set up", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a timer" }, NOW);
+    let cancel: (() => Promise<void>) | null = null;
+    const world = scriptedProvider({
+      exec: async ({ command }) => {
+        if (command.includes("chmod 0400")) await cancel?.();
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+    const d = { ...deps, provider: world.provider };
+    cancel = async () => {
+      await db.update(agentRuns).set({ status: "cancelled" }).where(eq(agentRuns.id, run.id));
+      await settleRun(db, run.id, d);
+    };
+    await dispatchQueuedRuns(db, d);
+    const runnerAt = world.execs.findIndex((e) => e.options.background);
+    expect(runnerAt).toBeGreaterThan(-1);
+    const removalsAfter = world.execs.slice(runnerAt + 1).filter((e) => e.command.includes("userdel"));
+    expect(removalsAfter).toHaveLength(1);
+    expect(await statusOf(run.id)).toMatchObject({ status: "cancelled", sandboxRowId: null });
   });
 
   it("gives the background runner an explicit lifetime instead of the provider's one minute default", async () => {

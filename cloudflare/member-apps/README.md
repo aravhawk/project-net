@@ -11,7 +11,7 @@ private/<slug>/<version>/source.tgz    the project's source as of that version, 
 artifacts/<slug>/<name>                files a Launch Kit run made (demo GIF, covers, chart), kept 30 days
 ```
 
-A request for `/<path>` reads `live.json` for the version, then the file. A path with no extension and no file falls back to `index.html`. Committing a version rewrites `live.json` in one write, so the switch is atomic, and then deletes every version except the new one and the previous one, with the source of each. A missing file under `assets/` is looked up, by its exact path, in the previous version, so pages cached before a deploy keep their hashed files; pages themselves never fall back.
+A request for `/<path>` reads `live.json` for the version, then the file. A path with no extension and no file falls back to `index.html`. Committing a version rewrites `live.json` in one write, so the switch is atomic, and then deletes versions older than an hour (measured from their newest file) that are neither the new one, the previous one nor the one live when it checks, with their source. A version that is being staged or has just been committed is always younger, so overlapping commits cannot prune each other's files. A missing file under `assets/` is looked up, by its exact path, in the previous version, so pages cached before a deploy keep their hashed files; pages themselves never fall back.
 
 ## Serving modes
 

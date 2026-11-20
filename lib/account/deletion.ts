@@ -8,7 +8,6 @@ import {
   agentRequests,
   agentRuns,
   remixes,
-  agentSandboxes,
   appeals,
   auditLog,
   blocks,
@@ -109,6 +108,13 @@ export type PurgeDeps = {
    * for the retry.
    */
   deleteApp: (slug: string) => Promise<void>;
+  /**
+   * Release what one run holds in a sandbox: its Linux user, files and processes, and its place (`settleRun`). Called for
+   * the member's runs, after they are cancelled, before anything is deleted. It must leave the run without a sandbox when it
+   * worked; when it could not (the provider is down), the purge fails and is retried, so a run row is never deleted while its
+   * tenant is still on a shared sandbox. Without it a member who has a run in a sandbox cannot be erased.
+   */
+  settleRun?: (runId: string) => Promise<void>;
   /** Delete the identity provider account (Clerk user id). Must succeed when it is already gone. */
   deleteIdentity: (identityId: string) => Promise<void>;
   /**
@@ -286,18 +292,13 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   await tx.update(invites).set({ boundEmail: null, reservedEmail: null }).where(eq(invites.redeemedById, userId));
 
   // ---- builder agents: runs, their events, the per-call audit rows and the usage ledger (the apps themselves went above)
-  // A run still holding a place in a sandbox gives it back, and the sandbox starts closing when that was its last tenant
-  // (the maintenance pass destroys it). Once the run rows are gone nothing else could release them. The publisher inside
-  // is fenced by the Worker's tombstone for its app, and the proxy refuses calls of a run that no longer exists.
-  const held = await tx
-    .select({ boxId: agentRuns.sandboxRowId, runs: count() })
+  // A run row that still names a sandbox is the only record of a tenant on it, so none may go before its tenant has been
+  // removed (`releaseRuns`, before the transaction). A run started in between makes this fail, and the retry releases it.
+  const [{ stillHeld }] = await tx
+    .select({ stillHeld: count() })
     .from(agentRuns)
-    .where(and(eq(agentRuns.userId, userId), isNotNull(agentRuns.sandboxRowId)))
-    .groupBy(agentRuns.sandboxRowId);
-  for (const { boxId, runs } of held) {
-    await tx.update(agentSandboxes).set({ tenants: sql`greatest(${agentSandboxes.tenants} - ${runs}, 0)` }).where(eq(agentSandboxes.id, boxId!));
-    await tx.update(agentSandboxes).set({ status: "closing" }).where(and(eq(agentSandboxes.id, boxId!), eq(agentSandboxes.status, "active"), eq(agentSandboxes.tenants, 0)));
-  }
+    .where(and(eq(agentRuns.userId, userId), isNotNull(agentRuns.sandboxRowId)));
+  if (stillHeld > 0) throw new Error("A build of this account still holds a place in a sandbox, so the account was not erased. It is retried.");
   const runIds = tx.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.userId, userId));
   await tx.delete(agentEvents).where(inArray(agentEvents.runId, runIds));
   await tx.delete(agentEventBatches).where(inArray(agentEventBatches.runId, runIds));
@@ -384,9 +385,19 @@ export async function pruneLeafTombstones(db: Db): Promise<number> {
 }
 
 /**
- * Disable and queue any linked installation before contacting GitHub. Once confirmed, lock and recheck the member again
- * before erasing anything else. If a new installation arrived in the meantime, queue it too and leave the account for retry.
+ * Stops the member's unfinished runs and releases every sandbox place they hold through the provider, before the erasure
+ * starts. Runs outside the erasure's transaction because settling talks to the provider and uses its own transactions.
+ * A failure leaves the account in place for the retry.
  */
+async function releaseRuns(db: Db, userId: string, deps: PurgeDeps): Promise<void> {
+  await db
+    .update(agentRuns)
+    .set({ status: "cancelled", error: "This build was stopped because the account is being deleted.", finishedAt: new Date() })
+    .where(and(eq(agentRuns.userId, userId), inArray(agentRuns.status, ["queued", "running", "needs_input"])));
+  const held = await db.select({ id: agentRuns.id }).from(agentRuns).where(and(eq(agentRuns.userId, userId), isNotNull(agentRuns.sandboxRowId)));
+  for (const { id } of held) await deps.settleRun?.(id);
+}
+
 async function eraseAfterRevocation<T>(
   db: Db,
   userId: string,
@@ -394,19 +405,30 @@ async function eraseAfterRevocation<T>(
   eligible: (user: User | undefined) => user is User,
   erase: (tx: Tx, user: User) => Promise<{ value: T; approvedUploadIds: string[] }>,
 ): Promise<T | undefined> {
-  const attempt = () => db.transaction(async (tx) => {
+  const check = async (tx: Tx) => {
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
     if (!eligible(user)) return { kind: "skipped" as const };
     const id = await lockMemberInstallation(tx, userId);
-    if (id === null) return { kind: "erased" as const, ...await erase(tx, user) };
+    if (id === null) return { kind: "ready" as const, user };
     await queueRevocation(tx, id);
     return { kind: "revoke" as const, id };
-  });
-  let result = await attempt();
-  if (result.kind === "revoke" && deps.uninstallGithub && await settleRevocation(db, result.id, deps.uninstallGithub)) {
-    result = await attempt();
+  };
+  const pending = () => new UserError("GitHub access has not been removed yet. The account was not deleted. Try again later.", "unavailable");
+  let checkResult = await db.transaction(check);
+  if (checkResult.kind === "revoke") {
+    if (!deps.uninstallGithub || !(await settleRevocation(db, checkResult.id, deps.uninstallGithub))) throw pending();
+    checkResult = await db.transaction(check);
   }
-  if (result.kind === "revoke") throw new UserError("GitHub access has not been removed yet. The account was not deleted. Try again later.", "unavailable");
+  if (checkResult.kind === "revoke") throw pending();
+  if (checkResult.kind === "skipped") return;
+
+  await releaseRuns(db, userId, deps);
+  const result = await db.transaction(async (tx) => {
+    const current = await check(tx);
+    if (current.kind !== "ready") return current;
+    return { kind: "erased" as const, ...await erase(tx, current.user) };
+  });
+  if (result.kind === "revoke") throw pending();
   if (result.kind === "skipped") return;
   if (result.approvedUploadIds.length > 0) {
     try {

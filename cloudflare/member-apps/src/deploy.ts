@@ -15,6 +15,7 @@ import {
   MAX_TOTAL_BYTES,
   normalizePath,
   privatePrefix,
+  PRUNE_GRACE_MS,
   problem,
   readLimited,
   sourceKey,
@@ -89,18 +90,27 @@ async function upload(request: Request, env: Env, slug: string, version: string,
 }
 
 /**
- * Deletes what a version other than the new one, the one before it and the one live right now holds under a prefix. The
- * live version is read again after listing, because another commit can have gone live since this one did: it must never
- * lose its files or its source to a commit that was already past that point. A failure here only leaves old files behind.
+ * Deletes the versions under a prefix that are old enough (`PRUNE_GRACE_MS`, counted from the newest file in the version)
+ * and are not the new version, the one before it or the one live right now. Age is what makes this safe without a lock:
+ * a version that is staged or has just gone live is younger than the grace period, and live.json is read again right
+ * before the delete for the one that has been live a long time. Nothing here is atomic, so what a race can leave behind
+ * is old files, never the live app. A failure only leaves old files behind too.
  */
-async function prune(env: Env, slug: string, prefix: string, version: string, previous: string | null): Promise<void> {
-  const listed = await listAll(env.APPS, prefix);
-  const keep = new Set([version, previous, await currentVersion(env, slug)]);
-  const stale = listed.filter((o) => {
+async function prune(env: Env, slug: string, prefix: string, version: string, previous: string | null, now = Date.now()): Promise<void> {
+  const newest = new Map<string, number>();
+  const keysOf = new Map<string, string[]>();
+  for (const o of await listAll(env.APPS, prefix)) {
     const name = o.key.slice(prefix.length);
-    return name !== "live.json" && !keep.has(name.split("/")[0]);
-  });
-  await deleteKeys(env, stale.map((o) => o.key));
+    if (name === "live.json") continue;
+    const owner = name.split("/")[0];
+    newest.set(owner, Math.max(newest.get(owner) ?? 0, o.uploaded.getTime()));
+    keysOf.set(owner, [...(keysOf.get(owner) ?? []), o.key]);
+  }
+  const old = [...newest].filter(([owner, at]) => now - at > PRUNE_GRACE_MS && owner !== version && owner !== previous).map(([owner]) => owner);
+  if (old.length === 0) return;
+  const live = await liveManifest(env, slug);
+  const doomed = old.filter((owner) => owner !== live?.version && owner !== live?.previous);
+  await deleteKeys(env, doomed.flatMap((owner) => keysOf.get(owner) ?? []));
 }
 
 async function commit(request: Request, env: Env, requestUrl: URL, slug: string, version: string): Promise<Response> {
