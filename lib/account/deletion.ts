@@ -6,7 +6,6 @@ import {
   agentEvents,
   agentRequests,
   agentRuns,
-  agentSandboxes,
   appeals,
   auditLog,
   blocks,
@@ -107,6 +106,13 @@ export type PurgeDeps = {
    * for the retry.
    */
   deleteApp: (slug: string) => Promise<void>;
+  /**
+   * Release what one run holds in a sandbox: its Linux user, files and processes, and its place (`settleRun`). Called for
+   * the member's runs, after they are cancelled, before anything is deleted. It must leave the run without a sandbox when it
+   * worked; when it could not (the provider is down), the purge fails and is retried, so a run row is never deleted while its
+   * tenant is still on a shared sandbox. Without it a member who has a run in a sandbox cannot be erased.
+   */
+  settleRun?: (runId: string) => Promise<void>;
   /** Delete the identity provider account (Clerk user id). Must succeed when it is already gone. */
   deleteIdentity: (identityId: string) => Promise<void>;
   /**
@@ -277,18 +283,13 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   await tx.update(invites).set({ boundEmail: null, reservedEmail: null }).where(eq(invites.redeemedById, userId));
 
   // ---- builder agents: runs, their events, the per-call audit rows and the usage ledger (the apps themselves went above)
-  // A run still holding a place in a sandbox gives it back, and the sandbox starts closing when that was its last tenant
-  // (the maintenance pass destroys it). Once the run rows are gone nothing else could release them. The publisher inside
-  // is fenced by the Worker's tombstone for its app, and the proxy refuses calls of a run that no longer exists.
-  const held = await tx
-    .select({ boxId: agentRuns.sandboxRowId, runs: count() })
+  // A run row that still names a sandbox is the only record of a tenant on it, so none may go before its tenant has been
+  // removed (`releaseRuns`, before the transaction). A run started in between makes this fail, and the retry releases it.
+  const [{ stillHeld }] = await tx
+    .select({ stillHeld: count() })
     .from(agentRuns)
-    .where(and(eq(agentRuns.userId, userId), isNotNull(agentRuns.sandboxRowId)))
-    .groupBy(agentRuns.sandboxRowId);
-  for (const { boxId, runs } of held) {
-    await tx.update(agentSandboxes).set({ tenants: sql`greatest(${agentSandboxes.tenants} - ${runs}, 0)` }).where(eq(agentSandboxes.id, boxId!));
-    await tx.update(agentSandboxes).set({ status: "closing" }).where(and(eq(agentSandboxes.id, boxId!), eq(agentSandboxes.status, "active"), eq(agentSandboxes.tenants, 0)));
-  }
+    .where(and(eq(agentRuns.userId, userId), isNotNull(agentRuns.sandboxRowId)));
+  if (stillHeld > 0) throw new Error("A build of this account still holds a place in a sandbox, so the account was not erased. It is retried.");
   const runIds = tx.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.userId, userId));
   await tx.delete(agentEvents).where(inArray(agentEvents.runId, runIds));
   await tx.delete(agentEventBatches).where(inArray(agentEventBatches.runId, runIds));
@@ -375,11 +376,30 @@ export async function pruneLeafTombstones(db: Db): Promise<number> {
 }
 
 /**
+ * Stops the member's unfinished runs and releases every sandbox place they hold through the provider, before the erasure
+ * starts. Runs outside the erasure's transaction because settling talks to the provider and uses its own transactions.
+ * A failure leaves the account in place for the retry.
+ */
+async function releaseRuns(db: Db, userId: string, deps: PurgeDeps): Promise<void> {
+  await db
+    .update(agentRuns)
+    .set({ status: "cancelled", error: "This build was stopped because the account is being deleted.", finishedAt: new Date() })
+    .where(and(eq(agentRuns.userId, userId), inArray(agentRuns.status, ["queued", "running", "needs_input"])));
+  const held = await db.select({ id: agentRuns.id }).from(agentRuns).where(and(eq(agentRuns.userId, userId), isNotNull(agentRuns.sandboxRowId)));
+  for (const { id } of held) await deps.settleRun?.(id);
+}
+
+/**
  * Purge one account whose grace period is over. One transaction: any failure (storage, identity provider, SQL) rolls
  * back and the next maintenance run retries, so a half-purged account cannot exist. Returns "skipped" when the account
  * is already deleted, is an administrator, was cancelled in the meantime, or is not yet due.
  */
 export async function purgeAccount(db: Db, userId: string, deps: PurgeDeps, now = new Date()): Promise<"purged" | "skipped"> {
+  const [due] = await db.select().from(users).where(eq(users.id, userId));
+  if (!due || due.status === "deleted" || due.role === "founder") return "skipped";
+  if (!due.deletionRequestedAt || due.deletionRequestedAt.getTime() + GRACE_MS > now.getTime()) return "skipped";
+  await releaseRuns(db, userId, deps);
+
   // Approved uploads may be cached at Cloudflare. They are purged from the cache after the transaction commits.
   let approvedUploadIds: string[] = [];
   const result = await db.transaction(async (tx) => {
@@ -421,6 +441,11 @@ const PROVIDER_NAME: Record<string, string> = { github: "GitHub", orcid: "ORCID"
  */
 export async function deleteAccountNow(db: Db, actorId: string, targetId: string, deps: PurgeDeps): Promise<AdministratorDeletion> {
   const actor = await loadActor(db, actorId, "founder");
+  const [named] = await db.select().from(users).where(eq(users.id, targetId));
+  if (named && named.status !== "deleted") {
+    assertCanActOnMember(actor, named);
+    await releaseRuns(db, targetId, deps);
+  }
   let approvedUploadIds: string[] = [];
   const result = await db.transaction(async (tx) => {
     const [target] = await tx.select().from(users).where(eq(users.id, targetId)).for("update");

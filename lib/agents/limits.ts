@@ -25,6 +25,9 @@ export const SANDBOX_LIFETIME_MS = 60 * 60 * 1000;
 export const MIN_JOIN_REMAINING_MS = 25 * 60 * 1000;
 /** The run token outlives the longest run (Ship It, 20 minutes) with room for one retry. */
 export const RUN_TOKEN_TTL_SECONDS = 70 * 60;
+/** A run is failed this long after its step cap minutes (scheduler.ts `runDeadlineMinutes`), and its deploy token expires this long after that. */
+export const RUN_DEADLINE_GRACE_MINUTES = 5;
+export const DEPLOY_TOKEN_GRACE_MINUTES = 5;
 
 export type StepCap = { steps: number; minutes: number };
 /** Step and time caps per kind of job (docs/agents.md section 3). */

@@ -149,7 +149,7 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
 
   const agents = checkAgentEnv(env);
   if (agents.state === "on") info.push("Builder agents: on (E2B sandboxes, the LLM proxy and the apps Worker are configured).");
-  else if (agents.state === "off") info.push("Builder agents: off (no E2B_API_KEY, AGENT_PROXY_SECRET, LLM_PROXY_URL or APPS_WORKER_URL). The build pages say they are not available yet.");
+  else if (agents.state === "off") info.push("Builder agents: off (no E2B_API_KEY, AGENT_PROXY_SECRET, LLM_PROXY_URL, APPS_WORKER_URL or APPS_DOMAIN). The build pages say they are not available yet.");
   else warnings.push(`Builder agents are off because the configuration is incomplete: ${agents.problems.join(" ")}`);
 
   return { errors, warnings, info };

@@ -6,6 +6,7 @@ const full = {
   AGENT_PROXY_SECRET: "x".repeat(40),
   LLM_PROXY_URL: "https://llm.example.workers.dev",
   APPS_WORKER_URL: "https://apps.example.workers.dev",
+  APPS_DOMAIN: "pnapps.example",
 };
 
 describe("checkAgentEnv", () => {
@@ -18,6 +19,12 @@ describe("checkAgentEnv", () => {
     const report = checkAgentEnv({ E2B_API_KEY: "k" });
     expect(report.state).toBe("partial");
     expect(report.problems[0]).toContain("AGENT_PROXY_SECRET");
+  });
+
+  it("is partial without the apps domain, since no app address could be made", () => {
+    const report = checkAgentEnv({ ...full, APPS_DOMAIN: " " });
+    expect(report.state).toBe("partial");
+    expect(report.problems[0]).toContain("APPS_DOMAIN");
   });
 
   it("rejects a short secret and a non-https proxy", () => {
