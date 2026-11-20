@@ -64,17 +64,17 @@ export async function findRemixOrigin(db: DbOrTx, remixerId: string, parentRunId
   return row ?? null;
 }
 
-const MAX_CONTINUATIONS = 50;
-
 /**
  * The remix run a build descends from: the run itself when it is a remix, or the remix that a chain of changes
  * (`ship_it` runs continuing the member's own app) started from. Null for a build that is not a remix.
  */
 export async function findRemixRoot(db: DbOrTx, run: AgentRun): Promise<AgentRun | null> {
   let current = run;
-  for (let i = 0; i < MAX_CONTINUATIONS; i++) {
+  const seen = new Set<string>();
+  while (!seen.has(current.id)) {
     if (current.agent === "remix") return current;
     if (!current.parentRunId) return null;
+    seen.add(current.id);
     const [parent] = await db
       .select()
       .from(agentRuns)
