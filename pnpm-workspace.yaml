@@ -2,3 +2,7 @@ allowBuilds:
   esbuild: true
   sharp: true
   unrs-resolver: true
+overrides:
+  '@esbuild-kit/core-utils>esbuild': 0.25.12
+  'rehype-katex>katex': 0.19.1
+  'micromark-extension-math>katex': 0.19.1
