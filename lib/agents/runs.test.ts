@@ -3,11 +3,11 @@ import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
-import { agentEventBatches, agentEvents, agentRequests, agentRuns, users } from "@/lib/db/schema";
+import { agentEventBatches, agentEvents, agentRequests, agentRuns, appSlugs, users } from "@/lib/db/schema";
 import { getAllowance } from "./ledger";
 import { authorizeRequest, poolIsBusy, recordRequest } from "./metering";
 import type { AgentEvent } from "./events";
-import { cancelRun, createRun, getQueueInfo, getRun, ingestEvents, readEvents } from "./runs";
+import { cancelRun, createRun, deleteRun, getQueueInfo, getRun, ingestEvents, readEvents } from "./runs";
 
 let db: Db;
 beforeEach(async () => {
@@ -75,6 +75,77 @@ describe("createRun", () => {
     const run = await createRun(db, a.id, { agent: "ship_it", prompt: "a timer" }, OFF_PEAK);
     expect(await getRun(db, b.id, run.id)).toBeNull();
     await expect(cancelRun(db, b.id, run.id)).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("deleteRun", () => {
+  async function finishedApp(userId: string, appSlug: string, status: "done" | "failed" = "done") {
+    const run = await createRun(db, userId, { agent: "ship_it", prompt: "a study timer", appSlug }, OFF_PEAK);
+    await db.update(agentRuns).set({ status, startedAt: OFF_PEAK, finishedAt: OFF_PEAK }).where(eq(agentRuns.id, run.id));
+    await db.insert(agentEvents).values({ runId: run.id, seq: 1, kind: "status", payload: { verb: "Planning" } });
+    return run;
+  }
+
+  it("deletes a finished app whole: its changes, its events, its live files, and frees the address while usage stays counted", async () => {
+    const user = await makeUser(db);
+    const build = await finishedApp(user.id, "study-timer");
+    const [change] = await db.insert(agentRuns).values({ userId: user.id, agent: "ship_it", prompt: "make it red", parentRunId: build.id, appSlug: "study-timer", status: "done" }).returning();
+    await recordRequest(db, { runId: build.id, role: "build", model: "m", usagePct: 0.5, tokens }, OFF_PEAK);
+    const deleted: string[] = [];
+    await deleteRun(db, user.id, build.id, async (slug) => void deleted.push(slug), OFF_PEAK);
+
+    expect(deleted).toEqual(["study-timer"]);
+    expect(await getRun(db, user.id, build.id)).toBeNull();
+    expect(await getRun(db, user.id, change.id)).toBeNull();
+    expect(await db.select().from(agentEvents)).toHaveLength(0);
+    expect(await db.select().from(agentRequests)).toHaveLength(1);
+    const [slug] = await db.select().from(appSlugs).where(eq(appSlugs.slug, "study-timer"));
+    expect(slug).toMatchObject({ userId: null, runId: null, releasedAt: OFF_PEAK });
+  });
+
+  it("deletes a failed run alone and keeps the app another run of the member still uses", async () => {
+    const user = await makeUser(db);
+    const live = await finishedApp(user.id, "study-timer");
+    const [failed] = await db.insert(agentRuns).values({ userId: user.id, agent: "ship_it", prompt: "make it blue", parentRunId: live.id, appSlug: "study-timer", status: "failed" }).returning();
+    const deleted: string[] = [];
+    await deleteRun(db, user.id, failed.id, async (slug) => void deleted.push(slug), OFF_PEAK);
+    expect(deleted).toEqual([]);
+    expect(await getRun(db, user.id, failed.id)).toBeNull();
+    expect(await getRun(db, user.id, live.id)).not.toBeNull();
+    const [slug] = await db.select().from(appSlugs).where(eq(appSlugs.slug, "study-timer"));
+    expect(slug.releasedAt).toBeNull();
+  });
+
+  it("removes the app and frees the address of a failed first build that nothing else uses", async () => {
+    const user = await makeUser(db);
+    const failed = await finishedApp(user.id, "never-live", "failed");
+    const deleted: string[] = [];
+    await deleteRun(db, user.id, failed.id, async (slug) => void deleted.push(slug), OFF_PEAK);
+    expect(deleted).toEqual(["never-live"]);
+    const [slug] = await db.select().from(appSlugs).where(eq(appSlugs.slug, "never-live"));
+    expect(slug.releasedAt).toEqual(OFF_PEAK);
+  });
+
+  it("refuses a build that is still going, one of another member, and changes nothing when the Worker fails", async () => {
+    const [owner, other] = [await makeUser(db), await makeUser(db)];
+    const running = await startRun(owner.id);
+    await expect(deleteRun(db, owner.id, running.id, async () => undefined)).rejects.toMatchObject({ code: "invalid" });
+    const done = await finishedApp(owner.id, "kept-app");
+    await expect(deleteRun(db, other.id, done.id, async () => undefined)).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      deleteRun(db, owner.id, done.id, async () => {
+        throw new Error("Worker down");
+      }),
+    ).rejects.toThrow("Worker down");
+    expect(await getRun(db, owner.id, done.id)).not.toBeNull();
+    expect(await db.select().from(agentEvents)).toHaveLength(1);
+  });
+
+  it("refuses a run that still holds a place in a sandbox", async () => {
+    const user = await makeUser(db);
+    const done = await finishedApp(user.id, "held-app");
+    await db.update(agentRuns).set({ sandboxRowId: crypto.randomUUID(), tenantSlot: 0 }).where(eq(agentRuns.id, done.id));
+    await expect(deleteRun(db, user.id, done.id, async () => undefined)).rejects.toMatchObject({ code: "invalid" });
   });
 });
 
