@@ -1,11 +1,12 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
-import { agentEventBatches, agentEvents, agentRuns, users, type AgentRun, type AgentRunOptions } from "@/lib/db/schema";
+import { agentEventBatches, agentEvents, agentRuns, appSlugs, users, type AgentRun, type AgentRunOptions } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
 import type { AgentEvent, StoredAgentEvent } from "./events";
 import { claimAppSlug, claimAutoSlug } from "./app-slugs";
+import { deleteMemberApp } from "./apps-client";
 import { estimateRun } from "./estimates";
 import { getAllowance } from "./ledger";
 import {
@@ -119,6 +120,59 @@ export async function cancelRun(db: Db, userId: string, runId: string, now = new
     .where(and(eq(agentRuns.id, runId), inArray(agentRuns.status, [...ACTIVE_STATUSES])))
     .returning();
   return updated ?? run;
+}
+
+/**
+ * Deletes a build the member no longer wants. A finished app goes whole: every run of theirs that shares its address (the build
+ * and its changes), the live files and saved source on the apps Worker, and the address itself, which is held 30 days like one
+ * freed by account erasure. A failed or stopped run, or a Launch Kit or Portfolio run, goes alone, and the app it belongs to
+ * stays while another run of the member still uses its address. Nothing is deleted while any of the runs is still going or holds a
+ * place in a sandbox (the caller settles a finished run first), because the row is the only record of that tenant.
+ * Projects posted from the build stay, and so do the per-call usage rows: the member's allowance is counted from them, so
+ * deleting a build never gives usage back.
+ */
+export async function deleteRun(db: Db, userId: string, runId: string, deleteApp: (slug: string) => Promise<void> = deleteMemberApp, now = new Date()): Promise<void> {
+  const run = await getRun(db, userId, runId);
+  if (!run) throw new UserError("That run was not found.", "not_found");
+  const wholeApp = run.status === "done" && run.appSlug !== null && run.agent !== "launch_kit";
+  const readGroup = (tx: DbOrTx) =>
+    wholeApp
+      ? tx.select().from(agentRuns).where(and(eq(agentRuns.userId, userId), eq(agentRuns.appSlug, run.appSlug!), sql`${agentRuns.agent} <> 'launch_kit'`))
+      : tx.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+  const unsettled = (group: AgentRun[]) => {
+    if (group.some((r) => (ACTIVE_STATUSES as readonly string[]).includes(r.status))) throw new UserError("Stop this build before you delete it.", "invalid");
+    if (group.some((r) => r.sandboxRowId !== null)) throw new UserError("This build is still shutting down. Try again in a minute.", "invalid");
+  };
+  const stillUsed = async (tx: DbOrTx, slugs: string[], ids: string[]) =>
+    slugs.length === 0
+      ? new Set<string>()
+      : new Set(
+          (await tx.select({ slug: agentRuns.appSlug }).from(agentRuns).where(and(eq(agentRuns.userId, userId), inArray(agentRuns.appSlug, slugs), notInArray(agentRuns.id, ids)))).map((r) => r.slug!),
+        );
+
+  const group = await readGroup(db);
+  unsettled(group);
+  const ids = group.map((r) => r.id);
+  const slugs = [...new Set(group.flatMap((r) => (r.appSlug ? [r.appSlug] : [])))];
+  const kept = await stillUsed(db, slugs, ids);
+  const gone = slugs.filter((slug) => !kept.has(slug));
+  for (const slug of gone) await deleteApp(slug);
+
+  await db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+    const current = await readGroup(tx);
+    unsettled(current);
+    if (current.length !== ids.length || (await stillUsed(tx, gone, ids)).size > 0) throw new UserError("This build changed while it was being deleted. Try again.", "invalid");
+    await tx.delete(agentEvents).where(inArray(agentEvents.runId, ids));
+    await tx.delete(agentEventBatches).where(inArray(agentEventBatches.runId, ids));
+    await tx.delete(agentRuns).where(inArray(agentRuns.id, ids));
+    if (gone.length > 0) {
+      await tx
+        .update(appSlugs)
+        .set({ releasedAt: now, userId: null, runId: null })
+        .where(and(inArray(appSlugs.slug, gone), eq(appSlugs.userId, userId), isNull(appSlugs.releasedAt)));
+    }
+  });
 }
 
 export type IngestResult = { accepted: number; finished: boolean; duplicate?: boolean };

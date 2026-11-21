@@ -17,7 +17,7 @@ import { disconnectGithub, openLaunchKitPullRequest, startLaunchKit, type Launch
 import { startPortfolio } from "@/lib/agents/portfolio-run";
 import { startRemix } from "@/lib/agents/remix";
 import { getGithubClient } from "@/lib/github/app";
-import { cancelRun, createRun, getRun } from "@/lib/agents/runs";
+import { cancelRun, createRun, deleteRun, getRun } from "@/lib/agents/runs";
 import { dispatchQueuedRuns, settleRun } from "@/lib/agents/scheduler";
 import { setLifetimeTokensHidden } from "@/lib/agents/usage-summary";
 
@@ -77,6 +77,22 @@ export async function cancelRunAction(runId: string) {
       await dispatchQueuedRuns(db, defaultSchedulerDeps());
     });
     revalidatePath("/build/" + run.id);
+  });
+}
+
+/** Deletes a finished build and, for an app, takes it offline. A build that is still going must be stopped first. */
+export async function deleteRunAction(runId: string) {
+  const viewer = await requireActiveMember();
+  return toResult(async () => {
+    const id = z.uuid().safeParse(runId);
+    if (!id.success) throw new UserError("That run was not found.", "not_found");
+    const db = await getDb();
+    const run = await getRun(db, viewer.id, id.data);
+    if (!run) throw new UserError("That run was not found.", "not_found");
+    await settleRun(db, run.id);
+    await deleteRun(db, viewer.id, run.id);
+    revalidatePath("/build");
+    revalidatePath("/settings/usage");
   });
 }
 

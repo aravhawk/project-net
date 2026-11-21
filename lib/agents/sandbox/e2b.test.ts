@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
@@ -48,7 +52,7 @@ import { e2bConfigFromEnv } from "./index";
 function fakeSandbox(id = "sbx-1") {
   return {
     sandboxId: id,
-    commands: { run: vi.fn() },
+    commands: { run: vi.fn().mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" }) },
     files: { write: vi.fn(), read: vi.fn() },
     getHost: vi.fn((port: number) => `${port}-${id}.e2b.app`),
   };
@@ -104,6 +108,42 @@ describe("E2BSandboxProvider", () => {
     ]);
   });
 
+  it("pins every allowed host in /etc/hosts as root, because the sandbox has no DNS server", async () => {
+    const sandbox = fakeSandbox();
+    mocks.create.mockResolvedValue(sandbox);
+    await new E2BSandboxProvider(config).create({ timeoutMs: 1000 });
+    expect(sandbox.commands.run).toHaveBeenCalledTimes(1);
+    const [command, opts] = sandbox.commands.run.mock.calls[0];
+    expect(opts).toMatchObject({ user: "root" });
+    expect(command).toContain(">> /etc/hosts");
+    for (const host of ["registry.npmjs.org", "github.com", "codeload.github.com", "objects.githubusercontent.com", "llm.example.workers.dev", "apps.example.workers.dev"]) {
+      expect(command).toContain(`'1.1.1.1 ${host}'`);
+    }
+  });
+
+  it("writes one hosts line per host when the command really runs", async () => {
+    const sandbox = fakeSandbox();
+    mocks.create.mockResolvedValue(sandbox);
+    await new E2BSandboxProvider(config).create({ timeoutMs: 1000 });
+    const dir = mkdtempSync(join(tmpdir(), "hosts-"));
+    const file = join(dir, "hosts");
+    execFileSync("bash", ["-c", sandbox.commands.run.mock.calls[0][0].replace("/etc/hosts", file)]);
+    const lines = readFileSync(file, "utf8").trim().split("\n");
+    expect(lines).toContain("1.1.1.1 registry.npmjs.org");
+    expect(lines).toContain("1.1.1.1 llm.example.workers.dev");
+    expect(lines.every((line) => /^1\.1\.1\.1 [a-z0-9.-]+$/.test(line))).toBe(true);
+    rmSync(dir, { recursive: true });
+  });
+
+  it("destroys a sandbox whose hosts could not be pinned instead of handing it out", async () => {
+    const sandbox = fakeSandbox("sbx-bad");
+    sandbox.commands.run.mockRejectedValue(new Error("read-only file system"));
+    mocks.create.mockResolvedValue(sandbox);
+    mocks.kill.mockResolvedValue(true);
+    await expect(new E2BSandboxProvider(config).create({ timeoutMs: 1000 })).rejects.toThrow("read-only file system");
+    expect(mocks.kill).toHaveBeenCalledWith("sbx-bad", { apiKey: "test-key" });
+  });
+
   it("defaults the template to pn-builder and the config template when set", async () => {
     mocks.create.mockResolvedValue(fakeSandbox());
     await new E2BSandboxProvider({ apiKey: "k" }).create({ timeoutMs: 1000 });
@@ -146,18 +186,18 @@ describe("E2BSandboxProvider", () => {
   it("returns the exit code of a failing command instead of throwing", async () => {
     const sandbox = fakeSandbox();
     mocks.create.mockResolvedValue(sandbox);
-    sandbox.commands.run.mockRejectedValue(new mocks.CommandExitError(2, "out", "boom"));
     const provider = new E2BSandboxProvider(config);
     await provider.create({ timeoutMs: 1000 });
+    sandbox.commands.run.mockRejectedValue(new mocks.CommandExitError(2, "out", "boom"));
     expect(await provider.exec("sbx-1", "false")).toEqual({ exitCode: 2, stdout: "out", stderr: "boom" });
   });
 
   it("lets other errors through", async () => {
     const sandbox = fakeSandbox();
     mocks.create.mockResolvedValue(sandbox);
-    sandbox.commands.run.mockRejectedValue(new Error("network down"));
     const provider = new E2BSandboxProvider(config);
     await provider.create({ timeoutMs: 1000 });
+    sandbox.commands.run.mockRejectedValue(new Error("network down"));
     await expect(provider.exec("sbx-1", "ls")).rejects.toThrow("network down");
   });
 

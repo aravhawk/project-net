@@ -14,6 +14,7 @@ import { applyEvent, applyStoredEvent, type RunView } from "@/lib/agents/run-vie
 import type { StoredAgentEvent } from "@/lib/agents/events";
 import { useNow } from "./use-now";
 import { AgentComposer } from "./agent-composer";
+import { DeleteRunButton } from "./delete-run-button";
 import { QueuePanel, StoppedPanel, type QueueState } from "./queue-panel";
 import { LaunchKitResults, type ReadmeDiff } from "./launch-kit-results";
 import { PortfolioProgress } from "./portfolio-progress";
@@ -132,10 +133,13 @@ export function LiveRun({
   return (
     <div className="grid gap-4">
       <header className="grid gap-2 px-4 pt-5 sm:px-6 md:pt-8">
-        <Link href="/build" className="inline-flex w-fit items-center gap-1.5 text-[13px] text-ink-3 transition-colors hover:text-ink">
-          <ArrowLeftIcon className="size-3.5" aria-hidden />
-          Builds
-        </Link>
+        <div className="flex items-center justify-between gap-3">
+          <Link href="/build" className="inline-flex w-fit items-center gap-1.5 text-[13px] text-ink-3 transition-colors hover:text-ink">
+            <ArrowLeftIcon className="size-3.5" aria-hidden />
+            Builds
+          </Link>
+          {active ? null : <DeleteRunButton runId={runId} title={title} app={state.status === "done" && !results} redirectTo="/build" />}
+        </div>
         <h1 className="type-display line-clamp-2 text-[1.625rem] leading-[1.15] text-ink md:text-[2rem]">{title}</h1>
         <p className="type-meta flex flex-wrap gap-x-3 gap-y-0.5">
           {parent ? (

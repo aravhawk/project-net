@@ -68,6 +68,9 @@ export default function PrivacyPage() {
             shown in the address bar and that anyone with the link can open, not only members. We also keep a private copy of the source files of your app so you can ask for changes later; it is not
             public and is deleted when the app is deleted or your account is. We then keep the address name itself, with
             nothing that links it to you, for 30 days, so nobody else can take it right away.
+            You can delete a build yourself from its page or from the Build list. That deletes the run, its progress log, the
+            app and its saved source, and every change you asked for to that app. We keep the per-call counts of tokens and
+            allowance, with no prompt or code, so deleting a build never gives usage back.
           </p>
           <p>
             <strong className="font-medium text-ink">If you use Launch Kit.</strong> When you connect GitHub we keep the
@@ -88,7 +91,7 @@ export default function PrivacyPage() {
             when you connected GitHub and linked a public repository you own from a project, the first line of the latest
             commit messages that your own GitHub account made in it (we check again, when the draft starts, that the
             repository is still public and still yours, and send nothing if it is not). The draft, the list of what it came from and your note about what it is for stay in the
-            run&rsquo;s record on your account until you delete your account; there is no way to delete a single run. We do not send other members&rsquo;
+            run&rsquo;s record on your account until you delete that run or your account. We do not send other members&rsquo;
             projects, private repositories or anything you did not choose.
           </p>
           <p>

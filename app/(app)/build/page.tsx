@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { BuildForm } from "@/components/agents/build-form";
 import { ExampleRun } from "@/components/agents/example-run";
 import { OffPeakNote } from "@/components/agents/off-peak-note";
+import { DeleteRunButton } from "@/components/agents/delete-run-button";
 import { RunRow } from "@/components/agents/run-row";
 import { UsageMeter } from "@/components/agents/usage-meter";
 import { EmptyState, Page, PageHeader } from "@/components/shell/page";
@@ -90,16 +91,24 @@ export default async function BuildPage() {
           </div>
         ) : (
           <div className="divide-y divide-rule border-y border-rule">
-            {runs.map((run) => (
-              <RunRow
-                key={run.id}
-                href={`/build/${run.id}`}
-                title={run.agent === "remix" ? `Remix: ${run.title ?? run.prompt}` : (run.title ?? run.prompt)}
-                status={run.status}
-                usagePct={run.usagePct > 0 ? toMemberPct(run.usagePct) : null}
-                timeLabel={shortTime(run.createdAt)}
-              />
-            ))}
+            {runs.map((run) => {
+              const title = run.agent === "remix" ? `Remix: ${run.title ?? run.prompt}` : (run.title ?? run.prompt);
+              return (
+                <div key={run.id} className="flex items-center pr-2 sm:pr-4">
+                  <RunRow
+                    href={`/build/${run.id}`}
+                    title={title}
+                    status={run.status}
+                    usagePct={run.usagePct > 0 ? toMemberPct(run.usagePct) : null}
+                    timeLabel={shortTime(run.createdAt)}
+                    className="min-w-0 flex-1"
+                  />
+                  {run.status === "done" || run.status === "failed" || run.status === "cancelled" ? (
+                    <DeleteRunButton runId={run.id} title={title} app={run.status === "done" && (run.agent === "ship_it" || run.agent === "remix")} iconOnly />
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

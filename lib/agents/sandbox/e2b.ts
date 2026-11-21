@@ -1,5 +1,6 @@
 import { ALL_TRAFFIC, CommandExitError, RateLimitError, Sandbox, SandboxError, ServiceBusyError } from "e2b";
-import { buildEgressAllowlist } from "./egress";
+import { buildEgressAllowlist, buildHostsEntries } from "./egress";
+import { shellJoin } from "./shell";
 import type {
   BackgroundProcess,
   CreatedSandbox,
@@ -32,8 +33,9 @@ const CAPACITY_MESSAGE =
  * connected in this process are reused until the sandbox is destroyed.
  *
  * Egress is closed to everything except the allowlist in ./egress.ts (`denyOut` of all traffic, `allowOut` the hosts,
- * and `dnsServers: []` so the default open resolver 8.8.8.8 is not reachable). E2B matches allowed domains by name, so
- * they keep working without a resolver; if a live sandbox cannot resolve a host, that setting is the first thing to try.
+ * and `dnsServers: []` so the default open resolver 8.8.8.8 is not reachable). E2B matches allowed domains by name, but
+ * programs still have to look the name up, and with no resolver nothing resolves: every new sandbox gets its allowed hosts
+ * pinned in /etc/hosts (`pinHosts`) before it is handed out.
  */
 export class E2BSandboxProvider implements SandboxProvider {
   readonly name = "e2b" as const;
@@ -56,7 +58,14 @@ export class E2BSandboxProvider implements SandboxProvider {
     };
   }
 
-  private created(sandbox: Sandbox, timeoutMs: number): CreatedSandbox {
+  /** Makes the allowed hosts resolvable. A sandbox that cannot be set up is destroyed, so it is not left running unused. */
+  private async created(sandbox: Sandbox, timeoutMs: number): Promise<CreatedSandbox> {
+    try {
+      await sandbox.commands.run(String.raw`printf '%s\n' ${shellJoin(buildHostsEntries(this.config))} >> /etc/hosts`, { user: "root", timeoutMs: 15_000 });
+    } catch (err) {
+      await Sandbox.kill(sandbox.sandboxId, { apiKey: this.config.apiKey }).catch(() => undefined);
+      throw err;
+    }
     this.open.set(sandbox.sandboxId, sandbox);
     return { id: sandbox.sandboxId, expiresAt: new Date(Date.now() + timeoutMs) };
   }
@@ -72,7 +81,7 @@ export class E2BSandboxProvider implements SandboxProvider {
   async create(options: SandboxCreateOptions): Promise<CreatedSandbox> {
     const template = options.template ?? this.config.template ?? DEFAULT_E2B_TEMPLATE;
     const sandbox = await Sandbox.create(template, this.sandboxOptions(options));
-    return this.created(sandbox, options.timeoutMs);
+    return await this.created(sandbox, options.timeoutMs);
   }
 
   exec(id: string, command: string, options: ExecOptions & { background: true }): Promise<BackgroundProcess>;
@@ -121,7 +130,7 @@ export class E2BSandboxProvider implements SandboxProvider {
 
   async fork(snapshotId: string, options: Omit<SandboxCreateOptions, "template">): Promise<CreatedSandbox> {
     const sandbox = await Sandbox.create(snapshotId, this.sandboxOptions(options));
-    return this.created(sandbox, options.timeoutMs);
+    return await this.created(sandbox, options.timeoutMs);
   }
 
   async previewUrl(id: string, port: number): Promise<string> {
