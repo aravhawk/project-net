@@ -159,7 +159,7 @@ export async function cancelRun(db: Db, userId: string, runId: string, now = new
  * build can still be started again.
  *
  * A finished app goes whole: every run of theirs that shares its address (the build and its changes), the live files and
- * saved source, and the address itself, which is released for good (`claimAppSlug`). A failed or stopped run, or a Launch Kit
+ * saved source, and the address itself, which is released and held for SLUG_HOLD_DAYS (`claimAppSlug`). A failed or stopped run, or a Launch Kit
  * or Portfolio run, goes alone, and the app it belongs to stays while another run of the member still uses its address. Nothing
  * is deleted while any of the runs is still going or holds a place in a sandbox (the caller settles a finished run first),
  * because the row is the only record of that tenant. Projects posted from the build stay.

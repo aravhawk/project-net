@@ -4,7 +4,8 @@ import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
 import { agentRuns, appSlugs } from "@/lib/db/schema";
-import { checkAppSlug, claimAppSlug, claimAutoSlug, reconcileAppSlug, releaseAppSlugs, releaseAppSlugsOf } from "./app-slugs";
+import { SLUG_HOLD_DAYS } from "./app-slug";
+import { checkAppSlug, claimAppSlug, claimAutoSlug, purgeExpiredAppSlugs, reconcileAppSlug, releaseAppSlugs, releaseAppSlugsOf } from "./app-slugs";
 import { createRun } from "./runs";
 
 let db: Db;
@@ -44,19 +45,21 @@ describe("claimAppSlug", () => {
     expect(members.map((m) => m.id)).toContain(rows[0].userId);
   });
 
-  it("never gives a released name to anyone, however long ago it was freed (#9)", async () => {
+  it("keeps a released name away from everyone for the whole hold, then gives it to the next member", async () => {
     const [a, b] = [await makeUser(db), await makeUser(db)];
     await claimAppSlug(db, { slug: "study-timer", userId: a.id, runId: RUN, now: NOW });
     await releaseAppSlugs(db, a.id, NOW);
     const [freed] = await db.select().from(appSlugs);
     expect(freed).toMatchObject({ userId: null, runId: null, releasedAt: NOW });
 
-    for (const years of [0, 1, 5]) {
-      const later = new Date(NOW.getTime() + years * 365 * DAY);
-      await expect(claimAppSlug(db, { slug: "study-timer", userId: b.id, runId: RUN, now: later })).rejects.toThrow("Addresses are never reused");
-      await expect(claimAppSlug(db, { slug: "study-timer", userId: a.id, runId: RUN, now: later })).rejects.toMatchObject({ code: "slug_taken" });
-    }
-    expect(await db.select().from(appSlugs)).toHaveLength(1);
+    const justBefore = new Date(NOW.getTime() + SLUG_HOLD_DAYS * DAY - 1000);
+    await expect(claimAppSlug(db, { slug: "study-timer", userId: b.id, runId: RUN, now: justBefore })).rejects.toThrow("held until 2026-12-18");
+    await expect(claimAppSlug(db, { slug: "study-timer", userId: a.id, runId: RUN, now: justBefore })).rejects.toMatchObject({ code: "slug_taken" });
+
+    const after = new Date(NOW.getTime() + SLUG_HOLD_DAYS * DAY);
+    await claimAppSlug(db, { slug: "study-timer", userId: b.id, runId: RUN, now: after });
+    const [row] = await db.select().from(appSlugs);
+    expect(row).toMatchObject({ userId: b.id, runId: RUN, releasedAt: null });
   });
 
   it("lets a member take back a name of theirs that no build uses, and not one a build is using", async () => {
@@ -80,12 +83,27 @@ describe("an app the code before addresses assigned after the backfill", () => {
     await db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, legacy.id));
     await db.delete(appSlugs);
 
-    expect(await checkAppSlug(db, other.id, "study-timer")).toMatchObject({ state: "taken" });
-    expect(await checkAppSlug(db, owner.id, "study-timer")).toEqual({ state: "free" });
+    expect(await checkAppSlug(db, other.id, "study-timer", NOW)).toMatchObject({ state: "taken" });
+    expect(await checkAppSlug(db, owner.id, "study-timer", NOW)).toEqual({ state: "free" });
     await expect(createRun(db, other.id, { agent: "ship_it", prompt: "mine", appSlug: "study-timer" }, NOW)).rejects.toMatchObject({ code: "slug_taken" });
     await expect(claimAppSlug(db, { slug: "study-timer", userId: owner.id, runId: RUN, now: NOW })).rejects.toMatchObject({ code: "slug_taken" });
     const [row] = await db.select().from(appSlugs);
     expect(row).toMatchObject({ slug: "study-timer", userId: owner.id, runId: legacy.id, releasedAt: null });
+  });
+});
+
+describe("purgeExpiredAppSlugs", () => {
+  it("deletes rows once their hold has ended and keeps owned and still held ones", async () => {
+    const [a, b, c] = [await makeUser(db), await makeUser(db), await makeUser(db)];
+    await claimAppSlug(db, { slug: "old-name", userId: a.id, runId: RUN, now: NOW });
+    await releaseAppSlugs(db, a.id, NOW);
+    await claimAppSlug(db, { slug: "recent-name", userId: b.id, runId: RUN, now: NOW });
+    await releaseAppSlugs(db, b.id, new Date(NOW.getTime() + 10 * DAY));
+    await claimAppSlug(db, { slug: "owned-name", userId: c.id, runId: RUN, now: NOW });
+
+    expect(await purgeExpiredAppSlugs(db, new Date(NOW.getTime() + SLUG_HOLD_DAYS * DAY))).toBe(1);
+    expect((await db.select({ slug: appSlugs.slug }).from(appSlugs)).map((r) => r.slug).sort()).toEqual(["owned-name", "recent-name"]);
+    expect(await purgeExpiredAppSlugs(db, new Date(NOW.getTime() + SLUG_HOLD_DAYS * DAY))).toBe(0);
   });
 });
 
@@ -108,8 +126,9 @@ describe("reconcileAppSlug and releaseAppSlugsOf (#19)", () => {
 
     await releaseAppSlugsOf(db, owner.id, ["study-timer"], NOW);
     expect(await db.select().from(appSlugs)).toMatchObject([{ slug: "study-timer", userId: null, releasedAt: NOW }]);
-    expect(await checkAppSlug(db, other.id, "study-timer")).toMatchObject({ state: "held" });
-    expect(await checkAppSlug(db, owner.id, "study-timer")).toMatchObject({ state: "held" });
+    expect(await checkAppSlug(db, other.id, "study-timer", NOW)).toMatchObject({ state: "held" });
+    expect(await checkAppSlug(db, owner.id, "study-timer", NOW)).toMatchObject({ state: "held" });
+    expect(await checkAppSlug(db, other.id, "study-timer", new Date(NOW.getTime() + SLUG_HOLD_DAYS * DAY))).toEqual({ state: "free" });
   });
 
   it("never releases a name another member owns", async () => {
@@ -143,12 +162,14 @@ describe("checkAppSlug", () => {
     await claimAppSlug(db, { slug: "old-app", userId: a.id, runId: crypto.randomUUID(), now: NOW });
     await releaseAppSlugsOf(db, a.id, ["old-app"], NOW);
 
-    expect(await checkAppSlug(db, b.id, "brand-new")).toEqual({ state: "free" });
-    expect(await checkAppSlug(db, b.id, "send")).toMatchObject({ state: "invalid", message: "That address is reserved. Pick another." });
-    expect(await checkAppSlug(db, b.id, "ab")).toMatchObject({ state: "invalid" });
-    expect(await checkAppSlug(db, b.id, "study-timer")).toEqual({ state: "taken", message: "That address is taken. Pick another.", suggestion: "study-timer-3" });
-    expect(await checkAppSlug(db, a.id, "study-timer")).toEqual({ state: "free" });
-    expect(await checkAppSlug(db, b.id, "old-app")).toMatchObject({ state: "held", message: expect.stringContaining("never reused") });
-    expect(await checkAppSlug(db, a.id, "old-app")).toMatchObject({ state: "held" });
+    const later = new Date(NOW.getTime() + 31 * DAY);
+    expect(await checkAppSlug(db, b.id, "brand-new", later)).toEqual({ state: "free" });
+    expect(await checkAppSlug(db, b.id, "send", later)).toMatchObject({ state: "invalid", message: "That address is reserved. Pick another." });
+    expect(await checkAppSlug(db, b.id, "ab", later)).toMatchObject({ state: "invalid" });
+    expect(await checkAppSlug(db, b.id, "study-timer", later)).toEqual({ state: "taken", message: "That address is taken. Pick another.", suggestion: "study-timer-3" });
+    expect(await checkAppSlug(db, a.id, "study-timer", later)).toEqual({ state: "free" });
+    expect(await checkAppSlug(db, b.id, "old-app", new Date(NOW.getTime() + 2 * DAY))).toMatchObject({ state: "held", message: expect.stringContaining("held until 2026-12-18") });
+    expect(await checkAppSlug(db, a.id, "old-app", new Date(NOW.getTime() + 2 * DAY))).toMatchObject({ state: "held" });
+    expect(await checkAppSlug(db, b.id, "old-app", later)).toEqual({ state: "free" });
   });
 });

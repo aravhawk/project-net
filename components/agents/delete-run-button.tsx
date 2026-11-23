@@ -34,7 +34,7 @@ export function DeleteRunButton({ runId, title, app, redirectTo, iconOnly }: { r
             <DialogTitle className="type-display text-xl font-medium tracking-normal normal-case">Delete this build?</DialogTitle>
             <DialogDescription>
               {app
-                ? "The app goes offline and its source is deleted, along with every change you asked for. A project you posted from it stays, but its live link stops working. The address is retired for good and cannot be used again. Usage it already counted stays counted."
+                ? "The app goes offline and its source is deleted, along with every change you asked for. A project you posted from it stays, but its live link stops working. The address is held for 30 days. Usage it already counted stays counted."
                 : "The build and its log are deleted. Usage it already counted stays counted."}
             </DialogDescription>
           </DialogHeader>

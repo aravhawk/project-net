@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { lt } from "drizzle-orm";
 import { purgeDueAccounts } from "@/lib/account/deletion";
 import { accountPurgeDeps } from "@/lib/account/purge-deps";
+import { purgeExpiredAppSlugs } from "@/lib/agents/app-slugs";
 import { finishPendingRunDeletions } from "@/lib/agents/runs";
 import { defaultSchedulerDeps } from "@/lib/agents/provider";
 import { settleDueWeekends } from "@/lib/agents/weekends";
@@ -59,6 +60,7 @@ export async function GET(req: Request) {
   if (agentsMode() !== "off") await step("weekends", () => settleDueWeekends(db));
   if (agentsMode() !== "off") await step("portfolios", () => resumeQueuedPortfolios(db, getGithubClient()));
   if (agentsMode() !== "off") await step("runDeletions", () => finishPendingRunDeletions(db));
+  await step("appSlugsPurged", () => purgeExpiredAppSlugs(db));
   await step("rateLimitsPruned", async () => {
     const rows = await db
       .delete(rateLimits)

@@ -742,14 +742,36 @@ describe("saved source", () => {
       expect((await getSource("my-app")).status).toBe(404);
     });
 
-    it("never stops refusing: a tombstone has no expiry, because a deleted name is never given to another owner (#9)", async () => {
+    it("stops refusing once the hold on the name is over, so the next owner can deploy, and not a day before", async () => {
       const day = 24 * 60 * 60 * 1000;
-      for (const age of [29, 31, 400]) {
-        await bucket.put("deleted/my-app", new Date(Date.now() - age * day).toISOString());
-        expect((await put("my-app", "v1", "index.html", "x")).status, String(age)).toBe(410);
-        expect((await commit("my-app", "v1", 1)).status, String(age)).toBe(410);
-      }
+      await bucket.put("deleted/my-app", new Date(Date.now() - 29 * day).toISOString());
+      expect((await put("my-app", "v1", "index.html", "x")).status).toBe(410);
+      await bucket.put("deleted/my-app", new Date(Date.now() - 31 * day).toISOString());
+      expect((await put("my-app", "v1", "index.html", "x")).status).toBe(200);
+      expect(bucket.keys()).toEqual(["apps/my-app/v1/index.html", "deleted/my-app"]);
+      expect((await commit("my-app", "v1", 1)).status).toBe(200);
+      expect((await get(`${PATH_HOST}/my-app/`)).status).toBe(200);
+    });
+
+    it("never removes a tombstone to expire it, so a delete that lands while a write is checking it still wins", async () => {
+      const day = 24 * 60 * 60 * 1000;
+      await release("my-app", "v1", gzip());
+      await bucket.put("deleted/my-app", new Date(Date.now() - 31 * day).toISOString());
+      const real = bucket.get.bind(bucket);
+      let armed = true;
+      bucket.get = async (key) => {
+        const found = await real(key);
+        if (armed && key === "deleted/my-app") {
+          armed = false;
+          expect((await signedDelete("my-app")).status).toBe(200);
+        }
+        return found;
+      };
+      const res = await put("my-app", "v2", "index.html", "v2");
+      bucket.get = real;
+      expect(res.status).toBe(410);
       expect(bucket.keys()).toEqual(["deleted/my-app"]);
+      expect((await put("my-app", "v3", "index.html", "v3")).status).toBe(410);
     });
 
     it("keeps refusing for a tombstone it cannot read", async () => {

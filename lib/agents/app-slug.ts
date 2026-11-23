@@ -11,6 +11,9 @@
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{2,38}$/;
 export const SLUG_MAX_LENGTH = 39;
 
+/** How long a name freed by a deleted app or account is held before someone else may take it. */
+export const SLUG_HOLD_DAYS = 30;
+
 /** Launch Kit artifact slugs start with this (`launchKitSlug`); an app slug never does. */
 export const LAUNCH_KIT_SLUG_PREFIX = "lk-";
 

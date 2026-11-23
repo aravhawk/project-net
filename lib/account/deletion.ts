@@ -210,7 +210,7 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   }
   for (const slug of ownedSlugs) await deps.deleteApp(slug);
   for (const run of runRows) if (run.agent === "launch_kit") await deps.deleteApp(launchKitSlug(run.id));
-  // The addresses are never given to anyone else (lib/agents/app-slug.ts), with no link left to the member.
+  // The addresses are held for a while before anyone else can take them (lib/agents/app-slug.ts), with no link left to the member.
   await releaseAppSlugs(tx, userId);
 
   // ---- the identity provider account (already gone is fine)
