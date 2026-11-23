@@ -79,9 +79,17 @@ export type HistoryOptions = {
   exec: CommandRunner;
   /** True when the clone came from a local path, whose file address git must then be allowed to use. For tests only. */
   localSource?: boolean;
+  /** The address of `origin`, set on the command line so a changed .git/config cannot send the fetch (and its token) elsewhere. */
+  remoteUrl?: string;
   timeoutMs?: number;
   secrets: readonly string[];
 };
+
+/**
+ * Settings that make git run nothing from the repository: the project may have been changed by the model's commands and by
+ * project code since the clone, and this fetch carries the repository token. The command line wins over .git/config.
+ */
+export const GIT_NO_PROJECT_CODE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "http.proxy=", "-c", "http.sslVerify=true"] as const;
 
 /**
  * The clone is shallow, so it can hold fewer commits than a period the chart claims to show. This deepens it to the
@@ -89,7 +97,7 @@ export type HistoryOptions = {
  * means the period is empty; throws a `CloneError` when the history could not be fetched.
  */
 export async function fetchRecentHistory(o: HistoryOptions): Promise<boolean> {
-  const command = shellJoin(["git", "fetch", `--shallow-since=${o.since.toISOString()}`, "--no-tags", "origin", o.branch]);
+  const command = shellJoin(["git", ...GIT_NO_PROJECT_CODE, ...(o.remoteUrl ? ["-c", `remote.origin.url=${o.remoteUrl}`] : []), "fetch", `--shallow-since=${o.since.toISOString()}`, "--no-tags", "origin", o.branch]);
   const result = await o.exec(command, { cwd: o.repoDir, env: gitAuthEnv(o.token, Boolean(o.localSource)), timeoutMs: o.timeoutMs ?? CLONE_TIMEOUT_MS });
   if (result.code === 0) return true;
   const said = scrubText(result.output, o.secrets);

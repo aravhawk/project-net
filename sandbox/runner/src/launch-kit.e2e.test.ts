@@ -145,6 +145,7 @@ async function configFor(outputs: Partial<RunnerConfig["launchKit"] extends infe
     launchKit: { repo: "ada/study-timer", branch: "main", cloneUrl: `${REPO_URL}.git`, token: GH_TOKEN, outputs: { readme: false, gif: false, cover: false, posts: false, ...outputs } },
     previewUrl: null,
     caps: { steps: 60, minutes: 10 },
+    worker: null,
     ports: { start: 0, end: 0 },
     ...extra,
   };

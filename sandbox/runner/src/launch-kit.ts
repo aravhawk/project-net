@@ -80,7 +80,9 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
   const { outputs } = kit;
   const secrets = [kit.token, deps.config.deployToken, deps.runToken];
   const emit = (event: AgentEvent) => deps.emit(scrubEvent(event, secrets));
-  const exec = deps.exec ?? runCommand;
+  const exec = deps.exec ?? deps.worker?.exec ?? runCommand;
+  /** Git commands that carry the repository token run as the runner, never as the worker whose files they read. */
+  const tokenExec = deps.worker ? runCommand : exec;
   const now = deps.now ?? Date.now;
   const ctx: Ctx = { ...deps, emit, exec, now, counter: { n: 0 } };
   const repoDir = path.join(deps.cwd, "repo");
@@ -164,7 +166,7 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
 
     begin(READ, "Reading the repository");
     await step(ctx, { kind: "git", label: "Clone the repository", detail: kit.cloneUrl }, async () => {
-      await cloneRepository({ repo: kit.repo, branch: kit.branch, cloneUrl: kit.cloneUrl, token: kit.token, dest: repoDir, exec, localSource: deps.cloneSource, secrets });
+      await cloneRepository({ repo: kit.repo, branch: kit.branch, cloneUrl: kit.cloneUrl, token: kit.token, dest: repoDir, exec: tokenExec, localSource: deps.cloneSource, secrets });
       await assertHasFiles(repoDir, exec);
     });
     await mkdir(scratch, { recursive: true });
@@ -189,7 +191,7 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
       const since = chartWindowStart(chartNow);
       let enough = false;
       try {
-        const recent = await fetchRecentHistory({ branch: kit.branch, token: kit.token, repoDir, since, exec, localSource: Boolean(deps.cloneSource), timeoutMs: Math.max(1, Math.min(CHART_HISTORY_TIMEOUT_MS, guard.remainingMs())), secrets });
+        const recent = await fetchRecentHistory({ branch: kit.branch, token: kit.token, repoDir, since, exec: tokenExec, localSource: Boolean(deps.cloneSource), remoteUrl: deps.cloneSource ? `file://${path.resolve(deps.cloneSource)}` : kit.cloneUrl, timeoutMs: Math.max(1, Math.min(CHART_HISTORY_TIMEOUT_MS, guard.remainingMs())), secrets });
         enough = recent && hasEnoughHistory(bucketCommits(await readCommitDates(exec, repoDir, since), chartNow));
       } catch (err) {
         if (!(err instanceof CloneError)) throw err;

@@ -22,6 +22,20 @@ const base = {
   ports: { start: 3100, end: 3110 },
 };
 
+describe("parseRunnerConfig (worker, #1)", () => {
+  it("has no worker unless run.json names one", () => {
+    expect(parseRunnerConfig(base).worker).toBeNull();
+    expect(parseRunnerConfig({ ...base, worker: null }).worker).toBeNull();
+  });
+
+  it("takes the worker user the tenant script creates and nothing else", () => {
+    expect(parseRunnerConfig({ ...base, worker: { user: "w_0123abcd" } }).worker).toEqual({ user: "w_0123abcd" });
+    for (const user of ["root", "t_0123abcd", "w_", "w_x; reboot", "w_UPPER", 5]) {
+      expect(() => parseRunnerConfig({ ...base, worker: { user } }), String(user)).toThrow(/worker\.user/);
+    }
+  });
+});
+
 describe("parseRunnerConfig (launchKit)", () => {
   it("accepts a Launch Kit config and passes launchKit through", () => {
     const config = parseRunnerConfig(base);

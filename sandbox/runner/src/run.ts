@@ -1,8 +1,10 @@
-import { access, mkdir } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentEvent } from "../../../lib/agents/events";
 import type { RunnerConfig } from "../../../lib/agents/runner-config";
 import { findRootAddresses, rootAddressProblem } from "./base-path";
+import { memberEnv } from "./env";
 import { cleanCopy, firstSentence } from "./copy";
 import { DeployError, deployDirectory } from "./deploy";
 import { tail } from "./event-map";
@@ -15,7 +17,9 @@ import { makePlan } from "./plan";
 import { playwrightScreenshot, type ScreenshotFn } from "./screenshot";
 import type { CreateSession } from "./session";
 import { buildSourceTarball, downloadSource, extractSourceTarball, SourceTooLargeError } from "./source";
+import { findLinks, LinkedOutputError, snapshotOutput } from "./snapshot";
 import { startStaticServer, type StaticServer } from "./static-server";
+import type { Worker } from "./worker";
 
 export const COVER_PATH = "_pn/cover.png";
 export const SCREENSHOT_SIZE = { width: 1280, height: 800 };
@@ -29,7 +33,10 @@ export type RunDeps = {
   emit: (event: AgentEvent) => void;
   createSession: CreateSession;
   fetch?: typeof fetch;
+  /** Runs commands that project code or the model directs. Defaults to the worker's, then to a direct run (tests). */
   exec?: CommandRunner;
+  /** The tenant's unprivileged identity; absent when member commands run as the runner itself. */
+  worker?: Worker;
   startServer?: (dir: string, port: number) => Promise<StaticServer>;
   screenshot?: ScreenshotFn;
   buildCommand?: string;
@@ -49,7 +56,7 @@ export async function shell(
   ctx.emit({ kind: "tool", callId, tool: spec.kind, label: spec.label, detail: spec.command, state: "running" });
   const logs = new LogBatcher({ emit: ctx.emit, now: ctx.now });
   const started = ctx.now();
-  const result = await ctx.exec(spec.command, { cwd: spec.cwd ?? ctx.cwd, timeoutMs: spec.timeoutMs, env: spec.env ?? { ...process.env, CI: "1" }, onOutput: (text) => logs.add(text, callId) });
+  const result = await ctx.exec(spec.command, { cwd: spec.cwd ?? ctx.cwd, timeoutMs: spec.timeoutMs, env: spec.env ?? memberEnv({ CI: "1", PORT: String(ctx.config.ports.start), PN_PORT_START: String(ctx.config.ports.start), PN_PORT_END: String(ctx.config.ports.end) }), onOutput: (text) => logs.add(text, callId) });
   logs.flush();
   const ok = result.code === 0;
   ctx.emit({
@@ -103,6 +110,8 @@ async function buildOnce(ctx: Ctx): Promise<{ ok: boolean; output: string }> {
     () => false,
   );
   if (!index) return { ok: false, output: `${result.output}\nThe build finished but there is no ${BUILD_OUTPUT_DIR}/index.html. The build must write its files to ${BUILD_OUTPUT_DIR}.` };
+  const links = await findLinks(path.join(ctx.cwd, BUILD_OUTPUT_DIR));
+  if (links.length > 0) return { ok: false, output: `${result.output}\nThe build output holds links or special files (${links.slice(0, 5).join(", ")}). Everything in ${BUILD_OUTPUT_DIR} must be a regular file: copy the files instead of linking them.` };
   const rooted = await findRootAddresses(path.join(ctx.cwd, BUILD_OUTPUT_DIR));
   if (rooted.length > 0) return { ok: false, output: `${result.output}\n${rootAddressProblem(rooted, BUILD_OUTPUT_DIR)}` };
   return { ok: true, output: result.output };
@@ -122,23 +131,40 @@ async function buildWithFixes(ctx: Ctx, loop: AgentLoop): Promise<void> {
   if (!result.ok) throw new RunFailure(`The app would not build after several tries, so ${untouched(ctx.config.mode)}. Try again, or describe the idea more simply.`, true);
 }
 
+/**
+ * Binds the one port the member's preview address names (`ports.start`), and no other: a later port would be served under the
+ * address of the first, so the member would be shown something else, and a process of another tenant holding the port must
+ * stop the run, not be shown as the app.
+ */
 async function listen(ctx: Ctx, dir: string): Promise<StaticServer> {
   const start = ctx.startServer ?? ((d: string, port: number) => startStaticServer(d, port));
-  let last: unknown;
-  for (let port = ctx.config.ports.start; port <= ctx.config.ports.end; port++) {
-    try {
-      return await start(dir, port);
-    } catch (err) {
-      last = err;
-    }
+  try {
+    return await start(dir, ctx.config.ports.start);
+  } catch {
+    throw new RunFailure(`The preview could not start because its port is in use, so ${untouched(ctx.config.mode)}. Try again.`, true);
   }
-  throw new Error(`No port was free for the preview (${last instanceof Error ? last.message : "unknown"}).`);
 }
 
 /** Preview, cover screenshot, then one deploy that makes the new version and its source live together. */
 async function publish(ctx: Ctx): Promise<void> {
+  const built = path.join(ctx.cwd, BUILD_OUTPUT_DIR);
+
+  // Nothing the project started may keep running, or change files, past this point; what people see is a private copy.
+  await ctx.worker?.killAll();
+  const scratch = await mkdtemp(path.join(tmpdir(), "pn-publish-"));
+  try {
+    await publishCopy(ctx, built, path.join(scratch, BUILD_OUTPUT_DIR));
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+async function publishCopy(ctx: Ctx, built: string, dist: string): Promise<void> {
   const { config } = ctx;
-  const dist = path.join(ctx.cwd, BUILD_OUTPUT_DIR);
+  await step(ctx, { kind: "bash", label: "Copy the build output" }, () => snapshotOutput(built, dist)).catch((err) => {
+    if (err instanceof LinkedOutputError) throw new RunFailure(`${err.message} The app is ${config.mode === "edit" ? "unchanged" : "not live"}.`, false);
+    throw err;
+  });
 
   ctx.emit({ kind: "status", verb: "Starting the preview" });
   const server = await listen(ctx, dist);
@@ -183,7 +209,7 @@ function describeFailure(err: unknown, mode: "build" | "edit"): { message: strin
  * with a plain message. Returns true when the run finished.
  */
 export async function runShipIt(deps: RunDeps): Promise<boolean> {
-  const ctx: Ctx = { ...deps, exec: deps.exec ?? runCommand, now: deps.now ?? Date.now, counter: { n: 0 } };
+  const ctx: Ctx = { ...deps, exec: deps.exec ?? deps.worker?.exec ?? runCommand, now: deps.now ?? Date.now, counter: { n: 0 } };
   const { config } = ctx;
   const guard = new LoopGuard({ maxSteps: config.caps.steps, maxMs: config.caps.minutes * 60_000, now: ctx.now });
   let loop: AgentLoop | null = null;

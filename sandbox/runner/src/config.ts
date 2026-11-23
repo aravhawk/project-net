@@ -58,6 +58,14 @@ function parseLaunchKit(raw: unknown): NonNullable<RunnerConfig["launchKit"]> {
   return { repo, branch, cloneUrl, token: text(k.token, "launchKit.token"), outputs: asked };
 }
 
+/** The worker identity, when there is one: a Linux user name the tenant script creates (`w_` and up to 20 letters or digits). */
+function parseWorker(raw: unknown): RunnerConfig["worker"] {
+  if (raw === undefined || raw === null) return null;
+  const user = typeof raw === "object" ? (raw as Record<string, unknown>).user : undefined;
+  if (typeof user !== "string" || !/^w_[a-z0-9]{1,20}$/.test(user)) throw new Error("run.json: worker.user is not a valid worker user name.");
+  return { user };
+}
+
 /** Checks a parsed run.json and normalises the addresses: no trailing slash on the origins, one on `appUrl`. */
 export function parseRunnerConfig(raw: unknown): RunnerConfig {
   if (typeof raw !== "object" || raw === null) throw new Error("run.json must hold a JSON object.");
@@ -89,6 +97,7 @@ export function parseRunnerConfig(raw: unknown): RunnerConfig {
     source: source ? { token: text(source.token, "source.token"), slug: text(source.slug, "source.slug") } : null,
     launchKit: c.launchKit ? parseLaunchKit(c.launchKit) : null,
     previewUrl: typeof c.previewUrl === "string" && c.previewUrl ? c.previewUrl : null,
+    worker: parseWorker(c.worker),
     caps: { steps: positive(caps?.steps, "caps.steps"), minutes: positive(caps?.minutes, "caps.minutes") },
     ports: { start: positive(ports?.start, "ports.start"), end: positive(ports?.end, "ports.end") },
   };

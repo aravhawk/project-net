@@ -1,0 +1,1 @@
+ALTER TABLE "agent_sandboxes" ADD COLUMN "limits_verified" boolean DEFAULT false NOT NULL;

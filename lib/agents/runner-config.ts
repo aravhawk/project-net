@@ -36,6 +36,11 @@ export type RunnerConfig = {
     outputs: { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
   } | null;
   caps: { steps: number; minutes: number };
+  /**
+   * The unprivileged user that runs project code and the model's commands, set when the run has a tenant of its own in a
+   * shared sandbox. The runner itself keeps the credentials; null runs member commands as the runner (development, tests).
+   */
+  worker: { user: string } | null;
   /** The tenant's own port range, for the dev server and the screenshot server. */
   ports: { start: number; end: number };
 };

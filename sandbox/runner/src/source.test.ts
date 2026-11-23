@@ -3,8 +3,14 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSourceTarball, downloadSource, extractSourceTarball, MAX_SOURCE_BYTES, SourceTooLargeError } from "./source";
+
+vi.mock("node:child_process", async (original) => {
+  const actual = await original<typeof import("node:child_process")>();
+  return { ...actual, spawn: vi.fn(actual.spawn) };
+});
 
 let dir: string;
 let out: string;
@@ -27,6 +33,44 @@ const listing = (bytes: Buffer) => {
   writeFileSync(file, bytes);
   return execFileSync("tar", ["-tzf", file], { encoding: "utf8" }).split("\n").filter(Boolean).map((n) => n.replace(/^\.\//, "")).filter((n) => n && !n.endsWith("/")).sort();
 };
+
+describe("source archive bounds (#18)", () => {
+  it("stops packing the moment the archive passes the limit instead of holding it", async () => {
+    put("big.bin", randomBytes(3_000_000));
+    vi.mocked(spawn).mockClear();
+    await expect(buildSourceTarball(dir, 100_000)).rejects.toBeInstanceOf(SourceTooLargeError);
+    const packers = vi.mocked(spawn).mock.results.map((r) => r.value as { killed: boolean });
+    expect(packers.length).toBeGreaterThan(0);
+    expect(packers.every((p) => p.killed)).toBe(true);
+  });
+
+  it("refuses to unpack an archive of more entries than the limit, without unpacking any", async () => {
+    for (let i = 0; i < 30; i++) put(`many/f${i}.txt`, "x");
+    const { bytes } = await buildSourceTarball(dir);
+    await expect(extractSourceTarball(bytes, out, { entries: 10 })).rejects.toThrow(/more files/);
+    expect(existsSync(path.join(out, "many"))).toBe(false);
+  });
+
+  it("refuses to unpack an archive that expands past the byte limit even though it is tiny when compressed", async () => {
+    put("zeros.bin", Buffer.alloc(8_000_000));
+    const { bytes } = await buildSourceTarball(dir);
+    expect(bytes.byteLength).toBeLessThan(100_000);
+    await expect(extractSourceTarball(bytes, out, { expandedBytes: 1_000_000 })).rejects.toThrow(/unpacks to far more/);
+    expect(existsSync(path.join(out, "zeros.bin"))).toBe(false);
+    await expect(extractSourceTarball(bytes, out, { expandedBytes: 20_000_000 })).resolves.toBeUndefined();
+    expect(readFileSync(path.join(out, "zeros.bin")).byteLength).toBe(8_000_000);
+  });
+
+  it("stops reading a download that passes the limit, by its length header or by its body", async () => {
+    const big = new Uint8Array(MAX_SOURCE_BYTES + 1000);
+    const byHeader = vi.fn(async () => new Response(big, { headers: { "content-length": String(big.byteLength) } })) as unknown as typeof fetch;
+    await expect(downloadSource({ appsUrl: "https://apps.test", slug: "abc", token: "t", fetch: byHeader })).rejects.toThrow(/larger/);
+    const chunked = vi.fn(async () => new Response(new ReadableStream({ start(c) { c.enqueue(big.slice(0, MAX_SOURCE_BYTES / 2)); c.enqueue(big.slice(0, MAX_SOURCE_BYTES / 2 + 10)); c.close(); } }))) as unknown as typeof fetch;
+    await expect(downloadSource({ appsUrl: "https://apps.test", slug: "abc", token: "t", fetch: chunked })).rejects.toThrow(/larger/);
+    const ok = vi.fn(async () => new Response(Buffer.from("small"))) as unknown as typeof fetch;
+    expect((await downloadSource({ appsUrl: "https://apps.test", slug: "abc", token: "t", fetch: ok })).toString()).toBe("small");
+  });
+});
 
 describe("buildSourceTarball", () => {
   it("packs the project without node_modules, dist and .git", async () => {

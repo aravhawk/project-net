@@ -34,7 +34,7 @@ Re-running with the same name publishes a new build of the same template.
 - Any model access of its own. `pn-runner` is an ES module bundle (`/usr/local/lib/pn-runner/pn-runner.mjs`, with the Pi SDK
   inside) behind a two line launcher in `/usr/local/bin`; it reaches models only through the LLM proxy with the run token.
 - Any secret. Per-run values (the run token) are passed when a run starts.
-- Tenant users. `addTenantScript` creates one per run, copies `/opt/npm-cache-seed` into the tenant's home, and
+- Tenant users. `addTenantScript` creates two per run (the controller that runs the runner, and the worker that runs project code; the controller may `sudo` to the worker only, so `sudo` must be installed in the template), copies `/opt/npm-cache-seed` into the tenant's home, and
   `removeTenantScript` deletes it when the run ends.
 
 ## Checking a built template

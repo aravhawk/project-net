@@ -10,7 +10,7 @@ import { isRole } from "./models";
 import { recordRequest } from "./metering";
 import { createRun, ingestEvents } from "./runs";
 import { runDeadlineMinutes } from "./runner-launch";
-import { dispatchQueuedRuns, maintainAgentRuns, settleRun, type SchedulerDeps } from "./scheduler";
+import { dispatchQueuedRuns, lockJoinable, maintainAgentRuns, settleRun, type SchedulerDeps } from "./scheduler";
 import { FakeSandboxProvider } from "./sandbox/fake";
 import { describeTenant } from "./sandbox/tenancy";
 import type { ExecOptions, ExecResult, SandboxProvider } from "./sandbox/types";
@@ -145,7 +145,7 @@ describe("overflow sharing", () => {
     const created = await provider.create({ timeoutMs: 60 * 60 * 1000 });
     const [row] = await db
       .insert(agentSandboxes)
-      .values({ provider: "fake", providerId: created.id, expiresAt: new Date(NOW.getTime() + 55 * 60 * 1000), tenants: 1 })
+      .values({ provider: "fake", providerId: created.id, expiresAt: new Date(NOW.getTime() + 55 * 60 * 1000), tenants: 1, limitsVerified: true })
       .returning();
     const owner = await makeUser(db);
     const [holder] = await db
@@ -180,6 +180,80 @@ describe("overflow sharing", () => {
     await db.update(agentSandboxes).set({ expiresAt: new Date(NOW.getTime() + 20 * 60 * 1000) }).where(eq(agentSandboxes.id, row.id));
     expect(await dispatchQueuedRuns(db, deps)).toEqual({ started: 0 });
     expect((await statusOf(run.id)).status).toBe("queued");
+  });
+});
+
+describe("sharing a sandbox safely", () => {
+  const isVerify = (command: string) => command.includes("is not in effect");
+  const isStrictAdd = (command: string) => command.includes("a tenant limit could not be set");
+
+  async function twoRuns() {
+    const a = await makeUser(db);
+    const b = await makeUser(db);
+    const first = await createRun(db, a.id, { agent: "ship_it", prompt: "first" }, NOW);
+    const second = await createRun(db, b.id, { agent: "ship_it", prompt: "second" }, new Date(NOW.getTime() + 1000));
+    return { first, second };
+  }
+
+  it("does not put a second tenant in a sandbox whose first tenant's limits were not verified (#6)", async () => {
+    const { first, second } = await twoRuns();
+    const world = scriptedProvider({ capacity: true, exec: ({ command }) => ({ exitCode: isVerify(command) ? 1 : 0, stdout: "", stderr: "" }) });
+    expect(await dispatchQueuedRuns(db, { ...deps, provider: world.provider })).toEqual({ started: 1 });
+    expect((await statusOf(first.id)).status).toBe("running");
+    expect((await statusOf(second.id)).status).toBe("queued");
+    expect((await db.select().from(agentSandboxes))[0]).toMatchObject({ limitsVerified: false });
+  });
+
+  it("joins a sandbox whose limits were verified, with a strict tenant setup and its own verification (#6)", async () => {
+    const { second } = await twoRuns();
+    const world = scriptedProvider({ capacity: true });
+    expect(await dispatchQueuedRuns(db, { ...deps, provider: world.provider })).toEqual({ started: 2 });
+    expect((await statusOf(second.id))).toMatchObject({ status: "running", tenantSlot: 1 });
+    expect((await db.select().from(agentSandboxes))[0]).toMatchObject({ limitsVerified: true, tenants: 2 });
+    expect(world.execs.filter((e) => isStrictAdd(e.command))).toHaveLength(1);
+    expect(world.execs.filter((e) => isVerify(e.command))).toHaveLength(2);
+  });
+
+  it("removes a joining tenant whose limits are not in effect and puts its run back in the queue with its place (#6)", async () => {
+    const { first, second } = await twoRuns();
+    let verifies = 0;
+    const world = scriptedProvider({ capacity: true, exec: ({ command }) => ({ exitCode: isVerify(command) && ++verifies === 2 ? 1 : 0, stdout: "", stderr: "" }) });
+    expect(await dispatchQueuedRuns(db, { ...deps, provider: world.provider })).toEqual({ started: 2 });
+    expect(await statusOf(first.id)).toMatchObject({ status: "running" });
+    expect(await statusOf(second.id)).toMatchObject({ status: "queued", sandboxRowId: null, tenantSlot: null, startedAt: null });
+    expect(world.execs.some((e) => e.command.includes("userdel") && e.command.includes(describeTenant(second.id, 1).worker))).toBe(true);
+    expect(world.execs.filter((e) => e.options.background)).toHaveLength(1);
+    expect((await db.select().from(agentSandboxes))[0]).toMatchObject({ limitsVerified: false, tenants: 1 });
+  });
+
+  it("sets up a joining tenant that could not be limited as a queued run, not as a failed one (#6)", async () => {
+    const { second } = await twoRuns();
+    const world = scriptedProvider({ capacity: true, exec: ({ command }) => ({ exitCode: isStrictAdd(command) ? 42 : 0, stdout: "", stderr: "limit" }) });
+    await dispatchQueuedRuns(db, { ...deps, provider: world.provider });
+    expect((await statusOf(second.id)).status).toBe("queued");
+  });
+
+  it("will not place a run in a sandbox that closed after the placement read it (#13)", async () => {
+    const created = await provider.create({ timeoutMs: 60 * 60 * 1000 });
+    const [row] = await db.insert(agentSandboxes).values({ provider: "fake", providerId: created.id, expiresAt: new Date(NOW.getTime() + 55 * 60 * 1000), tenants: 0, limitsVerified: true }).returning();
+    expect(await db.transaction((tx) => lockJoinable(tx, row.id, NOW))).toMatchObject({ slot: 0 });
+    await db.update(agentSandboxes).set({ status: "closing" }).where(eq(agentSandboxes.id, row.id));
+    expect(await db.transaction((tx) => lockJoinable(tx, row.id, NOW))).toBeNull();
+    await db.update(agentSandboxes).set({ status: "active", expiresAt: new Date(NOW.getTime() + 10 * 60 * 1000) }).where(eq(agentSandboxes.id, row.id));
+    expect(await db.transaction((tx) => lockJoinable(tx, row.id, NOW))).toBeNull();
+    await db.update(agentSandboxes).set({ expiresAt: new Date(NOW.getTime() + 55 * 60 * 1000), limitsVerified: false }).where(eq(agentSandboxes.id, row.id));
+    expect(await db.transaction((tx) => lockJoinable(tx, row.id, NOW))).toBeNull();
+  });
+
+  it("falls back to a new or another sandbox when the one it chose is gone, instead of joining it (#13)", async () => {
+    const { second } = await twoRuns();
+    const world = scriptedProvider({ capacity: true });
+    await dispatchQueuedRuns(db, { ...deps, provider: world.provider });
+    // the sandbox of the first run closes; the second run, placed later, must not land in it
+    await db.update(agentSandboxes).set({ status: "closing" });
+    const third = await createRun(db, (await makeUser(db)).id, { agent: "ship_it", prompt: "third" }, new Date(NOW.getTime() + 2000));
+    await dispatchQueuedRuns(db, { ...deps, provider: world.provider });
+    expect((await statusOf(third.id)).sandboxRowId).not.toBe((await statusOf(second.id)).sandboxRowId);
   });
 });
 

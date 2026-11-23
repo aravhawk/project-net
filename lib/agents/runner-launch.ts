@@ -136,6 +136,7 @@ export async function buildRunnerConfig(
     previewUrl,
     launchKit,
     caps,
+    worker: provider.name === "fake" ? null : { user: tenant.worker },
     ports: { start: tenant.portStart, end: tenant.portEnd },
   };
 }

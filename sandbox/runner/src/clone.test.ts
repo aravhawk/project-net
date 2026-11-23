@@ -94,6 +94,19 @@ describe("fetchRecentHistory", () => {
     expect(count(dest)).toBe(5);
   });
 
+  it("fetches with the command line settings that make git run nothing from the project and keep origin where it was (#1)", async () => {
+    const calls: string[] = [];
+    const exec: CommandRunner = async (command) => {
+      calls.push(command);
+      return { code: 0, output: "", timedOut: false };
+    };
+    await fetchRecentHistory({ ...options, repoDir: dir, since: new Date(NOW), exec, remoteUrl: "https://github.com/ada/study-timer.git" });
+    expect(calls[0]).toContain("'-c' 'core.hooksPath=/dev/null'");
+    expect(calls[0]).toContain("'-c' 'core.fsmonitor=false'");
+    expect(calls[0]).toContain("'-c' 'remote.origin.url=https://github.com/ada/study-timer.git'");
+    expect(calls[0].indexOf("'-c'")).toBeLessThan(calls[0].indexOf("'fetch'"));
+  });
+
   it("puts the token in git's environment only, and says a failure in a plain sentence that never holds the token", async () => {
     const calls: Array<{ command: string; env?: NodeJS.ProcessEnv }> = [];
     const exec: CommandRunner = async (command, o) => {

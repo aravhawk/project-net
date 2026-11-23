@@ -120,6 +120,13 @@
       "when": 1795156273885,
       "tag": "0016_agents_app_slugs",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795416116291,
+      "tag": "0017_sandbox_limits_verified",
+      "breakpoints": true
     }
   ]
 }

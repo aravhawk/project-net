@@ -1,23 +1,31 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AgentEvent } from "../../../lib/agents/events";
 import { parseRunnerConfig } from "./config";
+import { memberEnv } from "./env";
+import { runCommand } from "./exec";
 import { runLaunchKit } from "./launch-kit";
 import { makeCreateSession } from "./pi";
 import { runShipIt } from "./run";
 import { EventSender } from "./sender";
+import { createWorker } from "./worker";
 
 /** The most the run waits at its end for queued events to reach the proxy. */
 const FLUSH_TIMEOUT_MS = 20_000;
 
-/** Reads run.json from the path given, or from the home directory when the path is relative and not in the working directory. */
+/**
+ * Reads run.json from the path given, or from the home directory when the path is relative and not in the working directory,
+ * and deletes it: it holds the deploy and repository tokens, and the runner keeps them in memory from here on.
+ */
 async function readConfig(file: string): Promise<unknown> {
-  const candidates = path.isAbsolute(file) ? [file] : [path.resolve(file), path.join(os.homedir(), file)];
+  const candidates = path.isAbsolute(file) ? [file] : [path.join(os.homedir(), file), path.resolve(file)];
   let last: unknown;
   for (const candidate of candidates) {
     try {
-      return JSON.parse(await readFile(candidate, "utf8"));
+      const value = JSON.parse(await readFile(candidate, "utf8"));
+      await rm(candidate, { force: true });
+      return value;
     } catch (err) {
       last = err;
     }
@@ -64,13 +72,20 @@ async function main(): Promise<number> {
   process.once("SIGINT", stop);
 
   const emit = (event: AgentEvent) => sender.push(event);
+  const worker = config.worker ? createWorker(config.worker.user) : undefined;
+  const member = {
+    exec: worker?.exec ?? runCommand,
+    env: memberEnv({ CI: "1", PORT: String(config.ports.start), PN_PORT_START: String(config.ports.start), PN_PORT_END: String(config.ports.end) }),
+  };
   const ok =
     config.agent === "launch_kit"
       ? await runLaunchKit({
           config,
           cwd,
           emit,
-          createSession: makeCreateSession({ proxyUrl: config.proxyUrl, token, cwd: path.join(cwd, "repo") }),
+          createSession: makeCreateSession({ proxyUrl: config.proxyUrl, token, cwd: path.join(cwd, "repo"), member }),
+          exec: member.exec,
+          worker,
           runToken: token,
           cloneSource: process.env.RUNNER_LAUNCH_KIT_SOURCE || undefined,
         })
@@ -78,7 +93,9 @@ async function main(): Promise<number> {
           config,
           cwd,
           emit,
-          createSession: makeCreateSession({ proxyUrl: config.proxyUrl, token, cwd }),
+          createSession: makeCreateSession({ proxyUrl: config.proxyUrl, token, cwd, member }),
+          exec: member.exec,
+          worker,
           buildCommand: process.env.RUNNER_BUILD_COMMAND || undefined,
           installCommand: process.env.RUNNER_INSTALL_COMMAND || undefined,
         });

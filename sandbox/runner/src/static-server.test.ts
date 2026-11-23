@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -39,6 +39,31 @@ describe("startStaticServer", () => {
     expect((await fetch(`${server.url}..%2F..%2Fetc%2Fpasswd`)).status).not.toBe(200);
     const raw = await fetch(new URL("/%2e%2e/%2e%2e/etc/passwd", server.url));
     expect(await raw.text()).not.toContain("root:");
+  });
+
+  it("does not follow a link out of the build to a file or folder elsewhere (#2)", async () => {
+    const outside = mkdtempSync(path.join(tmpdir(), "pn-outside-"));
+    try {
+      writeFileSync(path.join(outside, "secret.txt"), "another tenant's data");
+      mkdirSync(path.join(outside, "dir"));
+      writeFileSync(path.join(outside, "dir/index.html"), "<h1>elsewhere</h1>");
+      symlinkSync(path.join(outside, "secret.txt"), path.join(dir, "assets/leak.txt"));
+      symlinkSync(outside, path.join(dir, "linked"));
+      symlinkSync(path.join(outside, "dir/index.html"), path.join(dir, "about/linked.html"));
+      for (const p of ["/assets/leak.txt", "/linked/secret.txt", "/linked/dir/index.html", "/about/linked.html"]) {
+        const res = await get(p);
+        expect(await res.text(), p).not.toMatch(/another tenant|elsewhere/);
+      }
+      expect((await get("/assets/leak.txt")).status).toBe(404);
+      expect(await (await get("/assets/app.js")).text()).toBe("1");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("serves a link whose target is inside the build", async () => {
+    symlinkSync(path.join(dir, "assets/app.js"), path.join(dir, "assets/alias.js"));
+    expect(await (await get("/assets/alias.js")).text()).toBe("1");
   });
 
   it("binds to the first port asked for", async () => {

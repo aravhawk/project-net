@@ -571,6 +571,8 @@ export const agentSandboxes = pgTable(
     providerId: text("provider_id").notNull(),
     status: agentSandboxStatusEnum("status").notNull().default("active"),
     tenants: integer("tenants").notNull().default(0),
+    /** True once the first tenant's CPU, memory and process limits were verified to be in effect (tenancy.ts). Only such a sandbox takes a second tenant. */
+    limitsVerified: boolean("limits_verified").notNull().default(false),
     expiresAt: ts("expires_at").notNull(),
     createdAt: createdAt(),
   },

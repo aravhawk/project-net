@@ -11,6 +11,7 @@ import type { GithubClient, GithubRepo } from "@/lib/github/app";
 import { disconnectGithub, saveConnection, startLaunchKit } from "./launch-kit";
 import { appAddress, buildRunnerConfig, launchKitSlug, RunRefused } from "./runner-launch";
 import { createRun } from "./runs";
+import { describeTenant } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
 import { signToken, verifyToken } from "./signing";
 
@@ -52,6 +53,7 @@ describe("buildRunnerConfig", () => {
       launchKit: null,
       caps: { steps: 120, minutes: 20 },
       ports: { start: 3100, end: 3199 },
+      worker: { user: describeTenant(run.id, 1).worker },
       previewUrl: "https://3100-sbx1.e2b.app",
       appsUrl: "https://apps-worker.example.workers.dev",
       proxyUrl: "https://llm.example.workers.dev",
@@ -63,6 +65,13 @@ describe("buildRunnerConfig", () => {
     expect(await verifyToken(getAgentProxySecret(), config.deployToken, "deploy", expires + 1)).toBeNull();
     const [row] = await db.select({ appSlug: agentRuns.appSlug }).from(agentRuns).where(eq(agentRuns.id, run.id));
     expect(row.appSlug).toBe(config.slug);
+  });
+
+  it("names no worker for the fake provider, which has no Linux users (#1)", async () => {
+    const user = await makeUser(db);
+    const run = await start((await createRun(db, user.id, { agent: "ship_it", prompt: "a timer", appSlug: "study-timer-b" }, NOW)).id);
+    const config = await buildRunnerConfig(db, { ...launchInput, provider: { ...provider, name: "fake" } as unknown as SandboxProvider, run, slot: 0 });
+    expect(config.worker).toBeNull();
   });
 
   it("starts a remix at an address of its own, reading the original with a source token that cannot write", async () => {
