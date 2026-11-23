@@ -64,7 +64,8 @@ export const NPM_CACHE_SEED = "/opt/npm-cache-seed";
 
 const TENANT_ID = /^[A-Za-z0-9-]{4,64}$/;
 const CGROUP_ROOT = "/sys/fs/cgroup";
-const TENANT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+/** The `PATH` every tenant command runs with. The template build checks that `node` resolves to Node 24 under it (sandbox/template). */
+export const TENANT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 function assertSlot(slot: number): asserts slot is TenantSlot {
   if (!(TENANT_SLOTS as readonly number[]).includes(slot)) throw new Error(`Tenant slot must be 0 or 1, got ${slot}.`);
