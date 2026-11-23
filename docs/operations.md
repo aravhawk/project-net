@@ -18,7 +18,7 @@ Last verified: 2026-11-20 (against `main` after the builder agents stack, PR #36
 | GitHub App (Launch Kit) | "Project Network", App ID 5844087, slug `project-network`, owned by the `aravhawk` user account *(brief)*. Callback `https://theprojectnet.com/api/github/app/callback`, OAuth during install on, webhook off, Contents and Pull requests read and write, installable by any account. Separate from the `GITHUB_CLIENT_ID` OAuth app that verifies sign-in (`/api/verify/github/callback`). |
 | Mail | Everything goes through `sendMail()` in `lib/mail.ts`. **Today that is Resend only** (`RESEND_API_KEY`; no key means console output). The move to Amazon SES is under way and owned by Heram; the branch `temporary-do-not-delete-ses` exists on the remote and must not be deleted. |
 | Storage | `lib/storage.ts` is an adapter: Netlify Blobs in production (stores `uploads`, `uploads-preview`, `uploads-dev`) and local disk otherwise, chosen automatically. Arav is writing the R2 adapter himself: agents must not write it. |
-| CI and review | GitHub Actions (`.github/workflows/ci.yml`: lint, typecheck, four test shards). PR review is Pullfrog (`.github/workflows/pullfrog.yml`). Work goes in stacked PRs and only Arav merges. |
+| CI and review | GitHub Actions (`.github/workflows/ci.yml`: lint, typecheck, four test shards). There is no PR review bot: authors review their own changes locally (for example with Claude), and no one adds review bots or apps (decided 2026-11-23, for the noise and the Actions minutes). Work goes in stacked PRs and only Arav merges. |
 
 ## Where each variable and secret lives
 

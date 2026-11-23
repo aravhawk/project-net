@@ -15,7 +15,7 @@ With no environment variables the app uses an embedded Postgres (`.data/pglite`)
 ## Workflow
 
 1. Branch from `main` (`feature/...`, `fix/...`) and open a pull request. Netlify builds a deploy preview for each branch; previews are build checks only and do not run the app.
-2. Before you push: `pnpm lint`, `pnpm typecheck`, `pnpm test`. CI (`.github/workflows/ci.yml`) runs lint, typecheck (the root and `sandbox/runner`) and the tests in four shards, and Pullfrog reviews each pull request. Work goes in stacked pull requests when it has layers, and only Arav merges.
+2. Before you push: `pnpm lint`, `pnpm typecheck`, `pnpm test`. CI (`.github/workflows/ci.yml`) runs lint, typecheck (the root and `sandbox/runner`) and the tests in four shards. There is no review bot: review your own changes locally (for example with Claude) before you ask for a merge, and do not add pull request review bots or apps to the repository. Work goes in stacked pull requests when it has layers, and only Arav merges.
 3. Merge with a **merge commit**. Production deploys when `main` changes (docs-only changes are skipped), and each deploy costs build credits, so batch changes rather than pushing many small ones.
 
 Commit messages: a short imperative summary, then a body that says why.

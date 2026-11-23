@@ -194,7 +194,7 @@ Landing/Login, Join (invite redemption), Onboarding (profile, interests, follow 
 | Rate limiting | Postgres-backed fixed windows (`lib/rate-limit.ts`) | No extra infra initially |
 | Observability | Function logs on Netlify; the cron routes answer a JSON summary | |
 | Testing | **Vitest** (unit and integration on PGlite, Worker and runner tests) | |
-| Tooling | pnpm, ESLint, GitHub Actions CI, Pullfrog review | |
+| Tooling | pnpm, ESLint, GitHub Actions CI; reviews are done locally by the author (no review bots) | |
 | Deploy | **Netlify** (Next.js via Netlify's OpenNext adapter: functions plus edge middleware) + **Neon**; deploy previews (ideally with Neon branches); scheduled functions for jobs, digests and cleanup; env via Netlify site settings (Functions scope). No Docker required | Owner decision: one flat team price, previews for every collaborator |
 | Safety | `obscenity` (names/text), OpenAI moderation (images/text), hash-matching for CSAM | See §5 |
 | Verification | GitHub OAuth, ORCID OAuth, domain DNS TXT/meta/`.well-known` check | See §3.1 |
