@@ -208,11 +208,16 @@ describe("account deletion", () => {
       { actorId: null, action: "user.email_sync", ...target, meta: { from: "old@example.org", to: "a@example.org" } },
       { actorId: w.founder.id, action: "user.warn", ...target, meta: { reason: "spam" } },
       { actorId: w.b.id, action: "user.name_change", targetType: "user", targetId: w.b.id, meta: { from: "Bea", to: "Bea K" } },
+      { actorId: w.a.id, action: "verification.remove", targetType: "verification", targetId: crypto.randomUUID(), meta: { provider: "github", handle: "ada-on-github" } },
+      { actorId: w.b.id, action: "verification.remove", targetType: "verification", targetId: crypto.randomUUID(), meta: { provider: "github", handle: "bea-on-github" } },
     ]);
     await db.update(users).set({ deletionRequestedAt: daysAgo(31) }).where(eq(users.id, w.a.id));
     expect(await purgeAccount(db, w.a.id, d)).toBe("purged");
 
     const rows = await db.select().from(auditLog);
+    expect(rows.find((r) => r.action === "verification.remove" && r.actorId === w.a.id)?.meta).toEqual({});
+    expect(JSON.stringify(rows)).not.toContain("ada-on-github");
+    expect(JSON.stringify(rows)).toContain("bea-on-github");
     const metaOf = (action: string, id: string) => rows.find((r) => r.action === action && r.targetId === id)?.meta;
     expect(metaOf("user.name_change", w.a.id)).toEqual({});
     expect(metaOf("user.handle_change", w.a.id)).toEqual({});
@@ -363,6 +368,21 @@ describe("account deletion", () => {
     expect((await db.select().from(uploads).where(eq(uploads.ownerId, w.a.id))).length).toBe(2);
 
     expect(await purgeDueAccounts(db, deps())).toEqual({ purged: 1, failed: 0 });
+  });
+
+  it("moves a failing account behind the others, so five stuck purges do not starve later ones (#33)", async () => {
+    await world(db);
+    const stuck: { id: string }[] = [];
+    for (let i = 0; i < 5; i++) stuck.push(await makeUser(db, { handle: `stuck_${i}`, email: `stuck${i}@example.org`, identityId: `user_stuck_${i}`, deletionRequestedAt: daysAgo(40 - i) }));
+    const later: { id: string }[] = [];
+    for (let i = 0; i < 2; i++) later.push(await makeUser(db, { handle: `later_${i}`, email: `later${i}@example.org`, identityId: `user_later_${i}`, deletionRequestedAt: daysAgo(35 - i) }));
+    const stuckIds = new Set(stuck.map((u) => `user_stuck_${stuck.indexOf(u)}`));
+    const failing: PurgeDeps = { ...deps(), deleteIdentity: async (id: string) => { if (stuckIds.has(id)) throw new Error("clerk down"); } };
+
+    expect(await purgeDueAccounts(db, failing)).toEqual({ purged: 0, failed: 5 });
+    expect(await listDueAccounts(db)).toEqual(expect.arrayContaining(later.map((u) => u.id)));
+    expect(await purgeDueAccounts(db, failing)).toEqual({ purged: 2, failed: 3 });
+    for (const u of later) expect((await db.select().from(users).where(eq(users.id, u.id)))[0]?.status ?? "deleted").toBe("deleted");
   });
 
   it("skips the identity provider for development identities", async () => {

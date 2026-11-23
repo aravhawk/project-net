@@ -92,6 +92,24 @@ describe("recordVerification", () => {
     expect(review.status).toBe("approved");
   });
 
+  it("leaves the reviews it does not answer open: a handle review, and a screening review of the name itself (#31)", async () => {
+    const { member } = await pendingMember({ nameStatus: "pending" });
+    await db.insert(nameReviews).values([
+      { userId: member.id, submittedName: "@ada_l", reason: "screening" },
+      { userId: member.id, submittedName: "Ada Lovelace", reason: "provider_mismatch", providerNames: ["Someone Else"] },
+    ]);
+    const first = await recordVerification(db, { userId: member.id, provider: "github", externalId: "2001", providerName: "Ada Lovelace" });
+    expect(first.nameStatus).toBe("auto_ok");
+    const status = async () => Object.fromEntries((await db.select().from(nameReviews).where(eq(nameReviews.userId, member.id))).map((r) => [r.reason + ":" + r.submittedName, r.status]));
+    expect(await status()).toEqual({ "screening:@ada_l": "pending", "provider_mismatch:Ada Lovelace": "approved" });
+
+    const { member: flagged } = await pendingMember({ nameStatus: "pending", email: "flagged@example.org", handle: "flagged_one" });
+    await db.insert(nameReviews).values({ userId: flagged.id, submittedName: "Ada Lovelace", reason: "screening" });
+    const second = await recordVerification(db, { userId: flagged.id, provider: "github", externalId: "2002", providerName: "Ada Lovelace" });
+    expect(second.nameStatus).toBe("pending");
+    expect((await db.select().from(nameReviews).where(eq(nameReviews.userId, flagged.id)))[0].status).toBe("pending");
+  });
+
   it("does not notify the inviter on any verification", async () => {
     const { inviter, member } = await pendingMember();
     await recordVerification(db, { userId: member.id, provider: "github", externalId: "1004", providerName: "Ada Lovelace" });
@@ -211,12 +229,19 @@ describe("removeVerification", () => {
     expect(await db.select().from(verifications).where(eq(verifications.userId, member.id))).toHaveLength(1);
   });
 
-  it("records who disconnected what in the audit log", async () => {
+  it("records who disconnected which kind of account in the audit log, without the external handle (#45)", async () => {
     const { member } = await pendingMember();
     await link(member.id, "orcid", "0000-0001-0000-0008");
     await removeVerification(db, member.id, await rowId(member.id, "orcid"));
     const [entry] = await db.select().from(auditLog).where(and(eq(auditLog.actorId, member.id), eq(auditLog.action, "verification.remove")));
-    expect(entry.meta).toMatchObject({ provider: "orcid", handle: "h0000-0001-0000-0008" });
+    expect(entry.meta).toEqual({ provider: "orcid" });
+  });
+
+  it("adds nothing to an account that was erased while the connection was in flight (#32)", async () => {
+    const { member } = await pendingMember();
+    await db.update(users).set({ status: "deleted" }).where(eq(users.id, member.id));
+    await expect(recordVerification(db, { userId: member.id, provider: "github", externalId: "9901", handle: "ghost", providerName: "Ada Lovelace" })).rejects.toMatchObject({ code: "not_found" });
+    expect(await db.select().from(verifications).where(eq(verifications.userId, member.id))).toEqual([]);
   });
 
   it("is rate limited per member", async () => {

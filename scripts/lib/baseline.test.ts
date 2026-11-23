@@ -33,7 +33,7 @@ describe("baselineJournal", () => {
     const db = newDb();
     expect(await baselineJournal(sqlFor(db), FULL)).toBeNull();
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
-    expect(await journalRows(db)).toBe(21);
+    expect(await journalRows(db)).toBe(22);
   });
 
   it("does nothing when Drizzle already has a journal", async () => {
@@ -46,7 +46,7 @@ describe("baselineJournal", () => {
     const db = newDb();
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     await db.exec('drop table "drizzle"."__drizzle_migrations"');
-    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0020_batch_claims");
+    expect(await baselineJournal(sqlFor(db), FULL)).toBe("0021_account_maintenance");
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL }); // would throw on 0000 if replayed
     expect(await journalRows(db)).toBe(1); // only the baseline row: every migration was already in place
   });
@@ -59,7 +59,7 @@ describe("baselineJournal", () => {
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     const fn = (await db.query("select prosrc from pg_proc where proname = 'pn_enforce_invite_cap'")).rows[0] as { prosrc: string };
     expect(fn.prosrc).toContain("founder"); // 0003 ran
-    expect(await journalRows(db)).toBe(19); // baseline row, 0003 to 0020
+    expect(await journalRows(db)).toBe(20); // baseline row, 0003 to 0021
   });
 
   it("does not count 0010 as applied from 0009's structure, so its cleanup still runs", async () => {
@@ -72,7 +72,7 @@ describe("baselineJournal", () => {
     expect(await baselineJournal(sqlFor(db), FULL)).toBe("0009_invite_reset");
     await migrate(drizzle({ client: db }), { migrationsFolder: FULL });
     expect((await db.query("select id from users where handle = 'gone_leaf'")).rows).toHaveLength(0);
-    expect(await journalRows(db)).toBe(12); // baseline row, 0010 to 0020
+    expect(await journalRows(db)).toBe(13); // baseline row, 0010 to 0021
   });
 
   it("activates members left pending when 0004 runs", async () => {

@@ -196,7 +196,7 @@ export default function PrivacyPage() {
           <p>
             We keep your account and content while your account exists. An entry or comment you delete disappears from
             the network at once, but its stored copy stays with your account. When you ask to delete your account,
-            nothing is removed for 30 days, so you can change your mind. After that we delete your profile, entries,
+            nothing is removed for 30 days, so you can change your mind. During those days other members stop seeing your entries and comments, even through an old link, and we stop sending you email digests and push notifications. After that we delete your profile, entries,
             comments, images, saves, settings, builder agent runs, the apps they made and the private copy of their source, usage records, Build Weekend places and push notification devices, and your sign-in account at Clerk, and we
             clear the earlier names, handles and email addresses from our record of changes to your account. If you
             invited someone, a bare record that the account existed, with no name, email or content, stays so the

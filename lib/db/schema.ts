@@ -105,6 +105,10 @@ export const users = pgTable(
     ageConfirmedAt: ts("age_confirmed_at"),
     /** Set when the member asks to delete their account. Purged by cron after 30 days unless cancelled. */
     deletionRequestedAt: ts("deletion_requested_at"),
+    /** When the last purge of this account failed. Failed accounts queue behind the others, so five stuck ones cannot starve every later erasure. */
+    purgeFailedAt: ts("purge_failed_at"),
+    /** Clerk's `updated_at` of the newest user update applied to this row, so a delayed older update cannot restore an old email. */
+    clerkRevision: bigint("clerk_revision", { mode: "number" }),
     activatedAt: ts("activated_at"),
     onboardedAt: ts("onboarded_at"),
     lastSeenAt: ts("last_seen_at"),

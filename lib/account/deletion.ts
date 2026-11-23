@@ -103,7 +103,7 @@ export async function cancelAccountDeletion(db: Db, userId: string): Promise<voi
     const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
     if (!user || user.status === "deleted") throw new UserError("Account not found.", "not_found");
     if (!user.deletionRequestedAt) return;
-    await tx.update(users).set({ deletionRequestedAt: null }).where(eq(users.id, userId));
+    await tx.update(users).set({ deletionRequestedAt: null, purgeFailedAt: null }).where(eq(users.id, userId));
     await audit(tx, userId, "account.deletion_cancelled", { type: "user", id: userId });
   });
 }
@@ -297,6 +297,8 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
         inArray(auditLog.action, ["user.name_change", "user.handle_change", "user.email_sync"]),
       ),
     );
+  // Disconnecting a GitHub or ORCID account used to record its handle, keyed to the member; those rows lose it too.
+  await tx.update(auditLog).set({ meta: {} }).where(and(eq(auditLog.actorId, userId), eq(auditLog.action, "verification.remove")));
   await tx.delete(domainClaims).where(eq(domainClaims.userId, userId));
   await tx.delete(nameReviews).where(eq(nameReviews.userId, userId));
   await tx.delete(appeals).where(eq(appeals.userId, userId));
@@ -522,14 +524,18 @@ export async function deleteAccountNow(db: Db, actorId: string, targetId: string
   return result!;
 }
 
-/** Accounts whose grace period is over, oldest request first. */
+/**
+ * Accounts whose grace period is over, oldest request first. An account whose last purge failed counts from that failure
+ * instead, so it queues behind the ones that have not been tried, and a few stuck accounts cannot be the only ones every
+ * pass looks at.
+ */
 export async function listDueAccounts(db: Db, now = new Date(), limit = 5): Promise<string[]> {
   const cutoff = new Date(now.getTime() - GRACE_MS);
   const rows = await db
     .select({ id: users.id })
     .from(users)
     .where(and(ne(users.status, "deleted"), ne(users.role, "founder"), isNotNull(users.deletionRequestedAt), lte(users.deletionRequestedAt, cutoff)))
-    .orderBy(users.deletionRequestedAt)
+    .orderBy(sql`coalesce(${users.purgeFailedAt}, ${users.deletionRequestedAt})`, users.id)
     .limit(limit);
   return rows.map((r) => r.id);
 }
@@ -548,6 +554,7 @@ export async function purgeDueAccounts(
     } catch (err) {
       failed++;
       console.error("account purge failed", id, err);
+      await db.update(users).set({ purgeFailedAt: opts.now ?? new Date() }).where(eq(users.id, id)).catch(() => undefined);
     }
   }
   return { purged, failed };

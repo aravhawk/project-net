@@ -54,7 +54,7 @@ Suspended, banned and deleted members, and members who asked to delete their acc
 - **Invitation slots are race free.** Issuing locks the issuer's `users` row, and a database trigger (`pn_enforce_invite_cap`) re-checks the cap as a backstop. Administrators and outreach members are exempt in both places, and only invitations created since a member last left outreach (`users.invite_reset_at`) count.
 - **Cancelled and expired invitations are deleted**, not kept. There is no daily issue limit: the lifetime slot cap is the only one.
 - **Lists use keyset pagination** and opaque cursors. Mutations that can repeat (signals, follows) are idempotent through unique constraints.
-- **Visibility.** Any list of entries excludes deleted entries, hides moderator-hidden entries from everyone but the author and staff, requires an active author, and respects blocks in both directions.
+- **Visibility.** Any list of entries excludes deleted entries, hides moderator-hidden entries from everyone but the author and staff, requires an active author (one who has asked to delete their account counts as gone for every other member, on detail pages and in comment threads as well as lists), and respects blocks in both directions. Staff may delete a member's entries and comments, but only an administrator may delete another staff member's (`assertCanModerateContent`; the delete control follows the same rule).
 - **Soft delete with tombstones** for entries and comments; account deletion purges content, uploads and the Clerk user after a 30 day grace period, or at once when an administrator deletes the account (`deleteAccountNow`, same erasure, which also frees GitHub, ORCID and domain connections). A member who invited nobody is then removed completely, with the invitation they joined with, so the inviter's slot is returned; one who invited someone stays as a "Former member" tombstone so the lineage below holds.
 - **No third-party scripts.** The Content Security Policy is built per request in `proxy.ts` (`lib/security/csp.ts`).
 
@@ -148,8 +148,8 @@ Two Netlify scheduled functions call routes protected by `CRON_SECRET`:
 
 | Function | Schedule | Route | Does |
 | --- | --- | --- | --- |
-| `cron-maintenance` | every 10 minutes | `/api/cron/maintenance` | retries held uploads, deletes expired invitations, purges accounts past their grace period, retries GitHub App removals, sends push notifications the after-response sender missed, and (agents on) keeps the builder queue moving (fails overdue runs, frees places, starts queued runs), settles Build Weekends that are due and starts Portfolio drafts that waited for the pool; prunes rate-limit rows |
-| `cron-digest` | daily, 14:00 UTC | `/api/cron/digest` | one email digest per member with unread notifications |
+| `cron-maintenance` | every 10 minutes | `/api/cron/maintenance` | retries held uploads, deletes expired invitations, purges accounts past their grace period, retries GitHub App removals, sends push notifications the after-response sender missed, and (agents on) keeps the builder queue moving (fails overdue runs, frees places, starts queued runs), settles Build Weekends that are due and starts Portfolio drafts that waited for the pool; prunes rate-limit rows. Every step has its own time budget (`STEP_BUDGET_MS`), so a slow one, such as upload moderation, cannot starve the rest; accounts whose purge failed queue behind the others (`users.purge_failed_at`), and Clerk email updates apply only in order (`users.clerk_revision`) |
+| `cron-digest` | daily, 14:00 UTC | `/api/cron/digest` | one email digest per member with unread notifications. Recipients are chosen already filtered (active, not deleting their account, a digest due that day) and taken in id order, a page at a time |
 
 Netlify runs scheduled functions only for the published production deploy.
 

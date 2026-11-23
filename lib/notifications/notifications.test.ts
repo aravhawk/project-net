@@ -185,6 +185,95 @@ describe("digest", () => {
   });
 });
 
+describe("digest recipients (#37, #38)", () => {
+  const monday = new Date("2026-11-09T14:00:00Z");
+  const tuesday = new Date("2026-11-03T14:00:00Z");
+  const mailer = () => {
+    const sent: string[] = [];
+    return { sent, send: vi.fn(async (m: { to: string }) => void sent.push(m.to)) as unknown as Parameters<typeof runDigest>[1] };
+  };
+  const pendingFor = async (ids: string[]) => {
+    for (let i = 0; i < ids.length; i += 200) await db.insert(notifications).values(ids.slice(i, i + 200).map((userId) => ({ userId, type: "follow" as const })));
+  };
+  const members = async (count: number, prefs?: "weekly" | "off") => {
+    const rows = await db
+      .insert(users)
+      .values(Array.from({ length: count }, () => ({ email: `d${++n}@example.org`, handle: `duser${n}`, legalName: "Digest Member", status: "active" as const })))
+      .returning();
+    if (prefs) await db.insert(notificationPrefs).values(rows.map((u) => ({ userId: u.id, emailDigest: prefs })));
+    await pendingFor(rows.map((u) => u.id));
+    return rows;
+  };
+
+  it("does not let opt-outs and weekly subscribers on another day fill the batch before an eligible member (#37)", async () => {
+    db = await createTestDb();
+    await members(120, "off");
+    await members(120, "weekly");
+    const [daily] = await members(1);
+    const { sent, send } = mailer();
+    const res = await runDigest(db, send, tuesday);
+    expect(sent).toEqual([daily.email]);
+    expect(res).toMatchObject({ considered: 1, sent: 1 });
+  });
+
+  it("sends past the first page of eligible members in one run, and a failing member does not stop the rest (#37)", async () => {
+    db = await createTestDb();
+    const rows = await members(230);
+    const failing = rows[0].email;
+    const sent: string[] = [];
+    const send = vi.fn(async (m: { to: string }) => {
+      if (m.to === failing) throw new Error("smtp down");
+      sent.push(m.to);
+    }) as unknown as Parameters<typeof runDigest>[1];
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await runDigest(db, send, monday);
+    errSpy.mockRestore();
+    expect(res).toMatchObject({ sent: 229, failed: 1 });
+    expect(new Set(sent).size).toBe(229);
+  });
+
+  it("sends nothing to a member whose account deletion is pending (#38)", async () => {
+    db = await createTestDb();
+    const [leaving, staying] = await members(2);
+    await db.update(users).set({ deletionRequestedAt: new Date() }).where(eq(users.id, leaving.id));
+    const { sent, send } = mailer();
+    await runDigest(db, send, tuesday);
+    expect(sent).toEqual([staying.email]);
+    expect((await db.select().from(notifications).where(eq(notifications.userId, leaving.id)))[0].emailedAt).toBeNull();
+  });
+});
+
+describe("a project update's parent project title (#35)", () => {
+  it("is replaced by a generic name in the list and the digest when the recipient may not see the project", async () => {
+    db = await createTestDb();
+    const recipient = await user("Watcher Wren");
+    const author = await user("Project Pat");
+    const project = await entryBy(author.id, "Secret kiln plans");
+    const update = await entryBy(author.id, "", { kind: "update", parentId: project.id, title: null });
+    await db.insert(notifications).values({ userId: recipient.id, type: "project_update", actorId: author.id, entryId: update.id });
+    const sentence = async () => plainSentence((await listNotifications(db, recipient.id)).items[0].parts);
+    expect(await sentence()).toBe("Project Pat posted an update to Secret kiln plans");
+
+    const texts: string[] = [];
+    const digest = async () => {
+      await db.update(notifications).set({ emailedAt: null });
+      await runDigest(db, (async (m: { text: string }) => void texts.push(m.text)) as unknown as Parameters<typeof runDigest>[1], new Date());
+      return texts.at(-1) ?? "";
+    };
+    expect(await digest()).toContain("Secret kiln plans");
+
+    for (const change of [{ hiddenAt: new Date() }, { deletedAt: new Date() }]) {
+      await db.update(entries).set({ hiddenAt: null, deletedAt: null }).where(eq(entries.id, project.id));
+      await db.update(entries).set(change).where(eq(entries.id, project.id));
+      expect(await sentence()).toBe("Project Pat posted an update to a project you watch");
+      expect(await digest()).not.toContain("Secret kiln plans");
+    }
+    await db.update(entries).set({ hiddenAt: null, deletedAt: null }).where(eq(entries.id, project.id));
+    await db.update(users).set({ deletionRequestedAt: new Date() }).where(eq(users.id, author.id));
+    expect(await sentence()).not.toContain("Secret kiln plans");
+  });
+});
+
 describe("notification actors", () => {
   it("joins the actor's display ref, and an actor with no row reads as a former member", async () => {
     const me = await user("Me Again");

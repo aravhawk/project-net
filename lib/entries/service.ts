@@ -19,6 +19,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { renderMarkdown } from "@/lib/markdown";
 import { screenText } from "@/lib/identity/screening";
 import { isStaff } from "@/lib/auth/viewer";
+import { assertCanModerateContent } from "@/lib/moderation/authz";
 import { linkRunToEntry } from "@/lib/agents/remix";
 import { isBlockedEitherWay, resolveMentionTargets } from "./mentions";
 import { assertEntryLinks, assertEntryNotSpam } from "./spam";
@@ -239,6 +240,10 @@ export async function deleteEntry(db: Db, actor: Actor, entryId: string) {
   const existing = await loadEntry(db, entryId);
   const byStaff = existing.authorId !== actor.id;
   if (byStaff && !isStaff(actor)) throw new UserError("Only the author can delete this.", "forbidden");
+  if (byStaff) {
+    const [author] = await db.select({ role: users.role }).from(users).where(eq(users.id, existing.authorId));
+    assertCanModerateContent(actor, author?.role ?? "member");
+  }
   await db.transaction(async (tx) => {
     await tx.update(entries).set({ deletedAt: new Date() }).where(eq(entries.id, existing.id));
     await audit(tx, actor.id, byStaff ? "entry.delete_staff" : "entry.delete", { type: "entry", id: existing.id }, { kind: existing.kind });

@@ -1,9 +1,10 @@
 import "server-only";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { comments, entries } from "@/lib/db/schema";
+import { comments, entries, users } from "@/lib/db/schema";
 import { audit } from "@/lib/audit";
 import { isStaff } from "@/lib/auth/viewer";
+import { assertCanModerateContent } from "@/lib/moderation/authz";
 import { UserError } from "@/lib/errors";
 import { notify } from "@/lib/notify";
 import { rateLimit } from "@/lib/rate-limit";
@@ -141,6 +142,10 @@ export async function deleteComment(db: Db, actor: Actor, commentId: string) {
   if (!existing) throw new UserError("This comment is no longer available.", "not_found");
   const byStaff = existing.authorId !== actor.id;
   if (byStaff && !isStaff(actor)) throw new UserError("Only the author can delete this comment.", "forbidden");
+  if (byStaff) {
+    const [author] = await db.select({ role: users.role }).from(users).where(eq(users.id, existing.authorId));
+    assertCanModerateContent(actor, author?.role ?? "member");
+  }
 
   await db.transaction(async (tx) => {
     await tx.update(comments).set({ deletedAt: new Date() }).where(eq(comments.id, existing.id));

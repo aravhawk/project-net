@@ -49,6 +49,32 @@ describe("loadEntryDetail", () => {
     expect(await loadEntryDetail(db, staff(mod), entry.id)).toBeNull();
   });
 
+  it("hides an entry from other members while its author's deletion is pending (#34)", async () => {
+    const author = await makeUser(db);
+    const reader = await makeUser(db);
+    const mod = await makeUser(db, { role: "moderator" });
+    const entry = await makeEntry(db, author.id);
+    await db.update(users).set({ deletionRequestedAt: new Date() }).where(eq(users.id, author.id));
+    expect(await loadEntryDetail(db, member(reader), entry.id)).toBeNull();
+    expect(await loadEntryDetail(db, member(author), entry.id)).not.toBeNull();
+    expect(await loadEntryDetail(db, staff(mod), entry.id)).not.toBeNull();
+  });
+
+  it("offers delete to the author, to staff on a member's work, and to staff on staff work only for an administrator (#10)", async () => {
+    const author = await makeUser(db);
+    const mod = await makeUser(db, { role: "moderator" });
+    const other = await makeUser(db, { role: "moderator" });
+    const root = await makeUser(db, { role: "founder" });
+    const byMember = await makeEntry(db, author.id);
+    const byMod = await makeEntry(db, other.id);
+    const canDelete = async (viewer: Parameters<typeof loadEntryDetail>[1], id: string) => (await loadEntryDetail(db, viewer, id))?.flags.canDelete;
+    expect(await canDelete(member(author), byMember.id)).toBe(true);
+    expect(await canDelete(staff(mod), byMember.id)).toBe(true);
+    expect(await canDelete(staff(mod), byMod.id)).toBe(false);
+    expect(await canDelete({ ...staff(root), administrator: true }, byMod.id)).toBe(true);
+    expect(await canDelete(member(author), byMod.id)).toBe(false);
+  });
+
   it("returns the viewer's own signal, save and watch, the author ref and the approved cover", async () => {
     vi.stubEnv("MEDIA_BASE_URL", "https://media.example.org");
     const author = await makeUser(db);
@@ -157,6 +183,31 @@ describe("loadCommentTree", () => {
 
     const asStaff = await loadCommentTree(db, staff(reader), entry);
     expect(asStaff.map((n) => n.state)).toEqual(["ok", "ok", "ok"]);
+  });
+
+  it("treats a comment author whose deletion is pending as unavailable to other members (#34)", async () => {
+    const author = await makeUser(db);
+    const leaving = await makeUser(db);
+    const reader = await makeUser(db);
+    const entry = await makeEntry(db, author.id);
+    const c = await comment(entry.id, leaving.id, { createdAt: new Date(Date.now() - 2000) });
+    await comment(entry.id, reader.id, { parentId: c.id, depth: 1, createdAt: new Date(Date.now() - 1000) });
+    await db.update(users).set({ deletionRequestedAt: new Date() }).where(eq(users.id, leaving.id));
+    const tree = await loadCommentTree(db, member(reader), entry);
+    expect(tree[0]).toMatchObject({ state: "unavailable", author: null, bodyHtml: "" });
+  });
+
+  it("offers comment deletion to staff only on a member's comment, and to an administrator on any (#10)", async () => {
+    const author = await makeUser(db);
+    const mod = await makeUser(db, { role: "moderator" });
+    const other = await makeUser(db, { role: "moderator" });
+    const entry = await makeEntry(db, author.id);
+    const byMember = await comment(entry.id, author.id);
+    const byMod = await comment(entry.id, other.id, { createdAt: new Date(Date.now() + 1000) });
+    const flags = async (viewer: Parameters<typeof loadCommentTree>[1]) => Object.fromEntries((await loadCommentTree(db, viewer, entry)).map((n) => [n.id, n.canDelete]));
+    expect(await flags(staff(mod))).toEqual({ [byMember.id]: true, [byMod.id]: false });
+    expect(await flags({ ...staff(mod), administrator: true })).toEqual({ [byMember.id]: true, [byMod.id]: true });
+    expect(await flags(member(author))).toEqual({ [byMember.id]: true, [byMod.id]: false });
   });
 
   it("sends markdown only for the viewer's own comments inside the edit window", async () => {

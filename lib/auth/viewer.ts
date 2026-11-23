@@ -4,13 +4,13 @@ import { redirect } from "next/navigation";
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { users, type User } from "@/lib/db/schema";
-import { getIdentity, getIdentityEmail } from "./identity";
+import { getIdentity, getIdentityProof } from "./identity";
 import { isStaffRole } from "@/lib/roles";
 import { activateLegacyPending } from "./legacy";
 
 /**
  * Resolve the current member (our users row) for this request. Cached per request.
- * Pre-provisioned rows (administrators created by CLI with identity_id = null) are linked on first sign-in by verified email.
+ * Pre-provisioned rows (administrators created by CLI with identity_id = null) are linked on first sign-in by verified, proven email.
  */
 export const getViewer = cache(async (): Promise<User | null> => {
   const identity = await getIdentity();
@@ -19,8 +19,10 @@ export const getViewer = cache(async (): Promise<User | null> => {
   const [row] = await db.select().from(users).where(eq(users.identityId, identity.id)).limit(1);
   // A tombstone ("Former member") is never a viewer, whatever session is presented.
   if (row) return row.status === "deleted" ? null : activateLegacyPending(db, row);
-  const email = await getIdentityEmail(identity);
-  if (!email) return null;
+  // Linking hands this session a row someone prepared for an address, an administrator's most of all, so it takes the same
+  // proof registration does: a verified address whose owner has shown they hold it, not one only claimed by a link.
+  const { email, proven } = await getIdentityProof(identity);
+  if (!email || !proven) return null;
   const [linked] = await db
     .update(users)
     .set({ identityId: identity.id })

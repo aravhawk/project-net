@@ -25,6 +25,25 @@ describe("GET /api/cron/maintenance", () => {
     expect((await GET(req("s3cret"))).status).toBe(401);
   });
 
+  it("moves on to the later steps when one step hangs (#15)", async () => {
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    vi.doMock("@/lib/uploads/service", () => ({ retryPendingUploads: () => new Promise(() => undefined) }));
+    const { GET } = await import("./route");
+    await (await import("@/lib/db")).getDb();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = GET(req("Bearer s3cret"));
+      await vi.advanceTimersByTimeAsync(13_000);
+      const body = (await (await pending).json()) as Record<string, unknown>;
+      expect(body.uploads).toEqual({ timedOut: true });
+      expect(body).toHaveProperty("invitesExpired");
+      expect(body).toHaveProperty("rateLimitsPruned");
+    } finally {
+      vi.useRealTimers();
+      vi.doUnmock("@/lib/uploads/service");
+    }
+  });
+
   it("expires invites, prunes old rate limit windows, and reports each step", async () => {
     vi.stubEnv("CRON_SECRET", "s3cret");
     const { getDb } = await import("@/lib/db");

@@ -223,6 +223,19 @@ describe("updateEntry and deleteEntry", () => {
     expect(child.spaceId).toBe(other.id);
   });
 
+  it("lets a moderator delete a member's work but not an administrator's or another moderator's, while anyone may delete their own (#10)", async () => {
+    const root = await mkUser("root", "founder");
+    const other = await mkUser("othermod", "moderator");
+    const rootEntry = await createEntry(db, root, project());
+    const otherEntry = await createEntry(db, other, project());
+    await expect(deleteEntry(db, mod, rootEntry.id)).rejects.toThrow(/administrator/);
+    await expect(deleteEntry(db, mod, otherEntry.id)).rejects.toThrow(/administrator/);
+    expect((await db.select().from(entries).where(eq(entries.id, rootEntry.id)))[0].deletedAt).toBeNull();
+    await deleteEntry(db, root, otherEntry.id);
+    await deleteEntry(db, other, (await createEntry(db, other, project())).id);
+    await deleteEntry(db, root, rootEntry.id);
+  });
+
   it("soft deletes by the author or staff only", async () => {
     const { id } = await createEntry(db, ada, project());
     await expect(deleteEntry(db, grace, id)).rejects.toThrow(/author/);

@@ -249,20 +249,39 @@ async function currentStatus(db: DbOrTx, id: string): Promise<UploadStatus> {
   return row?.status ?? "rejected";
 }
 
-/** Cron: retry uploads whose moderation call failed. Returns counts for the maintenance report. */
-export async function retryPendingUploads(db: Db, deps: UploadDeps = {}, limit = 25) {
+/**
+ * Cron: retry uploads whose moderation call failed. Returns counts for the maintenance report. The pass stops starting
+ * new uploads once `budgetMs` has passed (each moderation call can take 15 seconds), so it cannot use up the maintenance
+ * request; what it did not reach is picked up by the next pass, which takes the least tried uploads first, so no upload
+ * is kept waiting behind others that keep failing. A storage read that throws is not a missing file: the upload stays
+ * pending, and only a read that confirms the object is absent rejects it.
+ */
+export async function retryPendingUploads(db: Db, deps: UploadDeps = {}, limit = 25, budgetMs = 20_000) {
   const storage = deps.storage ?? getStorage();
   const rows = await db
     .select({ id: uploads.id, ownerId: uploads.ownerId, purpose: uploads.purpose, attempts: uploads.attempts })
     .from(uploads)
     .where(and(eq(uploads.status, "pending"), lt(uploads.attempts, MAX_MODERATION_ATTEMPTS)))
-    .orderBy(asc(uploads.createdAt))
+    .orderBy(asc(uploads.attempts), asc(uploads.createdAt))
     .limit(limit);
 
+  const startedAt = Date.now();
   let resolved = 0;
   let stillPending = 0;
+  let deferred = 0;
   for (const row of rows) {
-    const obj = await storage.get(fullKey(row.id)).catch(() => null);
+    if (Date.now() - startedAt >= budgetMs) {
+      deferred += 1;
+      continue;
+    }
+    let obj: Awaited<ReturnType<Storage["get"]>>;
+    try {
+      obj = await storage.get(fullKey(row.id));
+    } catch (err) {
+      console.error("upload retry: storage read failed", row.id, err);
+      stillPending++;
+      continue;
+    }
     if (!obj) {
       // The bytes are gone: nothing can ever be approved, so close it out.
       const [r] = await db
@@ -278,7 +297,7 @@ export async function retryPendingUploads(db: Db, deps: UploadDeps = {}, limit =
     if (status === "pending") stillPending++;
     else resolved++;
   }
-  return { checked: rows.length, resolved, stillPending };
+  return { checked: rows.length - deferred, resolved, stillPending, deferred };
 }
 
 /** What the owner sees for one of their own uploads (never anyone else's: no existence leak). */

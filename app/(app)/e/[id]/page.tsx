@@ -5,7 +5,7 @@ import { cache } from "react";
 import { ArrowUpRightIcon, CheckCircleIcon, EyeSlashIcon, GitForkIcon } from "@phosphor-icons/react/dist/ssr";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
-import { isStaff, requireActiveMember } from "@/lib/auth/viewer";
+import { isAdministrator, isStaff, requireActiveMember } from "@/lib/auth/viewer";
 import { excerpt, longDate, plural } from "@/lib/format";
 import { hydrateEntryCards, type EntryCard } from "@/lib/entries/cards";
 import {
@@ -45,7 +45,7 @@ const load = cache(async (id: string) => {
   const viewer = await requireActiveMember();
   if (!z.uuid().safeParse(id).success) return null;
   const db = await getDb();
-  const detail = await loadEntryDetail(db, { id: viewer.id, staff: isStaff(viewer) }, id);
+  const detail = await loadEntryDetail(db, { id: viewer.id, staff: isStaff(viewer), administrator: isAdministrator(viewer) }, id);
   return detail ? { viewer, db, detail } : null;
 });
 
@@ -207,7 +207,7 @@ export default async function EntryPage({ params }: Props) {
   const { viewer, db, detail } = loaded;
   const { entry, author, space, parent, flags } = detail;
   const staff = isStaff(viewer);
-  const dv = { id: viewer.id, staff };
+  const dv = { id: viewer.id, staff, administrator: isAdministrator(viewer) };
   const kind = entry.kind;
 
   // Each branch chains its own second step, so none waits for the slowest first step. At most two round trips deep.
@@ -395,7 +395,7 @@ export default async function EntryPage({ params }: Props) {
             <EntryMenu
               entryId={entry.id}
               canEdit={flags.isAuthor}
-              canDelete={flags.isAuthor || staff}
+              canDelete={flags.canDelete}
               canFlag={!flags.isAuthor}
               noun={kind === "ask" ? "question" : kind}
             />

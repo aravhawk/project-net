@@ -133,6 +133,18 @@ describe("editComment", () => {
 });
 
 describe("deleteComment", () => {
+  it("lets a moderator delete a member's comment but not an administrator's or another moderator's (#10)", async () => {
+    const root = await mkUser("root", "founder");
+    const other = await mkUser("othermod", "moderator");
+    const byRoot = await createComment(db, root, { entryId, body: "from the administrator" });
+    const byOther = await createComment(db, other, { entryId, body: "from a moderator" });
+    await expect(deleteComment(db, mod, byRoot.id)).rejects.toThrow(/administrator/);
+    await expect(deleteComment(db, mod, byOther.id)).rejects.toThrow(/administrator/);
+    await deleteComment(db, root, byOther.id);
+    await deleteComment(db, root, byRoot.id);
+    await deleteComment(db, other, (await createComment(db, other, { entryId, body: "mine" })).id);
+  });
+
   it("soft deletes by author or staff and maintains the count", async () => {
     const a = await createComment(db, grace, { entryId, body: "one" });
     const b = await createComment(db, linus, { entryId, body: "two" });
