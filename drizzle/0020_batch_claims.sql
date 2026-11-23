@@ -1,0 +1,1 @@
+ALTER TABLE "agent_event_batches" ADD COLUMN "claim" text;

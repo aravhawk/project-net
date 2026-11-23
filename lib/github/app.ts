@@ -88,18 +88,17 @@ export type GithubClient = {
   /** Checks that the person who came back from GitHub owns `installationId`, and returns the account it is installed on. */
   completeInstall(input: { code: string; installationId: number }): Promise<{ accountLogin: string }>;
   listRepos(installationId: number): Promise<GithubRepo[]>;
-  /** One repository as GitHub describes it now, or null when the installation can no longer see it. */
+  /** One repository as GitHub describes it now, or null when the installation does not (or no longer does) have access to it. */
   getRepo(installationId: number, repo: string): Promise<GithubRepo | null>;
   /** The README of the default branch: its path and text, or null when the repository has none. */
   getReadme(installationId: number, repo: string, ref: string): Promise<{ path: string; text: string } | null>;
   /**
-   * The latest commits on the default branch, newest first: first line of the message, date and address. Given `author`
-   * (a GitHub login), only that account's own commits, and only while the repository is still public, still under that
-   * name and still owned by that account: otherwise nothing.
+   * The latest commits on the default branch, newest first: first line of the message, date and address. Read with no
+   * credentials at all, so a repository made private since it was checked gives nothing; a renamed or transferred one
+   * answers with a redirect, which is not followed, and gives nothing. Given `author` (a GitHub login), only that account's
+   * own commits. A failed or rate limited read gives nothing as well; the caller works without commits.
    */
   listCommits(installationId: number, repo: string, limit: number, author?: string): Promise<GithubCommit[]>;
-  /** A token that can read the contents of this one repository, for the sandbox. */
-  readToken(installationId: number, repo: string): Promise<{ token: string; expiresAt: string }>;
   findOpenPullRequest?(input: Pick<PullRequestInput, "installationId" | "repo" | "branch" | "baseBranch">): Promise<{ url: string; number: number } | null>;
   openPullRequest(input: PullRequestInput): Promise<{ url: string; number: number }>;
   /** Removes the installation from the member's account. Resolves when GitHub confirms or says it is already gone (404), and throws otherwise so the caller can retry. */
@@ -108,6 +107,8 @@ export type GithubClient = {
 
 type Fetch = typeof fetch;
 const API = "https://api.github.com";
+/** A hundred repositories a page: ten thousand is more than any installation shares, and a runaway answer still stops. */
+const MAX_REPO_PAGES = 100;
 
 function problem(status: number, what: string): UserError {
   if (status === 401 || status === 403) return new UserError(`GitHub did not allow ${what}. Reconnect GitHub and try again.`, "unavailable");
@@ -142,7 +143,7 @@ export function appJwt(appId: string, privateKey: string, nowSeconds = Math.floo
 export type GithubAppConfig = { appId: string; slug: string; privateKey: string; clientId: string; clientSecret: string };
 
 export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fetch): GithubClient {
-  const call = async (path: string, auth: string, init: { method?: string; body?: unknown; redirect?: RequestRedirect } = {}, what = "that request"): Promise<Response> => {
+  const call = async (path: string, auth: string, init: { method?: string; body?: unknown; redirect?: RequestRedirect; tolerate?: number[] } = {}, what = "that request"): Promise<Response> => {
     const res = await doFetch(path.startsWith("http") ? path : `${API}${path}`, {
       method: init.method ?? "GET",
       headers: {
@@ -155,7 +156,7 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       redirect: init.redirect,
     });
-    if (!res.ok && res.status !== 404) throw problem(res.status, what);
+    if (!res.ok && res.status !== 404 && !init.tolerate?.includes(res.status)) throw problem(res.status, what);
     return res;
   };
   const json = async <T>(path: string, auth: string, init?: { method?: string; body?: unknown; redirect?: RequestRedirect }, what?: string): Promise<T> => {
@@ -220,7 +221,7 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
     async listRepos(installationId) {
       const { token } = await installationToken(installationId, { permissions: { contents: "read" } });
       const repos: GithubRepo[] = [];
-      for (let page = 1; page <= 5; page += 1) {
+      for (let page = 1; page <= MAX_REPO_PAGES; page += 1) {
         const batch = await json<{ repositories: ApiRepo[] }>(`/installation/repositories?per_page=100&page=${page}`, token, undefined, "your repositories");
         repos.push(...batch.repositories.map(toRepo));
         if (batch.repositories.length < 100) break;
@@ -229,7 +230,14 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
     },
 
     async getRepo(installationId, repo) {
-      const { token } = await installationToken(installationId, { repositories: [repo.split("/")[1]], permissions: { contents: "read" } });
+      const minted = await call(
+        `/app/installations/${installationId}/access_tokens`,
+        appJwt(config.appId, config.privateKey),
+        { method: "POST", body: { repositories: [repo.split("/")[1]], permissions: { contents: "read" } }, tolerate: [422] },
+        "a connection to your repositories",
+      );
+      if (!minted.ok) return null;
+      const { token } = (await minted.json()) as { token: string };
       const res = await call(`/repos/${repo}`, token, undefined, "the repository");
       return res.status === 404 ? null : toRepo((await res.json()) as ApiRepo);
     },
@@ -245,28 +253,17 @@ export function createGithubClient(config: GithubAppConfig, doFetch: Fetch = fet
       return { path: file.path, text: file.encoding === "base64" ? Buffer.from(file.content, "base64").toString("utf8") : file.content };
     },
 
-    async listCommits(installationId, repo, limit, author) {
-      const { token } = await installationToken(installationId, { repositories: [repo.split("/")[1]], permissions: { contents: "read" } });
-      const current = await call(`/repos/${repo}`, token, { redirect: "manual" }, "the repository");
-      if (!current.ok) return [];
-      const now = (await current.json()) as ApiRepo;
-      const same = now.full_name.toLowerCase() === repo.toLowerCase() && (!author || now.owner.login.toLowerCase() === author.toLowerCase());
-      if (now.private || !same) return [];
+    async listCommits(_installationId, repo, limit, author) {
       const query = `per_page=${Math.min(Math.max(limit, 1), 100)}${author ? `&author=${encodeURIComponent(author)}` : ""}`;
-      const commits = await json<{ sha: string; html_url: string; author: { login: string } | null; commit: { message: string; author: { date: string } | null } }[]>(
-        `/repos/${repo}/commits?${query}`,
-        token,
-        { redirect: "manual" },
-        "the commits",
-      );
+      const res = await doFetch(`${API}/repos/${repo}/commits?${query}`, {
+        headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "projectnet-launch-kit" },
+        redirect: "manual",
+      });
+      if (!res.ok) return [];
+      const commits = (await res.json()) as { sha: string; html_url: string; author: { login: string } | null; commit: { message: string; author: { date: string } | null } }[];
       return commits
         .filter((c) => !author || c.author?.login.toLowerCase() === author.toLowerCase())
         .map((c) => ({ sha: c.sha, message: c.commit.message.split("\n")[0], date: c.commit.author?.date ?? "", url: c.html_url }));
-    },
-
-    async readToken(installationId, repo) {
-      const { token, expires_at } = await installationToken(installationId, { repositories: [repo.split("/")[1]], permissions: { contents: "read" } });
-      return { token, expiresAt: expires_at };
     },
 
     async findOpenPullRequest(input) {

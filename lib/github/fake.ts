@@ -54,7 +54,6 @@ export function fakeGithubClient(): GithubClient {
       ]
         .slice(0, limit)
         .map(([message, date], i) => ({ sha: `a1b2c3${i}d4e5f60718293a4b5c6d7e8f90123456`.slice(0, 40), message, date, url: `https://github.com/${repoName}/commit/a1b2c3${i}` })),
-    readToken: async () => ({ token: "fake-installation-token", expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
     openPullRequest: async (input) => ({ url: `https://github.com/${input.repo}/pull/1`, number: 1 }),
     uninstall: async () => undefined,
   };

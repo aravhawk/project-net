@@ -387,6 +387,17 @@ describe("events", () => {
     expect((await readEvents(db, run.id)).map((e) => e.seq)).toHaveLength(8);
   });
 
+  it("tells a sender repeating its own batch from another sender sending the same batch (#25)", async () => {
+    const user = await makeUser(db);
+    const run = await startRun(user.id);
+    const batch: AgentEvent[] = [{ kind: "status", verb: "Drafting" }];
+    expect(await ingestEvents(db, run.id, batch, new Date(), "portfolio-start", "attempt-aaaa")).toEqual({ accepted: 1, finished: false });
+    expect(await ingestEvents(db, run.id, batch, new Date(), "portfolio-start", "attempt-aaaa")).toEqual({ accepted: 0, finished: false });
+    expect(await ingestEvents(db, run.id, batch, new Date(), "portfolio-start", "attempt-bbbb")).toEqual({ accepted: 0, finished: false, duplicate: true });
+    expect(await ingestEvents(db, run.id, batch, new Date(), "portfolio-start")).toEqual({ accepted: 0, finished: false, duplicate: true });
+    expect((await readEvents(db, run.id)).map((e) => e.seq)).toEqual([1]);
+  });
+
   describe("per-run bounds", () => {
     const failedWith = { status: "failed", error: "The build went past its limits and was stopped." };
 

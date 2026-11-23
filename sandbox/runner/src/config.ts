@@ -55,7 +55,7 @@ function parseLaunchKit(raw: unknown): NonNullable<RunnerConfig["launchKit"]> {
   if (typeof outputs !== "object" || outputs === null) throw new Error("run.json: launchKit.outputs must be an object.");
   const asked = { readme: flag(outputs.readme, "launchKit.outputs.readme"), gif: flag(outputs.gif, "launchKit.outputs.gif"), cover: flag(outputs.cover, "launchKit.outputs.cover"), posts: flag(outputs.posts, "launchKit.outputs.posts") };
   if (!asked.readme && !asked.gif && !asked.cover && !asked.posts) throw new Error("run.json: launchKit.outputs asks for nothing.");
-  return { repo, branch, cloneUrl, token: text(k.token, "launchKit.token"), outputs: asked };
+  return { repo, branch, cloneUrl, outputs: asked };
 }
 
 /** The worker identity, when there is one: a Linux user name the tenant script creates (`w_` and up to 20 letters or digits). */

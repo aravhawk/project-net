@@ -13,6 +13,8 @@ Five agents that build things with members, all inside PN's existing look (paper
 | **Launch Kit** | Points at a GitHub repo they own | A clean README (as a PR), a demo GIF, a screenshot or chart cover, and launch posts for PN, X and LinkedIn |
 | **Portfolio** | Picks projects and a target (resume, college-app activities, science-fair abstract) | Drafts in the exact formats and character limits, built only from what their entries and repos show |
 
+Portfolio drafts put the member's note about what the draft is for in the user message with the sources, never the system message, and a Common App draft must describe each chosen project in exactly one line (`checkAnswer`).
+
 Rules carried over from PN: real names, receipts over claims (Portfolio never invents; every line points to an entry or commit), no AI-looking covers (screenshots, GIFs and charts only), no likes or scores (the Signal stays the one reaction), no public lineage.
 
 ## 1. Usage: the pool, what members see

@@ -84,6 +84,17 @@ describe("startLaunchKit", () => {
     expect(run.options).toEqual({ launchKit: { repo: "dev-account/study-timer", repoId: 1, branch: "main", installationId: 1, outputs: { readme: true, gif: false, cover: true, posts: true } } });
   });
 
+  it("checks the chosen repository directly, so one beyond the first pages of the list can be chosen (#44)", async () => {
+    const user = await connected();
+    const client = fakeGithubClient();
+    const listRepos = vi.fn(async () => []);
+    const run = await startLaunchKit(db, { ...client, listRepos }, user.id, { repo: `${FAKE_ACCOUNT}/study-timer`, outputs: ALL });
+    expect(run.options?.launchKit).toMatchObject({ repo: "dev-account/study-timer", repoId: 1 });
+    expect(listRepos).not.toHaveBeenCalled();
+    await expect(startLaunchKit(db, client, user.id, { repo: "dev-account/study-timer/../x", outputs: ALL })).rejects.toThrow("Choose a repository");
+    await expect(startLaunchKit(db, client, user.id, { repo: "other-person/study-timer", outputs: ALL })).rejects.toThrow("cannot see that repository");
+  });
+
   it("refuses an unusable repository, an unknown one, no outputs and a missing connection", async () => {
     const user = await connected();
     const client = fakeGithubClient();
@@ -195,12 +206,12 @@ describe("reviewing and opening a Launch Kit pull request", () => {
   const gif = async () => ({ bytes: Buffer.from([1, 2, 3]), contentType: "image/gif" });
   const pull = { url: "https://github.com/dev-account/study-timer/pull/4", number: 4 };
 
-  it.each(["private", "transferred", "replaced", "disconnected"] as const)("only shows the stored draft when the repository is %s after the run", async (change) => {
+  it.each(["private", "transferred", "replaced", "disconnected", "changed its default branch"] as const)("only shows the stored draft when the repository is %s after the run", async (change) => {
     const user = await connected();
     const client = fakeGithubClient();
     const run = await finishedRun(user.id, client);
     const repo = (await client.getRepo(1, `${FAKE_ACCOUNT}/study-timer`))!;
-    const getRepo = vi.fn(async () => ({ ...repo, id: change === "replaced" ? repo.id + 1 : repo.id, isPrivate: change === "private", owner: change === "transferred" ? "someone-else" : repo.owner }));
+    const getRepo = vi.fn(async () => ({ ...repo, id: change === "replaced" ? repo.id + 1 : repo.id, isPrivate: change === "private", owner: change === "transferred" ? "someone-else" : repo.owner, defaultBranch: change === "changed its default branch" ? "trunk" : repo.defaultBranch }));
     const getReadme = vi.fn(client.getReadme);
     const openPullRequest = vi.fn(client.openPullRequest);
     if (change === "disconnected") await disconnectGithub(db, user.id, client);

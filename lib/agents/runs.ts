@@ -247,15 +247,21 @@ export type IngestResult = { accepted: number; finished: boolean; duplicate?: bo
  * address, and the terminal state. Events for a run that is queued, finished or cancelled are dropped, so a cancelled
  * run stops showing progress at once. Sequence numbers are assigned under a row lock, so batches never interleave.
  * `batchId` is the runner's id for one batch, kept when it sends the batch again after a lost answer: a batch id seen
- * before for the run is acknowledged and stored nothing, so a retry never repeats text, steps or sequence numbers.
+ * before for the run is acknowledged and stored nothing, so a retry never repeats text, steps or sequence numbers. That
+ * acknowledgement is `duplicate` when another sender stored the batch. `claim` names the delivery attempt sending it: when the
+ * stored batch carries the same claim, the sender is repeating its own batch after a lost answer, and it is told the batch
+ * is stored (accepted 0, not a duplicate) so it carries on instead of mistaking its own claim for someone else's.
  */
-export async function ingestEvents(db: Db, runId: string, events: AgentEvent[], now = new Date(), batchId?: string): Promise<IngestResult> {
+export async function ingestEvents(db: Db, runId: string, events: AgentEvent[], now = new Date(), batchId?: string, claim?: string): Promise<IngestResult> {
   return db.transaction(async (tx) => {
     const [run] = await tx.select().from(agentRuns).where(eq(agentRuns.id, runId)).for("update");
     if (!run || (run.status !== "running" && run.status !== "needs_input")) return { accepted: 0, finished: false };
     if (batchId) {
-      const fresh = await tx.insert(agentEventBatches).values({ runId, batchId }).onConflictDoNothing().returning({ batchId: agentEventBatches.batchId });
-      if (fresh.length === 0) return { accepted: 0, finished: false, duplicate: true };
+      const fresh = await tx.insert(agentEventBatches).values({ runId, batchId, claim: claim ?? null }).onConflictDoNothing().returning({ batchId: agentEventBatches.batchId });
+      if (fresh.length === 0) {
+        const [stored] = await tx.select({ claim: agentEventBatches.claim }).from(agentEventBatches).where(and(eq(agentEventBatches.runId, runId), eq(agentEventBatches.batchId, batchId)));
+        return { accepted: 0, finished: false, ...(claim && stored?.claim === claim ? {} : { duplicate: true }) };
+      }
     }
     const [{ last, bytes }] = await tx
       .select({

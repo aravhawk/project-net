@@ -26,20 +26,20 @@ export function assertCloneUrl(repo: string, cloneUrl: string): void {
 }
 
 /**
- * Git reads the token from its environment (GIT_CONFIG_COUNT and friends), so it is in no argument, in no file and not in
- * .git/config. The header is scoped to github.com, so it is never sent to another host.
+ * Git reads a public repository without credentials. A Launch Kit run holds no GitHub token at all: the repository was
+ * public when the run was queued, and a repository made private since then simply stops answering, so nothing private can
+ * reach a model through a credential that outlived the check. No user or system git config is read either, so no
+ * credential helper can add one.
  */
-export function gitAuthEnv(token: string, allowFile = false, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+export function gitAnonymousEnv(allowFile = false, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return {
     PATH: base.PATH,
     HOME: base.HOME,
     LANG: base.LANG,
     GIT_TERMINAL_PROMPT: "0",
     GIT_ALLOW_PROTOCOL: allowFile ? "https:file" : "https",
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: "http.https://github.com/.extraHeader",
-    GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
   };
 }
 
@@ -47,7 +47,6 @@ export type CloneOptions = {
   repo: string;
   branch: string;
   cloneUrl: string;
-  token: string;
   dest: string;
   exec: CommandRunner;
   /** A local path to clone instead of GitHub. For tests only: the address rule above is still checked first. */
@@ -61,18 +60,17 @@ export async function cloneRepository(o: CloneOptions): Promise<void> {
   assertCloneUrl(o.repo, o.cloneUrl);
   const source = o.localSource ? `file://${path.resolve(o.localSource)}` : o.cloneUrl;
   const command = shellJoin(["git", "clone", "--depth", String(CLONE_DEPTH), "--single-branch", "--no-tags", "--branch", o.branch, "--", source, o.dest]);
-  const result = await o.exec(command, { cwd: path.dirname(o.dest), env: gitAuthEnv(o.token, Boolean(o.localSource)), timeoutMs: CLONE_TIMEOUT_MS });
+  const result = await o.exec(command, { cwd: path.dirname(o.dest), env: gitAnonymousEnv(Boolean(o.localSource)), timeoutMs: CLONE_TIMEOUT_MS });
   if (result.code === 0) return;
   const said = scrubText(result.output, o.secrets);
   if (result.timedOut) throw new CloneError("Reading the repository took too long. Try again in a few minutes.");
   if (/Remote branch .* not found/i.test(said)) throw new CloneError(`The branch ${o.branch} was not found, or the repository has no files yet.`, false);
-  if (/not found|404|403|could not read|authentication|denied/i.test(said)) throw new CloneError("The repository could not be read. Check that the Project Network app is installed on it.", false);
+  if (/not found|404|403|could not read|authentication|denied/i.test(said)) throw new CloneError("The repository could not be read. It has to be public, and it may have been made private.", false);
   throw new CloneError("The repository could not be cloned. Try again in a few minutes.");
 }
 
 export type HistoryOptions = {
   branch: string;
-  token: string;
   repoDir: string;
   /** Every commit made at or after this moment is brought into the clone. */
   since: Date;
@@ -98,7 +96,7 @@ export const GIT_NO_PROJECT_CODE = ["-c", "core.hooksPath=/dev/null", "-c", "cor
  */
 export async function fetchRecentHistory(o: HistoryOptions): Promise<boolean> {
   const command = shellJoin(["git", ...GIT_NO_PROJECT_CODE, ...(o.remoteUrl ? ["-c", `remote.origin.url=${o.remoteUrl}`] : []), "fetch", `--shallow-since=${o.since.toISOString()}`, "--no-tags", "origin", o.branch]);
-  const result = await o.exec(command, { cwd: o.repoDir, env: gitAuthEnv(o.token, Boolean(o.localSource)), timeoutMs: o.timeoutMs ?? CLONE_TIMEOUT_MS });
+  const result = await o.exec(command, { cwd: o.repoDir, env: gitAnonymousEnv(Boolean(o.localSource)), timeoutMs: o.timeoutMs ?? CLONE_TIMEOUT_MS });
   if (result.code === 0) return true;
   const said = scrubText(result.output, o.secrets);
   if (/no commits selected for shallow requests/i.test(said)) return false;

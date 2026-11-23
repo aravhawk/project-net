@@ -24,15 +24,14 @@ export type RunnerConfig = {
   /** A URL the member's browser can load for the dev server port while the build runs, or null when there is none. */
   previewUrl: string | null;
   /**
-   * Launch Kit only: the repository to read and what to make from it. `token` is a GitHub App installation token that can
-   * only read this one repository's contents; the sandbox never gets a token that can write. Results leave as `artifact`
-   * events, and the app opens the pull request itself.
+   * Launch Kit only: the public repository to read and what to make from it. The sandbox holds no GitHub token: it clones
+   * anonymously, so a repository made private after the check stops answering instead of being read through a credential.
+   * Results leave as `artifact` events, and the app opens the pull request itself.
    */
   launchKit: {
     repo: string;
     branch: string;
     cloneUrl: string;
-    token: string;
     outputs: { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
   } | null;
   caps: { steps: number; minutes: number };

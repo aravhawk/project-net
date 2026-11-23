@@ -652,6 +652,45 @@ describe("portfolio jobs", () => {
     expect(usageCalls()).toHaveLength(1);
   });
 
+  it("recovers its own claim when the answer to the first events post is lost, and stops when another delivery holds it (#25)", async () => {
+    const stored = new Map<string, string>();
+    let lost = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
+        const url = String(input);
+        const body = typeof init.body === "string" ? (JSON.parse(init.body) as { batchId?: string; claim?: string; events?: unknown[] }) : null;
+        calls.push({ url, init, headers: new Headers(init.headers), json: body });
+        if (url.endsWith("/api/agents/internal/authorize")) return authorizeHandler();
+        if (url.endsWith("/api/agents/internal/usage")) return usageHandler();
+        if (url.includes("/events") && body?.batchId) {
+          const mine = stored.get(body.batchId) === body.claim;
+          const had = stored.has(body.batchId);
+          if (!had) stored.set(body.batchId, body.claim ?? "");
+          if (!had && lost && body.batchId === "portfolio-start") {
+            lost = false;
+            throw new Error("the answer was lost");
+          }
+          return new Response(null, { status: 204, headers: had && !mine ? { "x-pn-duplicate": "1" } : {} });
+        }
+        return goHandler({ url, init, headers: new Headers(init.headers), json: body }, 0);
+      }),
+    );
+    goHandler = () => answer([{ text: "Built a timer that lasts 25 minutes.", sources: ["S1"] }]);
+    await (await portfolio(job)).text();
+    await flush();
+    expect(goCalls()).toHaveLength(1);
+    expect(posted().map((e) => e.kind).at(-1)).toBe("done");
+    const claims = new Set(calls.filter((c) => c.url.includes("/events")).map((c) => c.json?.claim));
+    expect(claims.size).toBe(1);
+    expect([...claims][0]).toEqual(expect.any(String));
+
+    calls = [];
+    await (await portfolio(job)).text();
+    await flush();
+    expect(goCalls()).toHaveLength(0);
+  });
+
   it("refuses a missing token, a bad token, bad JSON and an invalid job", async () => {
     expect((await portfolio(job, null)).status).toBe(401);
     expect((await portfolio(job, "nope")).status).toBe(401);

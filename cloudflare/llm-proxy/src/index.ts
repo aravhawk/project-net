@@ -423,12 +423,12 @@ async function postEventsBatch(env: Env, runId: string, body: string): Promise<b
   }
 }
 
-async function sendEvents(env: Env, runId: string, events: unknown[], batchId?: string): Promise<boolean> {
+async function sendEvents(env: Env, runId: string, events: unknown[], batchId?: string, claim?: string): Promise<boolean> {
   let duplicate = false;
   for (let i = 0; i < events.length; i += MAX_EVENTS_PER_BATCH) {
     const id = batchId && (i === 0 ? batchId : `${batchId}-${i / MAX_EVENTS_PER_BATCH}`);
     const chunk = events.slice(i, i + MAX_EVENTS_PER_BATCH);
-    const seen = await postEventsBatch(env, runId, JSON.stringify(id ? { batchId: id, events: chunk } : { events: chunk }));
+    const seen = await postEventsBatch(env, runId, JSON.stringify(id ? { batchId: id, ...(claim ? { claim } : {}), events: chunk } : { events: chunk }));
     duplicate = duplicate || seen;
   }
   return duplicate;
@@ -453,13 +453,14 @@ async function handlePortfolio(request: Request, env: Env, ctx: WorkerContext, r
   const job = parsePortfolioJob(body);
   if (!job) return errorResponse(400, "The body is not a valid Portfolio job.", "invalid_request_error", "invalid_job");
 
+  const attempt = crypto.randomUUID();
   const { readable, writable } = new TransformStream<Uint8Array>();
   const writer = writable.getWriter();
   const beat = setInterval(() => void writer.write(new TextEncoder().encode("\n")).catch(() => undefined), 5000);
   ctx.waitUntil(
     runPortfolioJob(job, {
       complete: (messages) => completeOnce(env, runId, "write_formal", messages),
-      emit: (events, batchId) => sendEvents(env, runId, events, batchId),
+      emit: (events, batchId) => sendEvents(env, runId, events, batchId, attempt),
     }).finally(async () => {
       clearInterval(beat);
       await writer.close().catch(() => undefined);

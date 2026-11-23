@@ -107,6 +107,20 @@ describe("gatherSources limits", () => {
     expect(listCommits).toHaveBeenCalledWith(1, FAKE_ACCOUNT + "/study-timer", 10, FAKE_ACCOUNT);
   });
 
+  it("keeps the newest four updates of each project, breaking ties by id (#27)", async () => {
+    const me = await makeUser(db);
+    const a = await entry(me.id, { title: "A" });
+    const b = await entry(me.id, { title: "B" });
+    const at = new Date("2026-11-01T00:00:00Z");
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    for (let n = 1; n <= 6; n++) await entry(me.id, { id: id(n), kind: "update", parentId: a.id, title: null, bodyMd: `a${n}`, publishedAt: at });
+    for (let n = 11; n <= 12; n++) await entry(me.id, { id: id(n), kind: "update", parentId: b.id, title: null, bodyMd: `b${n}`, publishedAt: new Date(at.getTime() + n) });
+    const sources = await gatherSources(db, null, me.id, [a.id, b.id]);
+    const updates = (project: string) => sources.filter((s) => s.kind === "update" && s.project === sources.find((p) => p.label === project)?.id).map((s) => s.text.split("\n").at(-1));
+    expect(updates("A")).toEqual(["a6", "a5", "a4", "a3"]);
+    expect(updates("B")).toEqual(["b12", "b11"]);
+  });
+
   it("ties each update and commit to its project", async () => {
     const me = await makeUser(db);
     await saveConnection(db, me.id, { installationId: 1, accountLogin: FAKE_ACCOUNT });

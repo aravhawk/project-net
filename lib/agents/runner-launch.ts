@@ -112,8 +112,7 @@ export async function buildRunnerConfig(
     if (!github) throw new Error("GitHub is not configured, so Launch Kit cannot read the repository.");
     const problem = await checkRepoAccess(db, github, run.userId, kit);
     if (problem) throw new RunRefused(`Launch Kit stopped before it read anything, because the repository changed while the run waited. ${problem}`);
-    const { token } = await github.readToken(kit.installationId, kit.repo);
-    launchKit = { repo: kit.repo, branch: kit.branch, cloneUrl: `https://github.com/${kit.repo}.git`, token, outputs: kit.outputs };
+    launchKit = { repo: kit.repo, branch: kit.branch, cloneUrl: `https://github.com/${kit.repo}.git`, outputs: kit.outputs };
   }
   const deployToken = await signToken(secret, isLaunchKit ? "artifact" : "deploy", slug, deployTtl);
   return {

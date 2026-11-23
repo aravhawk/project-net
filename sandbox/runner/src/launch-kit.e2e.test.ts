@@ -142,7 +142,7 @@ async function configFor(outputs: Partial<RunnerConfig["launchKit"] extends infe
     version: "run-lk-1",
     deployToken: await signToken(SECRET, "artifact", SLUG, 600),
     source: null,
-    launchKit: { repo: "ada/study-timer", branch: "main", cloneUrl: `${REPO_URL}.git`, token: GH_TOKEN, outputs: { readme: false, gif: false, cover: false, posts: false, ...outputs } },
+    launchKit: { repo: "ada/study-timer", branch: "main", cloneUrl: `${REPO_URL}.git`, outputs: { readme: false, gif: false, cover: false, posts: false, ...outputs } },
     previewUrl: null,
     caps: { steps: 60, minutes: 10 },
     worker: null,
@@ -495,7 +495,7 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
   it("is an error with a plain sentence when the repository cannot be cloned or is empty", async () => {
     const missing = await run(await configFor({ readme: true }), path.join(work, "does-not-exist"));
     expect(missing.ok).toBe(false);
-    expect(missing.events.at(-1)).toMatchObject({ kind: "error", message: "The repository could not be read. Check that the Project Network app is installed on it.", retryable: false });
+    expect(missing.events.at(-1)).toMatchObject({ kind: "error", message: "The repository could not be read. It has to be public, and it may have been made private.", retryable: false });
     assertNoToken(missing.events);
   }, 60_000);
 

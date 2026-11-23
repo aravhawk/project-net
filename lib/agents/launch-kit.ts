@@ -18,6 +18,8 @@ import { signToken } from "./signing";
 export type LaunchKitOutputs = { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
 export const OUTPUT_KEYS = ["readme", "gif", "cover", "posts"] as const;
 
+const REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.+$)[A-Za-z0-9._-]+$/;
+
 export type RepoChoice = GithubRepo & { eligible: boolean; reason: string | null };
 
 export async function getConnection(db: DbOrTx, userId: string): Promise<GithubInstallation | null> {
@@ -113,8 +115,9 @@ export async function startLaunchKit(
   if (!OUTPUT_KEYS.some((k) => input.outputs[k])) throw new UserError("Choose at least one thing to make.", "invalid");
   const connection = await getConnection(db, userId);
   if (!connection) throw new UserError("Connect GitHub first.", "invalid");
-  const choice = (await client.listRepos(connection.installationId)).find((r) => r.fullName === input.repo);
-  if (!choice || !Number.isSafeInteger(choice.id) || choice.id <= 0) throw new UserError("Project Network cannot see that repository. Choose one you shared with it.", "invalid");
+  if (!REPO_NAME.test(input.repo)) throw new UserError("Choose a repository from the list.", "invalid");
+  const choice = await client.getRepo(connection.installationId, input.repo);
+  if (!choice || choice.fullName.toLowerCase() !== input.repo.toLowerCase() || !Number.isSafeInteger(choice.id) || choice.id <= 0) throw new UserError("Project Network cannot see that repository. Choose one you shared with it.", "invalid");
   const problem = repoProblem(choice, connection.accountLogin);
   if (problem) throw new UserError(problem, "invalid");
   return createRun(db, userId, {
@@ -190,6 +193,9 @@ export async function checkRepoAccess(db: DbOrTx, client: GithubClient, userId: 
   const current = await client.getRepo(options.installationId, options.repo);
   if (!current || current.id !== options.repoId || current.fullName.toLowerCase() !== options.repo.toLowerCase()) {
     return "Project Network can no longer see that repository.";
+  }
+  if (current.defaultBranch !== options.branch) {
+    return `Its default branch changed from ${options.branch} to ${current.defaultBranch}, so what this run read and wrote is out of date. Start a new run.`;
   }
   return repoProblem(current, connection.accountLogin);
 }

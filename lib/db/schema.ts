@@ -815,6 +815,8 @@ export const agentEventBatches = pgTable(
   {
     runId: uuid("run_id").notNull(),
     batchId: text("batch_id").notNull(),
+    /** The delivery attempt that stored the batch, so that attempt can recover its own claim after a lost answer. */
+    claim: text("claim"),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.runId, t.batchId] })],
