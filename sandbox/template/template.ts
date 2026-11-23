@@ -1,10 +1,44 @@
 import path from "node:path";
 import { Template } from "e2b";
 import { shellQuote } from "../../lib/agents/sandbox/shell";
-import { NPM_CACHE_SEED, TEMPLATE_USER, stripSudoScript } from "../../lib/agents/sandbox/tenancy";
+import { NPM_CACHE_SEED, TEMPLATE_USER, TENANT_PATH, stripSudoScript } from "../../lib/agents/sandbox/tenancy";
 
 /** Node major version baked into the image. */
 export const NODE_MAJOR = 24;
+
+/** The only `node` in the image: the nodesource package's. The launcher calls it by this path so it never depends on `PATH` order. */
+export const NODE_BIN = "/usr/bin/node";
+
+/** The global pnpm, pinned to the version the repo's `packageManager` names (the test checks they match), so a rebuild never moves to a new major. */
+export const PNPM_VERSION = "11.3.0";
+
+/**
+ * The base image ships its own Node (an older one) in `/usr/local`, ahead of nodesource's `/usr/bin` in every `PATH` we use,
+ * including the tenant one. Once nodesource is installed these remove the base image's copy, so there is one Node on disk.
+ */
+export const REMOVE_BASE_NODE_COMMANDS = [
+  "rm -f /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack",
+  "rm -rf /usr/local/lib/node_modules /usr/local/include/node",
+  "find /usr/local/bin -xtype l -delete",
+];
+
+/**
+ * A script that fails unless `node`, `npm` and `npx` resolve to `/usr/bin` and `node -v` is Node `NODE_MAJOR`, both under the build step's own `PATH`
+ * (root or the template user, depending on where it runs) and under the tenant `PATH`, and unless `pnpm -v` is `PNPM_VERSION`.
+ */
+export const NODE_CHECK_SCRIPT = [
+  "set -eu",
+  `for p in "$PATH" ${shellQuote(TENANT_PATH)}; do`,
+  '  v=$(env -i PATH="$p" node -v)',
+  `  case "$v" in v${NODE_MAJOR}.*) ;; *) echo "Expected Node ${NODE_MAJOR} under PATH=$p, got $v" >&2; exit 1 ;; esac`,
+  "  for b in node npm npx; do",
+  '    r=$(env -i PATH="$p" sh -c "command -v $b")',
+  '    [ "$r" = "/usr/bin/$b" ] || { echo "Expected $b at /usr/bin/$b under PATH=$p, got $r" >&2; exit 1; }',
+  "  done",
+  '  pv=$(env -i PATH="$p" pnpm -v)',
+  `  [ "$pv" = ${shellQuote(PNPM_VERSION)} ] || { echo "Expected pnpm ${PNPM_VERSION} under PATH=$p, got $pv" >&2; exit 1; }`,
+  "done",
+].join("\n");
 
 /** Where Chromium lives, readable by every tenant user. */
 export const PLAYWRIGHT_BROWSERS_PATH = "/opt/pw-browsers";
@@ -38,7 +72,8 @@ export const template = Template({ fileContextPath: TEMPLATE_FILE_CONTEXT })
       "apt-get install -y --no-install-recommends ca-certificates curl git ffmpeg gnupg quota sudo util-linux procps",
       `curl -fsSL https://deb.nodesource.com/setup_${NODE_MAJOR}.x | bash -`,
       "apt-get install -y --no-install-recommends nodejs",
-      "npm install -g pnpm",
+      ...REMOVE_BASE_NODE_COMMANDS,
+      `${NODE_BIN} /usr/bin/npm install -g pnpm@${PNPM_VERSION}`,
       "rm -rf /var/lib/apt/lists/*",
     ],
     { user: "root" },
@@ -56,12 +91,14 @@ export const template = Template({ fileContextPath: TEMPLATE_FILE_CONTEXT })
     ],
     { user: "root" },
   )
+  .runCmd(`sh -c ${shellQuote(NODE_CHECK_SCRIPT)}`, { user: "root" })
   .runCmd(`mkdir -p ${path.posix.dirname(PN_RUNNER_BUNDLE)}`, { user: "root" })
   .copy(PN_RUNNER_DIST, PN_RUNNER_BUNDLE, { user: "root", mode: 0o755 })
   .runCmd(
-    `printf '%s\\n' '#!/bin/sh' 'exec node ${PN_RUNNER_BUNDLE} "$@"' > ${PN_RUNNER_BIN} && chmod 755 ${PN_RUNNER_BIN}`,
+    `printf '%s\\n' '#!/bin/sh' 'exec ${NODE_BIN} ${PN_RUNNER_BUNDLE} "$@"' > ${PN_RUNNER_BIN} && chmod 755 ${PN_RUNNER_BIN}`,
     { user: "root" },
   )
   .runCmd(`bash -c ${shellQuote(stripSudoScript(TEMPLATE_USER))}`, { user: "root" })
   .setUser(TEMPLATE_USER)
+  .runCmd(`sh -c ${shellQuote(NODE_CHECK_SCRIPT)}`)
   .setWorkdir(`/home/${TEMPLATE_USER}`);
