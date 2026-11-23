@@ -5,7 +5,7 @@ import { LiveRun, type LiveState } from "@/components/agents/live-run";
 import { Page } from "@/components/shell/page";
 import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
-import { toMemberPct } from "@/lib/agents/ledger";
+import { periodOf, periodTotals, toMemberPct } from "@/lib/agents/ledger";
 import { isPendingPr, loadReadmeComparison, signReadmePreview } from "@/lib/agents/launch-kit";
 import { loadRunPage } from "@/lib/agents/run-page";
 import { boundedUnifiedDiff } from "@/lib/agents/replay/diff";
@@ -18,7 +18,8 @@ export default async function RunPage(props: PageProps<"/build/[runId]">) {
   const viewer = await requireActiveMember();
   const id = z.uuid().safeParse((await props.params).runId);
   if (!id.success) notFound();
-  const data = await loadRunPage(await getDb(), viewer.id, id.data);
+  const db = await getDb();
+  const data = await loadRunPage(db, viewer.id, id.data);
   if (!data) notFound();
   const { run, parent, remixOf, view, lastSeq, queue } = data;
 
@@ -43,7 +44,7 @@ export default async function RunPage(props: PageProps<"/build/[runId]">) {
   const state: LiveState = {
     status: run.status,
     stepCount: run.stepCount,
-    usageMemberPct: toMemberPct(run.usagePct),
+    usageMemberPct: toMemberPct(run.usagePct, (await periodTotals(db, viewer.id, [periodOf(run.createdAt)]))(run.createdAt)),
     tokens: run.tokensIn + run.tokensOut + run.tokensCacheRead + run.tokensCacheWrite,
     liveUrl: run.liveUrl,
     error: run.error,

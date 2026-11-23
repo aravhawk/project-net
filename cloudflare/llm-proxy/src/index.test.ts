@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GO_MAX_TOKENS } from "../../../lib/agents/models";
 import { signToken, verifyBody } from "../../../lib/agents/signing";
-import worker, { MAX_CHAT_BODY_BYTES, MAX_EVENTS_BODY_BYTES, MAX_EVENTS_PER_BATCH, type Env } from "./index";
+import worker, { flushUsageOutbox, MAX_CHAT_BODY_BYTES, MAX_EVENTS_BODY_BYTES, MAX_EVENTS_PER_BATCH, type Env, type KvLike } from "./index";
 
 const SECRET = "test-secret";
 const env: Env = { OPENCODE_GO_API_KEY: "go-key", AGENT_PROXY_SECRET: SECRET, PN_APP_URL: "https://app.test/", GO_BASE_URL: "https://go.test/v1" };
@@ -11,6 +11,7 @@ type Call = { url: string; init: RequestInit; json: Record<string, unknown> | nu
 let calls: Call[];
 let goHandler: (call: Call, index: number) => Response | Promise<Response>;
 let authorizeHandler: () => Response | Promise<Response>;
+let usageHandler: () => Response | Promise<Response>;
 let pending: Promise<unknown>[];
 
 const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) };
@@ -37,6 +38,7 @@ beforeEach(() => {
   calls = [];
   pending = [];
   authorizeHandler = () => json({ allowed: true, route: ROUTE });
+  usageHandler = () => new Response(null, { status: 204 });
   goHandler = () => json({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } });
   vi.stubGlobal(
     "fetch",
@@ -46,7 +48,8 @@ beforeEach(() => {
       const call: Call = { url, init, headers, json: typeof init.body === "string" ? JSON.parse(init.body) : null };
       calls.push(call);
       if (url.endsWith("/api/agents/internal/authorize")) return authorizeHandler();
-      if (url.endsWith("/api/agents/internal/usage") || url.includes("/events")) return new Response(null, { status: 204 });
+      if (url.endsWith("/api/agents/internal/usage")) return usageHandler();
+      if (url.includes("/events")) return new Response(null, { status: 204 });
       const goCalls = calls.filter((c) => c.url.startsWith("https://go.test"));
       return goHandler(call, goCalls.length - 1);
     }),
@@ -77,6 +80,71 @@ async function chat(body: unknown, init: { token?: string | null; headers?: Reco
 }
 
 const basic = (extra: Record<string, unknown> = {}) => ({ model: "build", messages: [{ role: "user", content: "hi" }], ...extra });
+
+function kv(): KvLike & { store: Map<string, string> } {
+  const store = new Map<string, string>();
+  return {
+    store,
+    put: async (key, value) => void store.set(key, value),
+    get: async (key) => store.get(key) ?? null,
+    delete: async (key) => void store.delete(key),
+    list: async ({ prefix = "" } = {}) => ({ keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }),
+  };
+}
+
+describe("usage reports that the app cannot take (#8)", () => {
+  it("sends the same call id to authorize and to the usage report", async () => {
+    await (await chat(basic())).text();
+    await flush();
+    const authorize = calls.find((c) => c.url.endsWith("/api/agents/internal/authorize"))!;
+    expect(authorize.json?.callId).toEqual(expect.any(String));
+    expect(usageCalls()[0].json?.callId).toBe(authorize.json?.callId);
+  });
+
+  it("queues the report under its call id when the app fails twice, and delivers it later, once", async () => {
+    const outbox = kv();
+    const withOutbox = { ...env, USAGE_OUTBOX: outbox };
+    usageHandler = () => new Response("down", { status: 503 });
+    goHandler = () => json({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, opencode: { allowance: 0.25 } } });
+    const res = await worker.fetch(new Request("https://proxy.test/v1/chat/completions", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await runToken()}` }, body: JSON.stringify(basic()) }), withOutbox, ctx);
+    await res.text();
+    await flush();
+    expect(usageCalls()).toHaveLength(2);
+    expect([...outbox.store.keys()]).toHaveLength(1);
+    const [key, body] = [...outbox.store.entries()][0];
+    const queued = JSON.parse(body);
+    expect(key).toBe(`usage:run_123:${queued.callId}`);
+    expect(queued).toMatchObject({ runId: "run_123", usagePct: 0.25 });
+
+    expect(await flushUsageOutbox(withOutbox)).toBe(1);
+    expect(outbox.store.size).toBe(1);
+    usageHandler = () => new Response(null, { status: 204 });
+    expect(await flushUsageOutbox(withOutbox)).toBe(0);
+    expect(outbox.store.size).toBe(0);
+    expect(usageCalls().at(-1)?.json).toMatchObject({ callId: queued.callId, usagePct: 0.25 });
+  });
+
+  it("drops a queued report the app will never accept, but keeps one it rejected for being busy", async () => {
+    const outbox = kv();
+    const withOutbox = { ...env, USAGE_OUTBOX: outbox };
+    await outbox.put("usage:run_1:call-aaaa-0001", JSON.stringify({ runId: "run_1", callId: "call-aaaa-0001" }));
+    await outbox.put("usage:run_2:call-bbbb-0002", JSON.stringify({ runId: "run_2", callId: "call-bbbb-0002" }));
+    usageHandler = () => new Response("{}", { status: 429 });
+    expect(await flushUsageOutbox(withOutbox)).toBe(2);
+    usageHandler = () => new Response("{}", { status: 404 });
+    expect(await flushUsageOutbox(withOutbox)).toBe(0);
+    expect(outbox.store.size).toBe(0);
+  });
+
+  it("does nothing without an outbox, and the scheduled handler flushes it", async () => {
+    expect(await flushUsageOutbox(env)).toBe(0);
+    const outbox = kv();
+    await outbox.put("usage:run_1:call-aaaa-0001", "{}");
+    await worker.scheduled({}, { ...env, USAGE_OUTBOX: outbox }, ctx);
+    await flush();
+    expect(outbox.store.size).toBe(0);
+  });
+});
 
 describe("routes", () => {
   it("answers health without a token", async () => {
@@ -151,11 +219,11 @@ describe("request validation", () => {
 });
 
 describe("authorization by the app", () => {
-  it("sends a signed authorize call with the run id and role", async () => {
+  it("sends a signed authorize call with the run id, role and the call's id", async () => {
     await chat(basic());
     const call = calls[0];
     expect(call.url).toBe("https://app.test/api/agents/internal/authorize");
-    expect(call.json).toEqual({ runId: "run_123", role: "build" });
+    expect(call.json).toEqual({ runId: "run_123", role: "build", callId: expect.any(String) });
     const ok = await verifyBody(SECRET, String(call.init.body), { timestamp: call.headers.get("x-pn-timestamp"), signature: call.headers.get("x-pn-signature") });
     expect(ok).toBe(true);
   });
@@ -294,6 +362,13 @@ describe("streaming and usage", () => {
     expect((await res.json()).usage.prompt_tokens).toBe(40);
     await flush();
     expect(usageCalls()[0].json).toMatchObject({ usagePct: 0.5, tokens: { in: 30, out: 8, cacheWrite: 10 } });
+  });
+
+  it("reads a provider-specific cache-hit field the way the app does, so cached tokens are not counted as input (#46)", async () => {
+    goHandler = () => json({ choices: [], usage: { prompt_tokens: 50, completion_tokens: 5, prompt_cache_hit_tokens: 20 } });
+    await (await chat(basic())).text();
+    await flush();
+    expect(usageCalls()[0].json).toMatchObject({ tokens: { in: 30, out: 5, cacheRead: 20, cacheWrite: 0 } });
   });
 
   it("reports zero tokens for a response with no usage at all", async () => {

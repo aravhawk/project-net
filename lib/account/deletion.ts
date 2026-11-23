@@ -8,6 +8,7 @@ import { lockMemberInstallation, queueRevocation, settleRevocation } from "@/lib
 import {
   agentEventBatches,
   agentEvents,
+  agentAuthorizations,
   agentRequests,
   agentRuns,
   appSlugs as appSlugsTable,
@@ -332,6 +333,7 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   await tx.delete(agentEvents).where(inArray(agentEvents.runId, runIds));
   await tx.delete(agentEventBatches).where(inArray(agentEventBatches.runId, runIds));
   await tx.delete(agentRequests).where(eq(agentRequests.userId, userId));
+  await tx.delete(agentAuthorizations).where(eq(agentAuthorizations.userId, userId));
   await tx.delete(agentRuns).where(eq(agentRuns.userId, userId));
   await tx.delete(usageLedger).where(eq(usageLedger.userId, userId));
 

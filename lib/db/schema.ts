@@ -842,6 +842,8 @@ export const agentRequests = pgTable(
     tokensCacheRead: integer("tokens_cache_read").notNull().default(0),
     tokensCacheWrite: integer("tokens_cache_write").notNull().default(0),
     latencyMs: integer("latency_ms"),
+    /** The kind of run the call belonged to, kept here so the usage breakdown survives deleting the run. Null on calls recorded before this column. */
+    agent: text("agent"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -850,6 +852,24 @@ export const agentRequests = pgTable(
     index("agent_requests_user_idx").on(t.userId, t.createdAt),
     index("agent_requests_created_idx").on(t.createdAt),
   ],
+);
+
+/**
+ * One row per model call the LLM proxy was allowed to make, from the authorize answer until the call's usage report is stored
+ * (or it ages out, AUTHORIZATION_RETENTION_DAYS). It does two jobs: calls in flight bound how much a member can overspend near a
+ * cap, and it keeps the run's owner and kind so a report that arrives after the build was deleted is still charged to the right
+ * member. Nothing else about the run is kept. No foreign keys, like the rest of the schema.
+ */
+export const agentAuthorizations = pgTable(
+  "agent_authorizations",
+  {
+    runId: uuid("run_id").notNull(),
+    callId: text("call_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    agent: text("agent").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.callId] }), index("agent_authorizations_user_idx").on(t.userId, t.createdAt), index("agent_authorizations_created_idx").on(t.createdAt)],
 );
 
 /** A member's monthly allowance in percent of the pool. `period` is yyyy-mm in UTC. */

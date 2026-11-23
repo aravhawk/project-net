@@ -11,6 +11,16 @@ PN_APP_URL = "https://theprojectnet.com"
 # Base of OpenCode Go's OpenAI API. The Worker appends /chat/completions.
 GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
 
+# Every five minutes the Worker delivers usage reports the app could not take at the time (see README.md, USAGE_OUTBOX).
+[triggers]
+crons = ["*/5 * * * *"]
+
+# Durable queue for usage reports. Create it once (README.md), put the printed id here and uncomment, then deploy:
+#   npx wrangler kv namespace create USAGE_OUTBOX
+# [[kv_namespaces]]
+# binding = "USAGE_OUTBOX"
+# id = "<the id wrangler prints>"
+
 # Secrets, set with `npx wrangler secret put <NAME>` and never written here:
 #   OPENCODE_GO_API_KEY  the OpenCode Go key. Held by this Worker only.
 #   AGENT_PROXY_SECRET   the same value the app has in AGENT_PROXY_SECRET.

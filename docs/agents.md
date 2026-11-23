@@ -16,7 +16,7 @@ Five agents that build things with members, all inside PN's existing look (paper
 Rules carried over from PN: real names, receipts over claims (Portfolio never invents; every line points to an entry or commit), no AI-looking covers (screenshots, GIFs and charts only), no likes or scores (the Signal stays the one reaction), no public lineage.
 
 ## 1. Usage: the pool, what members see
-- One OpenCode Go plan ($10/mo) is one shared allowance pool. Each member gets **2.25% of the pool per month**, and **10% stays in reserve** (testing, overruns). That's 40 members per plan.
+- One OpenCode Go plan ($10/mo) is one shared allowance pool. Each member gets **2.25% of the pool per month**, and **10% stays in reserve** (testing, overruns, weekend rewards). That's 40 members per plan, and the code enforces it: base grants for a month add up to at most 90% of the pool, and a member whose first use of a month would pass that gets what is left, possibly nothing.
 - Per member weekly cap: half the monthly share (1.125%), matching Go's 50% weekly limit. Platform guard: if the pool's 5-hour window passes 16% (Go's cap is 20%), new runs queue.
 - Metering: every Go response reports `opencode.allowance` (the share of the pool that request used). We store it per request and debit the member. No estimates in the ledger: a call whose response carries no allowance (an unreachable provider, a failed call) is stored as unreported and debits nothing.
 - **Members never see dollars or model names.** They see:

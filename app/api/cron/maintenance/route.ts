@@ -4,6 +4,7 @@ import { purgeDueAccounts } from "@/lib/account/deletion";
 import { accountPurgeDeps } from "@/lib/account/purge-deps";
 import { purgeExpiredAppSlugs } from "@/lib/agents/app-slugs";
 import { finishPendingRunDeletions } from "@/lib/agents/runs";
+import { pruneAuthorizations } from "@/lib/agents/metering";
 import { defaultSchedulerDeps } from "@/lib/agents/provider";
 import { settleDueWeekends } from "@/lib/agents/weekends";
 import { maintainAgentRuns } from "@/lib/agents/scheduler";
@@ -61,6 +62,7 @@ export async function GET(req: Request) {
   if (agentsMode() !== "off") await step("portfolios", () => resumeQueuedPortfolios(db, getGithubClient()));
   if (agentsMode() !== "off") await step("runDeletions", () => finishPendingRunDeletions(db));
   await step("appSlugsPurged", () => purgeExpiredAppSlugs(db));
+  if (agentsMode() !== "off") await step("authorizationsPruned", () => pruneAuthorizations(db));
   await step("rateLimitsPruned", async () => {
     const rows = await db
       .delete(rateLimits)

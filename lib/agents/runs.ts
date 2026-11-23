@@ -61,6 +61,7 @@ export async function createRun(db: Db, userId: string, input: NewRun, now = new
   if (!member || !memberMayBuild(member)) throw new UserError("Only active members can build.", "forbidden");
   await rateLimit(db, "agentRun", userId);
   const allowance = await getAllowance(db, userId, now);
+  if (allowance.blocked === "month" && allowance.totalPct <= 0) throw new UserError(`This month's shared usage is already given out to other members. It resets on ${allowance.resetsAt.toISOString().slice(0, 10)}.`, "usage_spent");
   if (allowance.blocked === "month") throw new UserError(`Your usage for this month is spent. It resets on ${allowance.resetsAt.toISOString().slice(0, 10)}.`, "usage_spent");
   if (allowance.blocked === "week") throw new UserError("Your usage for this week is spent. It frees up as the week rolls on.", "usage_spent");
 

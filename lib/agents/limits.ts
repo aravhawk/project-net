@@ -6,6 +6,21 @@
 /** One OpenCode Go plan is one pool. A member's month is this share of it, and 10 percent stays in reserve. */
 export const MEMBER_MONTHLY_PCT = 2.25;
 export const RESERVE_PCT = 10;
+/**
+ * The most that base monthly grants may add up to in one month: the pool less the reserve that funds Build Weekend rewards.
+ * A member whose first spend of a month would push the granted total past this gets what is left, possibly nothing
+ * (lib/agents/ledger.ts), so the reserve is never spent as ordinary allowance. 40 members at 2.25 fill it exactly.
+ */
+export const POOL_BASE_LIMIT_PCT = 100 - RESERVE_PCT;
+/**
+ * What one model call is assumed able to cost, in pool percent, only to bound how many calls may be in flight when a member
+ * is near a cap (`authorizeRequest`). It is never debited: the ledger only ever holds what Go reports.
+ */
+export const CALL_EXPOSURE_PCT = 0.02;
+/** An authorization counts toward in-flight exposure for this long, in case its report never comes. */
+export const AUTHORIZATION_EXPOSURE_MS = 10 * 60 * 1000;
+/** How long an authorization keeps its run's owner and agent, so a usage report that arrives after the build was deleted (or after an outage) is still charged. */
+export const AUTHORIZATION_RETENTION_DAYS = 14;
 /** Half the monthly share, matching Go's own weekly limit. A rolling seven days. */
 export const MEMBER_WEEKLY_PCT = MEMBER_MONTHLY_PCT / 2;
 /** New runs queue while the pool used more than this in the last five hours (Go itself stops at 20). */

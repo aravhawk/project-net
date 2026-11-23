@@ -69,7 +69,7 @@ export default function PrivacyPage() {
             public and is deleted when the app is deleted or your account is. We then keep the address name itself, with
             nothing that links it to you, for 30 days, so nobody else can take it right away.
             You can delete a build yourself from its page or from the Build list. That deletes the run, its progress log, the
-            app and its saved source, and every change you asked for to that app. We keep the per-call counts of tokens and
+            app and its saved source, and every change you asked for to that app. For up to two weeks we also keep, for each model call that was allowed, the build it belonged to and its kind, so a charge that arrives late is still counted. We keep the per-call counts of tokens and
             allowance, with no prompt or code, so deleting a build never gives usage back.
           </p>
           <p>

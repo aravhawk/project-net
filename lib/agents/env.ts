@@ -1,4 +1,7 @@
 import { devAuthEnabled, isProductionRuntime } from "@/lib/env";
+import { checkAgentEnv, DEV_PROXY_SECRET } from "./config";
+
+export { DEV_PROXY_SECRET };
 
 /**
  * How the builder agents run in this process:
@@ -9,19 +12,20 @@ import { devAuthEnabled, isProductionRuntime } from "@/lib/env";
  */
 export type AgentsMode = "live" | "fake" | "off";
 
-const set = (key: string) => Boolean(process.env[key]?.trim());
-
-export const DEV_PROXY_SECRET = "dev-only-insecure-agent-proxy-secret";
-
+/**
+ * Live only when the whole configuration validates (`checkAgentEnv`, the same check startup reports): every variable present,
+ * a secret of 32 or more characters that is not the development placeholder in production, and https URLs for both Workers.
+ * A half or invalid configuration never accepts runs that would fail later or contact an unsafe address (#29).
+ */
 export function agentsMode(): AgentsMode {
-  if (set("E2B_API_KEY") && set("AGENT_PROXY_SECRET") && set("LLM_PROXY_URL") && set("APPS_WORKER_URL") && set("APPS_DOMAIN")) return "live";
+  if (checkAgentEnv(process.env, { production: isProductionRuntime }).state === "on") return "live";
   return !isProductionRuntime && devAuthEnabled ? "fake" : "off";
 }
 
 /** Signs and verifies tokens and calls between the app and the two Workers. */
 export function getAgentProxySecret(): string {
   const secret = process.env.AGENT_PROXY_SECRET;
-  if (secret && secret.length >= 32) return secret;
+  if (secret && secret.length >= 32 && !(isProductionRuntime && secret === DEV_PROXY_SECRET)) return secret;
   if (isProductionRuntime) throw new Error("AGENT_PROXY_SECRET must be set to a random value of at least 32 characters in production.");
   return secret || DEV_PROXY_SECRET;
 }

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { getActiveApiViewer } from "@/lib/auth/api";
 import { getQueueInfo, getRun, readEvents } from "@/lib/agents/runs";
-import { toMemberPct } from "@/lib/agents/ledger";
+import { periodOf, periodTotals, toMemberPct } from "@/lib/agents/ledger";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -25,6 +25,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/agents/runs/
   const id = idSchema.safeParse((await ctx.params).id);
   const db = await getDb();
   const run = id.success ? await getRun(db, viewer.id, id.data) : null;
+  const basis = run ? await periodTotals(db, viewer.id, [periodOf(run.createdAt)]) : null;
   if (!run) return Response.json({ error: "Not found." }, { status: 404 });
 
   const lastEventId = Number(req.headers.get("last-event-id") ?? req.nextUrl.searchParams.get("after") ?? 0);
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/agents/runs/
           const state = JSON.stringify({
             status: current.status,
             stepCount: current.stepCount,
-            usageMemberPct: toMemberPct(current.usagePct),
+            usageMemberPct: toMemberPct(current.usagePct, basis!(current.createdAt)),
             tokens: current.tokensIn + current.tokensOut + current.tokensCacheRead + current.tokensCacheWrite,
             liveUrl: current.liveUrl,
             error: current.error,

@@ -19,6 +19,17 @@ There is no CORS: the caller is a server, so browsers are never allowed to call 
 | `AGENT_PROXY_SECRET` | secret | The same value the app has. Generate it once (`openssl rand -base64 32`); 32 or more characters. |
 | `PN_APP_URL` | var | Origin of the app. Set in `wrangler.toml`. |
 | `GO_BASE_URL` | var | Base of Go's OpenAI API. Set in `wrangler.toml`; the Worker appends `/chat/completions`. |
+| `USAGE_OUTBOX` | KV binding | Where usage reports wait when the app is down. See below. Without it a report that fails twice is lost. |
+
+## Usage reports are queued, not dropped
+
+After each model call the Worker tells the app what Go reported it cost (`usagePct`, never an estimate). If the app or its database cannot take the report twice in a row, the Worker writes it to the `USAGE_OUTBOX` KV namespace under `usage:<run id>:<call id>`, and a cron trigger (every five minutes, `[triggers]` in `wrangler.toml`) posts the waiting reports until the app accepts each one, then deletes it. The app stores a call id once, so a repeat does nothing, and keeps the member and kind of each authorized call for 14 days, which is also how long KV keeps an unsent report, so a charge still lands after a long outage or after the member deleted the build. One-time setup:
+
+```bash
+npx wrangler kv namespace create USAGE_OUTBOX
+# copy the printed id into the commented [[kv_namespaces]] block in wrangler.toml, uncomment it, then:
+npx wrangler deploy
+```
 
 ## Deploy
 

@@ -22,26 +22,36 @@ function pick(obj: unknown, ...path: string[]): unknown {
   return cur;
 }
 
+const allowanceValue = (v: unknown): number | null => {
+  const n = typeof v === "string" && v.trim() ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null;
+};
+
 /**
- * Reads token counts and the `opencode.allowance` figure from a Go response body or a final stream chunk. Tolerates the
+ * Reads the `opencode.allowance` figure and the token counts from a Go response body or a final stream chunk; either may be
+ * missing (`tokens` is null without a usage object). This is the one reading of Go's usage: the LLM proxy Worker uses it for
+ * what it reports and the app for everything else, so the two can never disagree about cached tokens (#46). It tolerates the
  * OpenAI shape (prompt_tokens, completion_tokens, prompt_tokens_details.cached_tokens), the DeepSeek one
- * (prompt_cache_hit_tokens) and the Anthropic-style cache_creation_input_tokens. `in` excludes cached tokens, so the
- * four numbers add up to everything the model read and wrote.
+ * (prompt_cache_hit_tokens), the Anthropic style (cache_read_input_tokens, cache_creation_input_tokens, input_tokens,
+ * output_tokens) and an allowance sent as a number or a numeric string. `in` excludes cached tokens, so the four numbers add
+ * up to everything the model read and wrote.
  */
-export function parseGoUsage(body: unknown): GoUsage | null {
+export function parseGoResponse(body: unknown): { allowance: number | null; tokens: GoTokens | null } {
   const usage = pick(body, "usage");
-  if (!usage || typeof usage !== "object") return null;
-  const u = usage as Record<string, unknown>;
-  const prompt = num(u.prompt_tokens);
-  const cacheRead = num(pick(u, "prompt_tokens_details", "cached_tokens")) || num(u.prompt_cache_hit_tokens) || num(u.cache_read_input_tokens);
-  const cacheWrite = num(u.cache_creation_input_tokens) || num(pick(u, "prompt_tokens_details", "cache_write_tokens"));
-  const raw = [pick(body, "opencode", "allowance"), pick(u, "opencode", "allowance"), u.allowance, pick(body, "allowance")].find(
-    (v) => typeof v === "number" && Number.isFinite(v) && v >= 0,
-  );
-  return {
-    tokens: { in: Math.max(0, prompt - cacheRead - cacheWrite), out: num(u.completion_tokens), cacheRead, cacheWrite },
-    allowance: typeof raw === "number" ? raw : null,
-  };
+  const u = usage && typeof usage === "object" ? (usage as Record<string, unknown>) : null;
+  const allowance = [pick(body, "opencode", "allowance"), pick(body, "allowance"), pick(u, "opencode", "allowance"), u?.allowance].reduce<number | null>((found, v) => found ?? allowanceValue(v), null);
+  if (!u) return { allowance, tokens: null };
+  const details = pick(u, "prompt_tokens_details");
+  const cacheRead = num(pick(details, "cached_tokens")) || num(u.prompt_cache_hit_tokens) || num(u.cache_read_input_tokens);
+  const cacheWrite = num(pick(details, "cache_write_tokens")) || num(pick(details, "cache_creation_tokens")) || num(u.cache_creation_input_tokens);
+  const input = u.prompt_tokens !== undefined ? Math.max(0, num(u.prompt_tokens) - cacheRead - cacheWrite) : num(u.input_tokens);
+  return { allowance, tokens: { in: input, out: num(u.completion_tokens) || num(u.output_tokens), cacheRead, cacheWrite } };
+}
+
+/** The same reading, or null when the body has no usage object. */
+export function parseGoUsage(body: unknown): GoUsage | null {
+  const { allowance, tokens } = parseGoResponse(body);
+  return tokens ? { tokens, allowance } : null;
 }
 
 /** Go's allowance is documented as the share of the pool; the unit is set in one place so calibration is a one line change. */
