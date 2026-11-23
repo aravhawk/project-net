@@ -1,9 +1,11 @@
+import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
 import { makeUser } from "@/test/membership";
 import type { Db } from "@/lib/db/core";
 import { agentEvents, agentRuns, entries, spaces, users, type AgentRun } from "@/lib/db/schema";
+import { createGithubClient } from "@/lib/github/app";
 import { fakeGithubClient, FAKE_ACCOUNT } from "@/lib/github/fake";
 import { saveConnection } from "./launch-kit";
 import { recordRequest } from "./metering";
@@ -105,6 +107,43 @@ describe("gatherSources limits", () => {
     const listCommits = vi.fn(async () => []);
     await gatherSources(db, { ...fakeGithubClient(), listCommits }, me.id, [project.id]);
     expect(listCommits).toHaveBeenCalledWith(1, FAKE_ACCOUNT + "/study-timer", 10, FAKE_ACCOUNT);
+  });
+
+  it("reads no commits when the repository turns private after the repository list and before the commits read, though the installation can still reach it (#7)", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+    const apiRepo = (over: Record<string, unknown> = {}) => ({ id: 1, full_name: FAKE_ACCOUNT + "/study-timer", name: "study-timer", owner: { login: FAKE_ACCOUNT }, description: null, private: false, fork: false, archived: false, default_branch: "main", pushed_at: null, html_url: "https://github.com/" + FAKE_ACCOUNT + "/study-timer", ...over });
+    const calls: string[] = [];
+    let private_ = false;
+    const stub = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      calls.push((init?.method ?? "GET") + " " + url.pathname);
+      if (url.pathname.endsWith("/access_tokens")) return Response.json({ token: "ghs_t", expires_at: "2026-12-01T00:00:00Z" }, { status: 201 });
+      if (url.pathname === "/installation/repositories") {
+        const listed = Response.json({ repositories: [apiRepo()] });
+        private_ = true;
+        return listed;
+      }
+      if (url.pathname === "/repos/" + FAKE_ACCOUNT + "/study-timer") return Response.json(apiRepo({ private: private_ }));
+      if (url.pathname.endsWith("/commits")) return Response.json([{ sha: "abc1234", html_url: "https://github.com/x/commit/abc1234", author: { login: FAKE_ACCOUNT }, commit: { message: "private work", author: { date: "2026-11-03T10:00:00Z" } } }]);
+      return Response.json({ message: "unexpected" }, { status: 500 });
+    }) as unknown as typeof fetch;
+    const client = createGithubClient({ appId: "1", slug: "pn", privateKey, clientId: "c", clientSecret: "s" }, stub);
+    const me = await makeUser(db);
+    await saveConnection(db, me.id, { installationId: 1, accountLogin: FAKE_ACCOUNT });
+    const project = await entry(me.id, { title: "Study timer", links: link("study-timer") });
+    const sources = await gatherSources(db, client, me.id, [project.id]);
+    expect(sources.map((x) => x.kind)).toEqual(["project"]);
+    expect(calls).toContain("GET /repos/" + FAKE_ACCOUNT + "/study-timer");
+    expect(calls.some((c) => c.endsWith("/commits"))).toBe(false);
+  });
+
+  it("keeps the other sources when reading the commits fails (#7)", async () => {
+    const me = await makeUser(db);
+    await saveConnection(db, me.id, { installationId: 1, accountLogin: FAKE_ACCOUNT });
+    const project = await entry(me.id, { title: "Study timer", links: link("study-timer") });
+    const client = { ...fakeGithubClient(), listCommits: vi.fn(async () => { throw new Error("GitHub is down"); }) };
+    expect((await gatherSources(db, client, me.id, [project.id])).map((x) => x.kind)).toEqual(["project"]);
+    expect(client.listCommits).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the newest four updates of each project, breaking ties by id (#27)", async () => {

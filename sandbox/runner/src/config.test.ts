@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { isGitBranchName, parseRunnerConfig } from "./config";
 
-const kit = { repo: "ada/study-timer", branch: "main", cloneUrl: "https://github.com/ada/study-timer.git", outputs: { readme: true, gif: true, cover: true, posts: true } };
+const kit = { repo: "ada/study-timer", repoId: 7, branch: "main", cloneUrl: "https://github.com/ada/study-timer.git", token: "ghs_token_value", outputs: { readme: true, gif: true, cover: true, posts: true } };
 
 const base = {
   runId: "run-1",
@@ -60,6 +60,9 @@ describe("parseRunnerConfig (launchKit)", () => {
     ["a clone URL on another host", { cloneUrl: "https://evil.test/ada/study-timer.git" }, /cloneUrl must be/],
     ["an http clone URL", { cloneUrl: "http://github.com/ada/study-timer.git" }, /cloneUrl must be/],
     ["a clone URL with credentials", { cloneUrl: "https://x:y@github.com/ada/study-timer.git" }, /cloneUrl must be/],
+    ["a missing token", { token: "" }, /launchKit.token/],
+    ["a missing repository id", { repoId: undefined }, /launchKit.repoId/],
+    ["a repository id that is not a positive integer", { repoId: 0 }, /launchKit.repoId/],
     ["a branch that tries to leave the repository", { branch: "../main" }, /branch/],
     ["a branch that starts with a dash", { branch: "-main" }, /branch/],
     ["outputs that ask for nothing", { outputs: { readme: false, gif: false, cover: false, posts: false } }, /asks for nothing/],

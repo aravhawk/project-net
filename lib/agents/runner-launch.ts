@@ -14,7 +14,7 @@ import type { RunnerConfig } from "./runner-config";
 import { describeTenant } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
 import { signToken } from "./signing";
-import { getGithubClient, type GithubClient } from "@/lib/github/app";
+import { getGithubClient, repoProblem, type GithubClient } from "@/lib/github/app";
 
 /** A run that must not start, with a plain sentence for the member. Nothing was read or charged. */
 export class RunRefused extends Error {}
@@ -110,9 +110,20 @@ export async function buildRunnerConfig(
   if (kit) {
     const github = input.github === undefined ? getGithubClient() : input.github;
     if (!github) throw new Error("GitHub is not configured, so Launch Kit cannot read the repository.");
-    const problem = await checkRepoAccess(db, github, run.userId, kit);
-    if (problem) throw new RunRefused(`Launch Kit stopped before it read anything, because the repository changed while the run waited. ${problem}`);
-    launchKit = { repo: kit.repo, branch: kit.branch, cloneUrl: `https://github.com/${kit.repo}.git`, outputs: kit.outputs };
+    const refused = (problem: string) => new RunRefused(`Launch Kit stopped before it read anything, because the repository changed while the run waited. ${problem}`);
+    const access = await checkRepoAccess(db, github, run.userId, kit);
+    if (access.problem !== null) throw refused(access.problem);
+    // The token is handed out only after GitHub confirms, with that very token, that the repository is still public and shared with the
+    // app; it answers null otherwise. The sandbox asks again right before it uses the token (sandbox/runner/src/clone.ts).
+    const read = await github.readToken(kit.installationId, kit.repo);
+    if (!read) throw refused("It is no longer public or no longer shared with Project Network.");
+    const readProblem = read.repo.id !== kit.repoId ? "It is no longer the repository the run was queued for." : repoProblem(read.repo, access.account);
+    if (readProblem) throw refused(readProblem);
+    // A default branch that changed while the run waited is followed: nothing was read yet, so the run starts from the new one,
+    // and the run keeps it as the branch its pull request would sit on.
+    const branch = read.repo.defaultBranch;
+    if (branch !== kit.branch) await db.update(agentRuns).set({ options: { ...run.options, launchKit: { ...kit, branch } } }).where(eq(agentRuns.id, run.id));
+    launchKit = { repo: kit.repo, repoId: kit.repoId!, branch, cloneUrl: `https://github.com/${kit.repo}.git`, token: read.token, outputs: kit.outputs };
   }
   const deployToken = await signToken(secret, isLaunchKit ? "artifact" : "deploy", slug, deployTtl);
   return {

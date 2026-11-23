@@ -49,13 +49,14 @@ function parseLaunchKit(raw: unknown): NonNullable<RunnerConfig["launchKit"]> {
   if (!REPO.test(repo)) throw new Error("run.json: launchKit.repo must look like owner/name.");
   const cloneUrl = text(k.cloneUrl, "launchKit.cloneUrl");
   if (cloneUrl !== `https://github.com/${repo}.git`) throw new Error(`run.json: launchKit.cloneUrl must be https://github.com/${repo}.git.`);
+  if (typeof k.repoId !== "number" || !Number.isSafeInteger(k.repoId) || k.repoId <= 0) throw new Error("run.json: launchKit.repoId must be a positive integer.");
   const branch = text(k.branch, "launchKit.branch");
   if (!isGitBranchName(branch)) throw new Error("run.json: launchKit.branch is not a valid branch name.");
   const outputs = k.outputs as Record<string, unknown> | null | undefined;
   if (typeof outputs !== "object" || outputs === null) throw new Error("run.json: launchKit.outputs must be an object.");
   const asked = { readme: flag(outputs.readme, "launchKit.outputs.readme"), gif: flag(outputs.gif, "launchKit.outputs.gif"), cover: flag(outputs.cover, "launchKit.outputs.cover"), posts: flag(outputs.posts, "launchKit.outputs.posts") };
   if (!asked.readme && !asked.gif && !asked.cover && !asked.posts) throw new Error("run.json: launchKit.outputs asks for nothing.");
-  return { repo, branch, cloneUrl, outputs: asked };
+  return { repo, repoId: k.repoId, branch, cloneUrl, token: text(k.token, "launchKit.token"), outputs: asked };
 }
 
 /** The worker identity, when there is one: a Linux user name the tenant script creates (`w_` and up to 20 letters or digits). */

@@ -75,8 +75,9 @@ export default function PrivacyPage() {
           <p>
             <strong className="font-medium text-ink">If you use Launch Kit.</strong> When you connect GitHub we keep the
             number of the installation and the name of your GitHub account. Your run records which repository you chose
-            and its GitHub identifier. The agent reads that public repository without any GitHub credential, so a repository
-            you make private after you start a run stops being readable. The contents of the repository are read by the agent and sent to the model gateway and the makers behind it
+            and its GitHub identifier. We ask GitHub for temporary access to that public repository when the run starts, and ask it again, just before each
+            time the agent reads the repository, whether it is still public and still shared with Project Network. If it is not, the run
+            stops and nothing more is read. The contents of the repository are read by the agent and sent to the model gateway and the makers behind it
             (see below). Launch Kit does not read private repositories. What it makes is kept for you to review: the README text and the
             launch posts stay in the run&rsquo;s record on your account, and the demo GIF, cover images and chart are
             deleted after 30 days. Nothing is written to your repository until you press Open pull request, and
@@ -89,8 +90,8 @@ export default function PrivacyPage() {
             <strong className="font-medium text-ink">If you use Portfolio.</strong> When you ask for a draft we send the
             model gateway and the makers behind it (see below) the text of the projects you chose, their updates, and,
             when you connected GitHub and linked a public repository you own from a project, the first line of the latest
-            commit messages that your own GitHub account made in it (we read them without any GitHub credential when the
-            draft starts, so nothing from a repository that is private by then is sent). The draft, the list of what it came from and your note about what it is for stay in the
+            commit messages that your own GitHub account made in it (we check again, just before we read them, that the
+            repository is still public and still yours, and send nothing if it is not). The draft, the list of what it came from and your note about what it is for stay in the
             run&rsquo;s record on your account until you delete that run or your account. We do not send other members&rsquo;
             projects, private repositories or anything you did not choose.
           </p>

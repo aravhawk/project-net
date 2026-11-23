@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { assertCloneUrl, assertHasFiles, CloneError, cloneRepository, fetchRecentHistory, gitAnonymousEnv } from "./clone";
+import { assertCloneUrl, assertHasFiles, CloneError, cloneRepository, confirmRepositoryPublic, fetchRecentHistory, gitAuthEnv, RepositoryChanged } from "./clone";
 import { runCommand, type CommandRunner } from "./exec";
 
 const TOKEN = "ghs-1234567890abcdefTOKEN1";
@@ -41,20 +41,20 @@ describe("assertCloneUrl", () => {
   });
 });
 
-describe("gitAnonymousEnv (#7)", () => {
-  it("carries no credential and reads no git config that could add one", () => {
-    const env = gitAnonymousEnv(false, { PATH: "/bin", HOME: "/home/u", PN_RUN_TOKEN: "run", OTHER: "x" });
+describe("gitAuthEnv", () => {
+  it("puts the token in the environment of git, for github.com only, and nowhere else", () => {
+    const env = gitAuthEnv(TOKEN, false, { PATH: "/bin", HOME: "/home/u", PN_RUN_TOKEN: "run", OTHER: "x" });
+    expect(env.GIT_CONFIG_KEY_0).toBe("http.https://github.com/.extraHeader");
+    expect(env.GIT_CONFIG_VALUE_0).toBe(`Authorization: Basic ${Buffer.from(`x-access-token:${TOKEN}`).toString("base64")}`);
     expect(env.GIT_TERMINAL_PROMPT).toBe("0");
     expect(env.GIT_ALLOW_PROTOCOL).toBe("https");
-    expect(env.GIT_CONFIG_NOSYSTEM).toBe("1");
-    expect(env.GIT_CONFIG_GLOBAL).toBe("/dev/null");
-    expect(Object.keys(env).filter((k) => k.startsWith("GIT_CONFIG_") && !["GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL"].includes(k))).toEqual([]);
     expect(env).not.toHaveProperty("PN_RUN_TOKEN");
     expect(env).not.toHaveProperty("OTHER");
+    expect(Object.values(env).some((v) => v?.includes(TOKEN))).toBe(false);
   });
 
   it("allows file URLs only when asked, for the local source of a test", () => {
-    expect(gitAnonymousEnv(true).GIT_ALLOW_PROTOCOL).toBe("https:file");
+    expect(gitAuthEnv(TOKEN, true).GIT_ALLOW_PROTOCOL).toBe("https:file");
   });
 });
 
@@ -75,12 +75,12 @@ describe("fetchRecentHistory", () => {
     return source;
   }
   const count = (cwd: string) => Number(execFileSync("git", ["rev-list", "--count", "HEAD"], { cwd }).toString().trim());
-  const options = { branch: "main", secrets: [TOKEN] };
+  const options = { branch: "main", token: TOKEN, secrets: [TOKEN] };
 
   it("brings in the commits the shallow clone left out, so a repository with 120 commits in ten weeks is whole", async () => {
     const source = makeSource(120, (i) => (119 - i) * 0.5 * DAY);
     const dest = path.join(dir, "repo");
-    await cloneRepository({ repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, secrets: [TOKEN], dest, exec: runCommand, localSource: source });
+    await cloneRepository({ repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, token: TOKEN, secrets: [TOKEN], dest, exec: runCommand, localSource: source });
     expect(count(dest)).toBe(100);
     expect(await fetchRecentHistory({ ...options, repoDir: dest, since: new Date(NOW - 70 * DAY), exec: runCommand, localSource: true })).toBe(true);
     expect(count(dest)).toBe(120);
@@ -89,7 +89,7 @@ describe("fetchRecentHistory", () => {
   it("answers false, and leaves the clone as it was, when no commit is that recent", async () => {
     const source = makeSource(5, (i) => (200 + i) * DAY);
     const dest = path.join(dir, "repo");
-    await cloneRepository({ repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, secrets: [TOKEN], dest, exec: runCommand, localSource: source });
+    await cloneRepository({ repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, token: TOKEN, secrets: [TOKEN], dest, exec: runCommand, localSource: source });
     expect(await fetchRecentHistory({ ...options, repoDir: dest, since: new Date(NOW - 70 * DAY), exec: runCommand, localSource: true })).toBe(false);
     expect(count(dest)).toBe(5);
   });
@@ -107,7 +107,7 @@ describe("fetchRecentHistory", () => {
     expect(calls[0].indexOf("'-c'")).toBeLessThan(calls[0].indexOf("'fetch'"));
   });
 
-  it("fetches with no credential, and says a failure in a plain sentence that never holds a secret", async () => {
+  it("puts the token in git's environment only, and says a failure in a plain sentence that never holds the token", async () => {
     const calls: Array<{ command: string; env?: NodeJS.ProcessEnv }> = [];
     const exec: CommandRunner = async (command, o) => {
       calls.push({ command, env: o.env });
@@ -118,16 +118,87 @@ describe("fetchRecentHistory", () => {
     expect(err.message).toBe("The commit history could not be read.");
     expect(calls[0].command).toContain("'--shallow-since=2026-11-18T12:00:00.000Z'");
     expect(calls[0].command).not.toContain(TOKEN);
-    expect(calls[0].env).not.toHaveProperty("GIT_CONFIG_VALUE_0");
+    expect(calls[0].env?.GIT_CONFIG_VALUE_0).toContain("Basic ");
     const slow = (await fetchRecentHistory({ ...options, repoDir: dir, since: new Date(NOW), exec: async () => ({ code: 1, output: "", timedOut: true }) }).catch((e: unknown) => e)) as CloneError;
     expect(slow.message).toMatch(/took too long/);
   });
 });
 
-describe("cloneRepository", () => {
-  const options = { repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, secrets: [TOKEN] };
+describe("confirmRepositoryPublic (#7)", () => {
+  const check = { repo: "ada/study-timer", repoId: 7, token: TOKEN };
+  const answer = (status: number, body: unknown = {}, headers: Record<string, string> = {}) =>
+    (async () => new Response(JSON.stringify(body), { status, headers })) as unknown as typeof fetch;
+  const publicRepo = { id: 7, full_name: "ada/study-timer", private: false };
 
-  it("runs a shallow single branch clone with no credential in the environment or the command (#7)", async () => {
+  it("asks GitHub for the repository with the run's token, without following a redirect", async () => {
+    const seen: { url: string; auth: string | null; redirect: string | undefined }[] = [];
+    const fetchSpy = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, auth: new Headers(init?.headers).get("authorization"), redirect: init?.redirect });
+      return new Response(JSON.stringify(publicRepo));
+    }) as unknown as typeof fetch;
+    await expect(confirmRepositoryPublic({ ...check, fetch: fetchSpy })).resolves.toBeUndefined();
+    expect(seen).toEqual([{ url: "https://api.github.com/repos/ada/study-timer", auth: `Bearer ${TOKEN}`, redirect: "manual" }]);
+  });
+
+  it.each([
+    ["made private", answer(200, { ...publicRepo, private: true })],
+    ["no longer shared with the app (404)", answer(404)],
+    ["no longer shared with the app (403)", answer(403)],
+    ["the token revoked (401)", answer(401)],
+    ["renamed or moved (a redirect)", answer(301)],
+    ["renamed (another full name)", answer(200, { ...publicRepo, full_name: "ada/renamed" })],
+    ["deleted and made again (another id)", answer(200, { ...publicRepo, id: 8 })],
+    ["answered with something that is not a repository", answer(200, "nope")],
+  ])("stops the run when the repository was %s", async (_name, fetch) => {
+    const err = (await confirmRepositoryPublic({ ...check, fetch }).catch((e: unknown) => e)) as CloneError;
+    expect(err).toBeInstanceOf(RepositoryChanged);
+    expect(err.retryable).toBe(false);
+    expect(err.message).not.toContain(TOKEN);
+  });
+
+  it.each([
+    ["a server error", answer(500)],
+    ["a rate limit (429)", answer(429)],
+    ["a rate limit (403 with none left)", answer(403, {}, { "x-ratelimit-remaining": "0" })],
+    ["no answer at all", (async () => { throw new Error("offline"); }) as unknown as typeof fetch],
+  ])("does not read on %s, and says it can be retried", async (_name, fetch) => {
+    const err = (await confirmRepositoryPublic({ ...check, fetch }).catch((e: unknown) => e)) as CloneError;
+    expect(err).toBeInstanceOf(CloneError);
+    expect(err).not.toBeInstanceOf(RepositoryChanged);
+    expect(err.retryable).toBe(true);
+  });
+
+  it("refuses a name that is not owner/name before asking anything", async () => {
+    let asked = false;
+    const stub = (async () => { asked = true; return new Response("{}"); }) as unknown as typeof fetch;
+    await expect(confirmRepositoryPublic({ ...check, repo: "ada/study/timer", fetch: stub })).rejects.toThrow(/not one this run may read/);
+    expect(asked).toBe(false);
+  });
+
+  it("runs before git on a clone and on the history fetch, and git never starts when it throws", async () => {
+    const order: string[] = [];
+    const exec: CommandRunner = async (command) => {
+      order.push("git " + command.split(" ")[1]);
+      return { code: 0, output: "", timedOut: false };
+    };
+    const confirm = async () => void order.push("confirm");
+    await cloneRepository({ repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, token: TOKEN, secrets: [TOKEN], dest: path.join(dir, "repo"), exec, confirm });
+    await fetchRecentHistory({ branch: "main", token: TOKEN, secrets: [TOKEN], repoDir: dir, since: new Date(), exec, confirm });
+    expect(order).toEqual(["confirm", "git 'clone'", "confirm", "git '-c'"]);
+
+    let ran = false;
+    const stop = async () => { throw new RepositoryChanged("gone"); };
+    const never: CommandRunner = async () => { ran = true; return { code: 0, output: "", timedOut: false }; };
+    await expect(cloneRepository({ repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, token: TOKEN, secrets: [TOKEN], dest: path.join(dir, "repo2"), exec: never, confirm: stop })).rejects.toBeInstanceOf(RepositoryChanged);
+    await expect(fetchRecentHistory({ branch: "main", token: TOKEN, secrets: [TOKEN], repoDir: dir, since: new Date(), exec: never, confirm: stop })).rejects.toBeInstanceOf(RepositoryChanged);
+    expect(ran).toBe(false);
+  });
+});
+
+describe("cloneRepository", () => {
+  const options = { repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, token: TOKEN, secrets: [TOKEN] };
+
+  it("runs a shallow single branch clone with the token in the environment and not in the command", async () => {
     const calls: Array<{ command: string; env?: NodeJS.ProcessEnv }> = [];
     const exec: CommandRunner = async (command, o) => {
       calls.push({ command, env: o.env });
@@ -140,8 +211,8 @@ describe("cloneRepository", () => {
     expect(calls[0].command).toContain("'--branch' 'main'");
     expect(calls[0].command).toContain(URL_OK);
     expect(calls[0].command).not.toContain(TOKEN);
-    expect(calls[0].env).not.toHaveProperty("GIT_CONFIG_VALUE_0");
-    expect(JSON.stringify(calls[0].env)).not.toMatch(/Authorization|x-access-token/);
+    expect(calls[0].command).not.toContain(Buffer.from(`x-access-token:${TOKEN}`).toString("base64"));
+    expect(calls[0].env?.GIT_CONFIG_VALUE_0).toContain("Basic ");
   });
 
   it("refuses a clone URL that is not the repository on github.com before it runs anything", async () => {

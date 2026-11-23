@@ -197,8 +197,11 @@ describe("buildRunnerConfig", () => {
       NOW,
     );
     await saveConnection(db, user.id, { installationId: 42, accountLogin: "dev-account" });
+    const fake = fakeGithubClient();
+    const readToken = vi.fn(async (installationId: number, repo: string) => ({ ...(await fake.readToken(installationId, repo))!, token: "ghs_readonly" }));
     const before = Math.floor(Date.now() / 1000);
-    const config = await buildRunnerConfig(db, { ...launchInput, run: await start(run.id), slot: 0, github: fakeGithubClient() });
+    const config = await buildRunnerConfig(db, { ...launchInput, run: await start(run.id), slot: 0, github: { ...fake, readToken } });
+    expect(readToken).toHaveBeenCalledWith(42, "dev-account/study-timer");
     expect(config.slug).toBe(launchKitSlug(run.id));
     expect(await db.select().from(appSlugs)).toEqual([]);
     expect(config).toMatchObject({
@@ -208,12 +211,13 @@ describe("buildRunnerConfig", () => {
       caps: { steps: 60, minutes: 10 },
       launchKit: {
         repo: "dev-account/study-timer",
+        repoId: 1,
         branch: "main",
         cloneUrl: "https://github.com/dev-account/study-timer.git",
+        token: "ghs_readonly",
         outputs: { readme: true, gif: true, cover: false, posts: true },
       },
     });
-    expect(config.launchKit).not.toHaveProperty("token");
     expect(config.slug).toBe(`lk-${run.id.replaceAll("-", "")}`);
     expect(config.slug).toMatch(/^[a-z0-9][a-z0-9-]{2,38}$/);
     const secret = getAgentProxySecret();
@@ -245,16 +249,23 @@ describe("buildRunnerConfig", () => {
       await saveConnection(db, user.id, { installationId: id, accountLogin: FAKE_ACCOUNT });
       const run = await startLaunchKit(db, github, user.id, { repo: `${FAKE_ACCOUNT}/study-timer`, outputs: { readme: true, gif: false, cover: false, posts: false } });
       const now = (await github.getRepo(id, `${FAKE_ACCOUNT}/study-timer`))!;
-      const later = { ...github, getRepo: vi.fn(async () => ({ ...now, ...over })) };
-      return { user, run: await start(run.id), id, later, getRepo: later.getRepo };
+      const readToken = vi.fn(async () => ({ token: "read-only-token", expiresAt: "2026-11-18T16:00:00Z", repo: { ...now, ...over } }));
+      const later = { ...github, readToken, getRepo: vi.fn(async () => ({ ...now, ...over })) };
+      return { user, run: await start(run.id), id, now, readToken, later, getRepo: later.getRepo };
     }
 
     it("still reads a repository that is public and the member's own, after asking GitHub again", async () => {
-      const { run, later, getRepo } = await queued(fakeGithubClient());
+      const { run, readToken, later, getRepo } = await queued(fakeGithubClient());
       const config = await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: later });
       expect(getRepo).toHaveBeenCalledWith(expect.any(Number), `${FAKE_ACCOUNT}/study-timer`);
-      expect(config.launchKit).toMatchObject({ repo: `${FAKE_ACCOUNT}/study-timer`, branch: "main" });
-      expect(config.launchKit).not.toHaveProperty("token");
+      expect(readToken).toHaveBeenCalledTimes(1);
+      expect(config.launchKit).toMatchObject({ repo: `${FAKE_ACCOUNT}/study-timer`, branch: "main", token: "read-only-token" });
+    });
+
+    it("asks GitHub for the repository, and again for the token, in that order", async () => {
+      const { run, readToken, getRepo, later } = await queued(fakeGithubClient());
+      await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: later });
+      expect(getRepo.mock.invocationCallOrder[0]).toBeLessThan(readToken.mock.invocationCallOrder[0]);
     });
 
     it.each([
@@ -262,12 +273,41 @@ describe("buildRunnerConfig", () => {
       ["became a fork", { fork: true }, /fork/],
       ["was archived", { archived: true }, /archived/],
       ["was moved to someone else", { owner: "someone" }, /someone else/],
-      ["changed its default branch (#28)", { defaultBranch: "trunk" }, /default branch changed from main to trunk/],
-    ])("stops the run when the repository %s", async (_name, change, message) => {
-      const { run, later } = await queued(fakeGithubClient(), change);
+    ])("hands no token to the sandbox when the repository %s", async (_name, change, message) => {
+      const { run, readToken, later } = await queued(fakeGithubClient(), change);
       const err = (await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: later }).catch((e: unknown) => e)) as Error;
       expect(err).toBeInstanceOf(RunRefused);
       expect(err.message).toMatch(message);
+      expect(readToken).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["went private after the eligibility check and before the token was minted (#7)", { isPrivate: true }],
+      ["was replaced by another with the same name (#7)", { id: 999 }],
+      ["became a fork (#7)", { fork: true }],
+    ])("hands no token to the sandbox when the repository %s", async (_name, change) => {
+      const { run, now, readToken, later } = await queued(fakeGithubClient());
+      readToken.mockResolvedValue({ token: "read-only-token", expiresAt: "2026-11-18T16:00:00Z", repo: { ...now, ...change } });
+      const err = (await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: later }).catch((e: unknown) => e)) as Error;
+      expect(err).toBeInstanceOf(RunRefused);
+      expect(err.message).toContain("changed while the run waited");
+    });
+
+    it("hands no token when GitHub answers the token request with no access, because the repository is no longer public or shared (#7)", async () => {
+      const { run, readToken, later } = await queued(fakeGithubClient());
+      readToken.mockResolvedValue(null as never);
+      const err = (await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: later }).catch((e: unknown) => e)) as Error;
+      expect(err).toBeInstanceOf(RunRefused);
+      expect(err.message).toMatch(/no longer public or no longer shared/);
+    });
+
+    it("follows a default branch that changed while the run waited: reads the new one and keeps it as the run's branch (#28)", async () => {
+      const { run, readToken, later } = await queued(fakeGithubClient(), { defaultBranch: "trunk" });
+      const config = await buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: later });
+      expect(config.launchKit).toMatchObject({ branch: "trunk", token: "read-only-token" });
+      expect(readToken).toHaveBeenCalledTimes(1);
+      const [stored] = await db.select({ options: agentRuns.options }).from(agentRuns).where(eq(agentRuns.id, run.id));
+      expect(stored.options?.launchKit).toMatchObject({ branch: "trunk", repoId: 1 });
     });
 
     it("stops when GitHub no longer shows the repository, or it was renamed, or the member's connection changed", async () => {
@@ -281,13 +321,17 @@ describe("buildRunnerConfig", () => {
       const moved = await queued(fakeGithubClient());
       await saveConnection(db, moved.user.id, { installationId: 999, accountLogin: FAKE_ACCOUNT });
       await expect(buildRunnerConfig(db, { ...launchInput, run: moved.run, slot: 0, github: moved.later })).rejects.toBeInstanceOf(RunRefused);
+      expect(moved.readToken).not.toHaveBeenCalled();
+      expect(renamed.readToken).not.toHaveBeenCalled();
+      expect(gone.readToken).not.toHaveBeenCalled();
     });
 
     it("does not ask GitHub for repository access while the connection is being removed", async () => {
-      const { run, user, later } = await queued(fakeGithubClient());
+      const { run, user, later, readToken } = await queued(fakeGithubClient());
       await disconnectGithub(db, user.id, null);
       await expect(buildRunnerConfig(db, { ...launchInput, run, slot: 0, github: later })).rejects.toBeInstanceOf(RunRefused);
       expect(later.getRepo).not.toHaveBeenCalled();
+      expect(readToken).not.toHaveBeenCalled();
     });
   });
 

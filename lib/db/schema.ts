@@ -587,6 +587,8 @@ export type AgentRunOptions = {
     branch: string;
     installationId: number;
     outputs: { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
+    /** Set once the default branch changed after this run read the repository and a new run on the new branch was queued in its place (the id of that run, or "pending" while it is being queued). */
+    regeneratedAs?: string;
   };
   /** The member asked for this run to wait for off-peak hours, kept so a retry asks for the same. */
   offPeak?: boolean;
