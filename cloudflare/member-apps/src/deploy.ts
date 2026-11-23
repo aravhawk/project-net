@@ -175,6 +175,29 @@ async function commit(request: Request, env: Env, requestUrl: URL, slug: string,
   return json(200, { ok: true, version, files, bytes, url: appUrl(env, requestUrl, slug) });
 }
 
+/**
+ * Whether the version is the one live now, for the app's own bookkeeping (a run whose final report never arrived). Signed with the
+ * shared secret like a delete, over a body naming the slug and the version, so a deploy token cannot be used to probe other apps.
+ */
+async function receipt(request: Request, env: Env, slug: string, version: string): Promise<Response> {
+  const raw = await readLimited(request, MAX_SMALL_BODY_BYTES);
+  if (!raw) return problem(413, "body_too_large", "The body is too large.");
+  const body = new TextDecoder().decode(raw);
+  const signed = await verifyBody(env.AGENT_PROXY_SECRET, body, {
+    timestamp: request.headers.get("x-pn-timestamp"),
+    signature: request.headers.get("x-pn-signature"),
+  });
+  if (!signed) return problem(401, "unauthorized", "The signature is missing, expired or not valid.");
+  let named: { slug?: unknown; version?: unknown } = {};
+  try {
+    named = JSON.parse(body) as typeof named;
+  } catch {
+    named = {};
+  }
+  if (named.slug !== slug || named.version !== version) return problem(400, "invalid_body", "The signed body must be JSON naming the same slug and version.");
+  return json(200, { published: (await currentVersion(env, slug)) === version });
+}
+
 async function unpublish(request: Request, env: Env, slug: string): Promise<Response> {
   const raw = await readLimited(request, MAX_SMALL_BODY_BYTES);
   if (!raw) return problem(413, "body_too_large", "The body is too large.");
@@ -205,13 +228,24 @@ export async function handleDeploy(request: Request, env: Env, requestUrl: URL, 
   const parts = rest.split("/");
   if (parts.length === 2 && parts[1] === "") parts.pop();
   const [slug, version, ...fileParts] = parts;
-  const route = parts.length === 1 ? "delete" : fileParts.length === 1 && fileParts[0] === "commit" ? "commit" : "upload";
+  const route =
+    parts.length === 1
+      ? "delete"
+      : fileParts.length === 1 && fileParts[0] === "commit"
+        ? "commit"
+        : fileParts.length === 1 && fileParts[0] === "receipt" && request.method === "POST"
+          ? "receipt"
+          : "upload";
   // A signed delete also removes the artifacts of a Launch Kit address; nothing else may be written to one.
   if (!isAppSlug(slug) && !(route === "delete" && isArtifactSlug(slug))) return problem(400, "invalid_slug", "The slug is not allowed.");
-  const method = { delete: "DELETE", commit: "POST", upload: "PUT" }[route];
+  const method = { delete: "DELETE", commit: "POST", receipt: "POST", upload: "PUT" }[route];
   if (request.method !== method) return problem(405, "method_not_allowed", `Use ${method}.`, { allow: method });
 
   if (route === "delete") return unpublish(request, env, slug);
+  if (route === "receipt") {
+    if (!VERSION_PATTERN.test(version)) return problem(400, "invalid_version", "The version is not allowed.");
+    return receipt(request, env, slug, version);
+  }
 
   const denied = await checkToken(request, env, slug, "deploy");
   if (denied) return denied;

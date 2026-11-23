@@ -146,17 +146,19 @@ export async function retryRunAction(runId: string) {
       revalidatePath("/build");
       return { runId: started.run.id };
     }
+    // A build that was waiting for off-peak hours when it was stopped is tried again the same way (#41).
+    const offPeak = previous.options?.offPeak === true;
     let run;
     if (previous.agent === "launch_kit") {
       const kit = previous.options?.launchKit;
       if (!kit) throw new UserError("This run has no repository to try again.", "invalid");
-      run = await startLaunchKit(db, getGithubClient(), viewer.id, { repo: kit.repo, outputs: kit.outputs });
+      run = await startLaunchKit(db, getGithubClient(), viewer.id, { repo: kit.repo, outputs: kit.outputs, offPeak: offPeak });
     } else if (previous.agent === "remix") {
       // The original may have changed or gone since, so a retry looks it up again instead of trusting the old run.
       const [source] = previous.parentRunId ? await db.select({ entryId: agentRuns.entryId }).from(agentRuns).where(eq(agentRuns.id, previous.parentRunId)) : [];
       const entryId = previous.remixOfEntryId ?? source?.entryId;
       if (!entryId) throw new UserError("The project you were remixing is no longer available.", "invalid");
-      run = await startRemix(db, { id: viewer.id, staff: false }, { entryId, prompt: previous.prompt, title: previous.title ?? undefined, appSlug: previous.appSlug });
+      run = await startRemix(db, { id: viewer.id, staff: false }, { entryId, prompt: previous.prompt, title: previous.title ?? undefined, appSlug: previous.appSlug, offPeak });
     } else {
       run = await createRun(db, viewer.id, {
         agent: previous.agent,
@@ -165,6 +167,7 @@ export async function retryRunAction(runId: string) {
         entryId: previous.entryId,
         title: previous.title ?? undefined,
         appSlug: previous.parentRunId ? undefined : previous.appSlug,
+        offPeak,
       });
     }
     after(async () => {

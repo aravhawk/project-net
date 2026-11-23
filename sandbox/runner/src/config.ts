@@ -49,13 +49,22 @@ function parseLaunchKit(raw: unknown): NonNullable<RunnerConfig["launchKit"]> {
   if (!REPO.test(repo)) throw new Error("run.json: launchKit.repo must look like owner/name.");
   const cloneUrl = text(k.cloneUrl, "launchKit.cloneUrl");
   if (cloneUrl !== `https://github.com/${repo}.git`) throw new Error(`run.json: launchKit.cloneUrl must be https://github.com/${repo}.git.`);
+  if (typeof k.repoId !== "number" || !Number.isSafeInteger(k.repoId) || k.repoId <= 0) throw new Error("run.json: launchKit.repoId must be a positive integer.");
   const branch = text(k.branch, "launchKit.branch");
   if (!isGitBranchName(branch)) throw new Error("run.json: launchKit.branch is not a valid branch name.");
   const outputs = k.outputs as Record<string, unknown> | null | undefined;
   if (typeof outputs !== "object" || outputs === null) throw new Error("run.json: launchKit.outputs must be an object.");
   const asked = { readme: flag(outputs.readme, "launchKit.outputs.readme"), gif: flag(outputs.gif, "launchKit.outputs.gif"), cover: flag(outputs.cover, "launchKit.outputs.cover"), posts: flag(outputs.posts, "launchKit.outputs.posts") };
   if (!asked.readme && !asked.gif && !asked.cover && !asked.posts) throw new Error("run.json: launchKit.outputs asks for nothing.");
-  return { repo, branch, cloneUrl, token: text(k.token, "launchKit.token"), outputs: asked };
+  return { repo, repoId: k.repoId, branch, cloneUrl, token: text(k.token, "launchKit.token"), outputs: asked };
+}
+
+/** The worker identity, when there is one: a Linux user name the tenant script creates (`w_` and up to 20 letters or digits). */
+function parseWorker(raw: unknown): RunnerConfig["worker"] {
+  if (raw === undefined || raw === null) return null;
+  const user = typeof raw === "object" ? (raw as Record<string, unknown>).user : undefined;
+  if (typeof user !== "string" || !/^w_[a-z0-9]{1,20}$/.test(user)) throw new Error("run.json: worker.user is not a valid worker user name.");
+  return { user };
 }
 
 /** Checks a parsed run.json and normalises the addresses: no trailing slash on the origins, one on `appUrl`. */
@@ -89,6 +98,7 @@ export function parseRunnerConfig(raw: unknown): RunnerConfig {
     source: source ? { token: text(source.token, "source.token"), slug: text(source.slug, "source.slug") } : null,
     launchKit: c.launchKit ? parseLaunchKit(c.launchKit) : null,
     previewUrl: typeof c.previewUrl === "string" && c.previewUrl ? c.previewUrl : null,
+    worker: parseWorker(c.worker),
     caps: { steps: positive(caps?.steps, "caps.steps"), minutes: positive(caps?.minutes, "caps.minutes") },
     ports: { start: positive(ports?.start, "ports.start"), end: positive(ports?.end, "ports.end") },
   };

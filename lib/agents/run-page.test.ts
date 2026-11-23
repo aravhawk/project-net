@@ -105,6 +105,7 @@ describe("getPublishDraft", () => {
     const user = await makeUser(db);
     const run = await createRun(db, user.id, { agent: "ship_it", prompt: "Study timer", title: "Study timer", appSlug: "study-timer" }, NOW);
     expect(run.title).toBe("Study timer");
+    await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, run.id));
     const edit = await createRun(db, user.id, { agent: "ship_it", prompt: "Make the timer red", parentRunId: run.id, title: run.title ?? undefined }, NOW);
     await db.update(agentRuns).set({ status: "done", finishedAt: NOW }).where(eq(agentRuns.id, edit.id));
     expect((await getPublishDraft(db, user.id, edit.id))?.title).toBe("Study timer");

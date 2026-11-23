@@ -2,23 +2,26 @@ import "server-only";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { agentRuns, agentSandboxes, users, type AgentRun } from "@/lib/db/schema";
-import { poolIsBusy } from "./metering";
+import { memberMayBuild, poolIsBusy } from "./metering";
+import { isVersionPublished } from "./apps-client";
+import { appAddress } from "./runner-launch";
 import { MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, MIN_JOIN_REMAINING_MS, RUN_TOKEN_TTL_SECONDS, SANDBOX_LIFETIME_MS } from "./limits";
-import { ingestEvents } from "./runs";
+import { ingestEvents, SANDBOX_AGENTS } from "./runs";
 import { getAgentProxySecret } from "./env";
 import { buildRunnerConfig, claimSlug, runDeadlineMinutes, RunRefused } from "./runner-launch";
 import { signToken } from "./signing";
-import { addTenantScript, describeTenant, freeSlot, planPlacement, removeTenantScript, runAsTenantCommand, runTokenPath } from "./sandbox/tenancy";
+import { addTenantScript, DEFAULT_TENANT_LIMITS, describeTenant, freeSlot, LIMITS_EXIT_CODE, planPlacement, removeTenantScript, runAsTenantCommand, runTokenPath, verifyTenantLimitsScript } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
 
-/** The kinds of run that execute in a sandbox. Portfolio and recaps run in the LLM proxy Worker with no sandbox. */
-export const SANDBOX_AGENTS: AgentRun["agent"][] = ["ship_it", "remix", "launch_kit"];
+export { SANDBOX_AGENTS };
 
 export type SchedulerDeps = {
   provider: SandboxProvider;
   now?: () => Date;
   mintRunToken?: (runId: string) => Promise<string>;
   proxyUrl?: string;
+  /** Whether the apps Worker holds this version of an app as live. Defaults to a signed request to the Worker. */
+  isPublished?: (slug: string, version: string) => Promise<boolean>;
 };
 
 export { runDeadlineMinutes };
@@ -49,7 +52,11 @@ export async function dispatchQueuedRuns(db: Db, deps: SchedulerDeps | Promise<S
   return { started };
 }
 
-/** Cancels queued runs whose owner is no longer active (suspended, banned or deleted), so they never start and never hold up the runs behind them. */
+/**
+ * Cancels queued runs whose owner is no longer active (suspended, banned or deleted), so they never start and never hold up the
+ * runs behind them. A member who asked to delete their account keeps the runs queued but they are never claimed
+ * (`claimNext`), the same rule model calls already follow (`memberMayBuild`); the purge removes them with the account.
+ */
 async function cancelIneligibleQueuedRuns(db: Db, now: Date) {
   const inactive = db.select({ id: users.id }).from(users).where(sql`${users.status} <> 'active'`);
   await db
@@ -70,6 +77,7 @@ async function claimNext(db: Db, d: SchedulerDeps, now: Date): Promise<Claimed |
         and(
           eq(agentRuns.status, "queued"),
           eq(users.status, "active"),
+          isNull(users.deletionRequestedAt),
           inArray(agentRuns.agent, SANDBOX_AGENTS),
           or(isNull(agentRuns.scheduledFor), lt(agentRuns.scheduledFor, new Date(now.getTime() + 1))),
         ),
@@ -90,11 +98,11 @@ async function claimNext(db: Db, d: SchedulerDeps, now: Date): Promise<Claimed |
       .from(agentRuns)
       .where(and(isNotNull(agentRuns.sandboxRowId), isNotNull(agentRuns.tenantSlot)));
     for (const h of held) slotsBySandbox.set(h.sandboxRowId!, [...(slotsBySandbox.get(h.sandboxRowId!) ?? []), h.slot!]);
-    const sandboxes = rows.map((s) => ({ id: s.id, expiresAt: s.expiresAt.getTime(), tenantSlots: slotsBySandbox.get(s.id) ?? [] }));
+    const sandboxes = rows.map((s) => ({ id: s.id, expiresAt: s.expiresAt.getTime(), tenantSlots: slotsBySandbox.get(s.id) ?? [], shareable: s.limitsVerified }));
 
     let placement = planPlacement({ sandboxes, now: now.getTime(), minRemainingMs: MIN_JOIN_REMAINING_MS });
     let target: { rowId: string; providerId: string; slot: number; created: boolean } | null = null;
-    for (let attempt = 0; attempt < 2 && !target; attempt += 1) {
+    for (let attempt = 0; attempt < 2 + sandboxes.length && !target; attempt += 1) {
       if (placement === "queue") return null;
       if (placement === "new") {
         try {
@@ -123,14 +131,19 @@ async function claimNext(db: Db, d: SchedulerDeps, now: Date): Promise<Claimed |
         continue;
       }
       const joinId = placement.join;
-      const row = rows.find((s) => s.id === joinId)!;
-      const slot = freeSlot(slotsBySandbox.get(row.id) ?? []);
-      if (slot === null) return null;
-      target = { rowId: row.id, providerId: row.providerId, slot, created: false };
+      const row = await lockJoinable(tx, joinId, now);
+      if (!row) {
+        // It closed, expired or lost its verified limits between the read above and now: look for another place without it.
+        const stale = sandboxes.find((s) => s.id === joinId)!;
+        stale.shareable = false;
+        placement = planPlacement({ sandboxes, now: now.getTime(), minRemainingMs: MIN_JOIN_REMAINING_MS });
+        continue;
+      }
+      target = { rowId: row.box.id, providerId: row.box.providerId, slot: row.slot, created: false };
     }
     if (!target) return null;
 
-    await tx.update(agentSandboxes).set({ tenants: sql`${agentSandboxes.tenants} + 1` }).where(eq(agentSandboxes.id, target.rowId));
+    await tx.update(agentSandboxes).set({ tenants: sql`${agentSandboxes.tenants} + 1` }).where(and(eq(agentSandboxes.id, target.rowId), eq(agentSandboxes.status, "active")));
     const [updated] = await tx
       .update(agentRuns)
       .set({ status: "running", sandboxRowId: target.rowId, tenantSlot: target.slot, startedAt: now })
@@ -141,6 +154,19 @@ async function claimNext(db: Db, d: SchedulerDeps, now: Date): Promise<Claimed |
 }
 
 const LOCK_KEY = 7_426_113;
+
+/**
+ * Locks a sandbox's row and checks, under the lock, that a second tenant may still be placed in it: it is still active, not
+ * about to expire, has verified limits, and has a free slot. The last tenant of a sandbox closes it under the same row lock
+ * (`settleRun`), so a run is never placed in a sandbox that is being destroyed: whichever of the two takes the lock first wins.
+ */
+export async function lockJoinable(tx: Parameters<Parameters<Db["transaction"]>[0]>[0], id: string, now: Date): Promise<{ box: typeof agentSandboxes.$inferSelect; slot: NonNullable<ReturnType<typeof freeSlot>> } | null> {
+  const [box] = await tx.select().from(agentSandboxes).where(eq(agentSandboxes.id, id)).for("update");
+  if (!box || box.status !== "active" || !box.limitsVerified || box.expiresAt.getTime() - now.getTime() < MIN_JOIN_REMAINING_MS) return null;
+  const held = await tx.select({ slot: agentRuns.tenantSlot }).from(agentRuns).where(eq(agentRuns.sandboxRowId, id));
+  const slot = freeSlot(held.flatMap((h) => (h.slot === null ? [] : [h.slot])));
+  return slot === null ? null : { box, slot };
+}
 
 async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: Date) {
   try {
@@ -161,7 +187,20 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
       const result = await d.provider.exec(sandbox.providerId, command, { user: "root", timeoutMs: 60_000 });
       if (result.exitCode !== 0) throw new Error(`${what} exited with ${result.exitCode}: ${result.stderr.slice(-500)}`);
     };
-    await step("tenant setup", addTenantScript(run.id, sandbox.slot));
+    if (sandbox.created) {
+      await step("tenant setup", addTenantScript(run.id, sandbox.slot));
+      // The first tenant has a sandbox to itself, but a second may join it later, so its limits must be known to hold.
+      const probe = await d.provider.exec(sandbox.providerId, verifyTenantLimitsScript(run.id, sandbox.slot), { user: "root", timeoutMs: 30_000 });
+      if (probe.exitCode === 0) await db.update(agentSandboxes).set({ limitsVerified: true }).where(eq(agentSandboxes.id, sandbox.rowId));
+    } else {
+      const added = await d.provider.exec(sandbox.providerId, addTenantScript(run.id, sandbox.slot, DEFAULT_TENANT_LIMITS, { strictLimits: true }), { user: "root", timeoutMs: 60_000 });
+      if (added.exitCode !== 0 && added.exitCode !== LIMITS_EXIT_CODE) throw new Error(`tenant setup exited with ${added.exitCode}: ${added.stderr.slice(-500)}`);
+      const verified = added.exitCode === 0 && (await d.provider.exec(sandbox.providerId, verifyTenantLimitsScript(run.id, sandbox.slot), { user: "root", timeoutMs: 30_000 })).exitCode === 0;
+      if (!verified) {
+        await requeueUnshared(db, d, run, sandbox);
+        return;
+      }
+    }
     await d.provider.writeFiles(
       sandbox.providerId,
       [
@@ -188,6 +227,20 @@ async function launch(db: Db, d: SchedulerDeps, { run, sandbox }: Claimed, now: 
     await ingestEvents(db, run.id, [{ kind: "error", message: refused ? err.message : "The build could not start. Nothing was charged. Try again.", retryable: !refused }], now);
     await settleRun(db, run.id, d);
   }
+}
+
+/**
+ * A tenant that joined a sandbox whose limits turned out not to be in effect is removed again and its run goes back to the
+ * queue with its place in line, so one build with no memory cap can never take down an unrelated member's run. The sandbox
+ * stops taking second tenants. A removal that fails is an error: the tenant is still there, so its place stays taken.
+ */
+async function requeueUnshared(db: Db, d: SchedulerDeps, run: AgentRun, sandbox: Claimed["sandbox"]) {
+  const removed = await d.provider.exec(sandbox.providerId, removeTenantScript(run.id, sandbox.slot), { user: "root", timeoutMs: 30_000 });
+  if (removed.exitCode !== 0) throw new Error(`tenant removal exited with ${removed.exitCode}: ${removed.stderr.slice(-500)}`);
+  await db.transaction(async (tx) => {
+    await tx.update(agentSandboxes).set({ limitsVerified: false, tenants: sql`greatest(${agentSandboxes.tenants} - 1, 0)` }).where(eq(agentSandboxes.id, sandbox.rowId));
+    await tx.update(agentRuns).set({ status: "queued", sandboxRowId: null, tenantSlot: null, startedAt: null }).where(and(eq(agentRuns.id, run.id), eq(agentRuns.status, "running")));
+  });
 }
 
 /**
@@ -249,6 +302,30 @@ async function destroyClosing(db: Db, d: SchedulerDeps, boxes: { id: string; pro
 }
 
 /**
+ * Whether a run that stopped reporting had already published its version. The runner publishes a version named after its run
+ * id, and the apps Worker keeps that name as the live version, so the Worker's own record is the receipt: a run whose version
+ * is live finished its work even when the event relay was down for the final report (#14). Edits to one app never overlap
+ * (`createRun`), so a later edit cannot have replaced the version before this check. Launch Kit and a lookup that fails count as not published.
+ */
+async function publishedAlready(run: AgentRun, d: SchedulerDeps): Promise<boolean> {
+  if (!run.appSlug || (run.agent !== "ship_it" && run.agent !== "remix")) return false;
+  try {
+    return await (d.isPublished ?? isVersionPublished)(run.appSlug, run.id);
+  } catch (err) {
+    console.error("could not check whether a build was published", run.id, err);
+    return false;
+  }
+}
+
+const safeAddress = (slug: string): string | undefined => {
+  try {
+    return appAddress(slug);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * The maintenance pass (every ten minutes): fails runs that overran their time or whose sandbox expired, releases what
  * finished runs still hold, closes expired sandboxes, then starts whatever now fits.
  */
@@ -256,17 +333,21 @@ export async function maintainAgentRuns(db: Db, deps: SchedulerDeps | Promise<Sc
   const d = await deps;
   const now = d.now?.() ?? new Date();
   const active = await db
-    .select({ run: agentRuns, expiresAt: agentSandboxes.expiresAt, ownerStatus: users.status })
+    .select({ run: agentRuns, expiresAt: agentSandboxes.expiresAt, ownerStatus: users.status, ownerDeletionRequestedAt: users.deletionRequestedAt })
     .from(agentRuns)
     .leftJoin(agentSandboxes, eq(agentSandboxes.id, agentRuns.sandboxRowId))
     .leftJoin(users, eq(users.id, agentRuns.userId))
     .where(inArray(agentRuns.status, ["running", "needs_input"]));
   let failed = 0;
-  for (const { run, expiresAt, ownerStatus } of active) {
+  for (const { run, expiresAt, ownerStatus, ownerDeletionRequestedAt } of active) {
     const overran = run.startedAt && now.getTime() - run.startedAt.getTime() > runDeadlineMinutes(run) * 60_000;
     const lost = expiresAt && expiresAt.getTime() < now.getTime();
-    const ineligible = ownerStatus !== "active";
+    const ineligible = !memberMayBuild({ status: ownerStatus, deletionRequestedAt: ownerDeletionRequestedAt });
     if (!overran && !lost && !ineligible) continue;
+    if (!ineligible && (await publishedAlready(run, d))) {
+      await ingestEvents(db, run.id, [{ kind: "done", liveUrl: run.liveUrl ?? safeAddress(run.appSlug!), summary: "The new version was published. The final report did not arrive, so this build was finished from what the app server holds." }], now);
+      continue;
+    }
     const message = ineligible
       ? "This build stopped because the account is no longer active."
       : lost

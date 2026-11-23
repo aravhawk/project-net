@@ -9,9 +9,10 @@ import { handleClerkWebhook, primaryVerifiedEmail } from "./clerk-webhook";
 
 const days = (n: number) => new Date(Date.now() + n * 86_400_000);
 
-function clerkUser(id: string, email: string | null, extra: { verified?: boolean; metadata?: Record<string, unknown> } = {}) {
+function clerkUser(id: string, email: string | null, extra: { verified?: boolean; metadata?: Record<string, unknown>; updatedAt?: number } = {}) {
   return {
     id,
+    ...(extra.updatedAt === undefined ? {} : { updated_at: extra.updatedAt }),
     primary_email_address_id: email ? "idn_1" : null,
     email_addresses: email ? [{ id: "idn_1", email_address: email, verification: { status: extra.verified === false ? "unverified" : "verified" } }] : [],
     public_metadata: extra.metadata ?? {},
@@ -109,6 +110,20 @@ describe("clerk webhook handling", () => {
       const log = await db.select().from(auditLog).where(eq(auditLog.action, "user.email_sync"));
       expect(log[0].meta).toEqual({ from: "old@example.org", to: "new@example.org" });
       expect((await handleClerkWebhook(db, event("user.updated", clerkUser("user_m", "new@example.org")), deps())).action).toBe("unchanged");
+    });
+
+    it("applies only the newest of two updates delivered out of order, and nothing to an erased member (#30)", async () => {
+      const m = await makeUser(db, { identityId: "user_m", email: "old@example.org" });
+      const apply = async (email: string, updatedAt: number) => (await handleClerkWebhook(db, event("user.updated", clerkUser("user_m", email, { updatedAt })), deps())).action;
+      expect(await apply("second@example.org", 2000)).toBe("email_synced");
+      expect(await apply("first@example.org", 1000)).toBe("ignored_stale");
+      expect(await apply("second@example.org", 2000)).toBe("ignored_stale");
+      expect((await db.select().from(users).where(eq(users.id, m.id)))[0].email).toBe("second@example.org");
+      expect(await apply("third@example.org", 3000)).toBe("email_synced");
+
+      await db.update(users).set({ status: "deleted", email: "tombstone@example.invalid" }).where(eq(users.id, m.id));
+      expect(await apply("back@example.org", 4000)).toBe("ignored_unlinked");
+      expect((await db.select().from(users).where(eq(users.id, m.id)))[0].email).toBe("tombstone@example.invalid");
     });
 
     it("never applies an email that belongs to another member", async () => {

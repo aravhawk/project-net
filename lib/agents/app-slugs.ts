@@ -29,15 +29,17 @@ async function unregisteredOwner(tx: DbOrTx, slug: string, excludeRunId?: string
 }
 
 const takenError = () => new UserError("That address is taken. Pick another.", "slug_taken");
-const heldError = (until: Date) =>
-  new UserError(`That address was used by an app that was deleted recently. It is held until ${until.toISOString().slice(0, 10)}. Pick another.`, "slug_taken");
+const heldMessage = (until: Date) => `That address was used by an app that was deleted recently. It is held until ${until.toISOString().slice(0, 10)}. Pick another.`;
+const heldError = (until: Date) => new UserError(heldMessage(until), "slug_taken");
 
 export type SlugAvailability = { state: "free" } | { state: "invalid" | "taken" | "held"; message: string; suggestion: string | null };
 
 /**
  * Claims an address for a run, or throws a UserError saying why it cannot. One statement does the work: the primary key makes
  * two members claiming the same name at once resolve to one winner, and a row that was released and whose hold has run out is
- * taken over in that same statement. The only other way in is an address the member already owns that no build of theirs
+ * taken over in that same statement. The hold (SLUG_HOLD_DAYS) is all that keeps a freed name from the next member: the browser
+ * origin of an app is its address, so a new app on a name inherits what visitors of the old one saved there (accepted, see
+ * docs/operations.md). The only other way in is an address the member already owns that no build of theirs
  * uses (a failed or stopped build that is tried again, or a name they chose earlier and never deployed to). Call it inside
  * the transaction that creates or starts the run, with the owner's row locked, so a retry cannot race itself. An address that an
  * older run uses but that has no row yet is registered to that run's owner first, so it is never given to anyone else.
@@ -112,7 +114,7 @@ export async function checkAppSlug(db: DbOrTx, userId: string, slug: string, now
   if (row.releasedAt) {
     const until = holdEndsAt(row.releasedAt);
     if (until <= now) return { state: "free" };
-    return { state: "held", message: `That address was used by an app that was deleted recently. It is held until ${until.toISOString().slice(0, 10)}. Pick another.`, suggestion: await suggestFree(db, slug, now) };
+    return { state: "held", message: heldMessage(until), suggestion: await suggestFree(db, slug, now) };
   }
   if (row.userId === userId) {
     const [inUse] = await db
@@ -143,6 +145,36 @@ export async function releaseAppSlugs(tx: DbOrTx, userId: string, now = new Date
     .update(appSlugs)
     .set({ releasedAt: now, userId: null, runId: null })
     .where(and(eq(appSlugs.userId, userId), isNull(appSlugs.releasedAt)));
+}
+
+/**
+ * Releases specific addresses of a member after their apps were deleted, and records the release even for an address that has
+ * no registry row (a legacy app a writer finished after the backfill, #19): without a row the name would look free while the
+ * Worker still refuses it (its tombstone lasts as long as the hold). A row owned by another member is never touched.
+ */
+export async function releaseAppSlugsOf(tx: DbOrTx, userId: string, slugs: string[], now = new Date()): Promise<void> {
+  if (slugs.length === 0) return;
+  await tx.update(appSlugs).set({ releasedAt: now, userId: null, runId: null }).where(and(inArray(appSlugs.slug, slugs), eq(appSlugs.userId, userId), isNull(appSlugs.releasedAt)));
+  await tx
+    .insert(appSlugs)
+    .values(slugs.map((slug) => ({ slug, userId: null, runId: null, releasedAt: now, createdAt: now })))
+    .onConflictDoNothing();
+}
+
+/**
+ * Makes sure the address a run uses has a registry row that names its owner. An app written by the code that ran before addresses
+ * had owners, and finished after migration 0016 copied what it saw, has none; the member who ran it is the owner unless an
+ * earlier run of another member used the name first. Returns whether the registry now names this member and is not released.
+ * Call it inside the owner's transaction.
+ */
+export async function reconcileAppSlug(tx: DbOrTx, input: { slug: string; userId: string; runId: string }): Promise<boolean> {
+  const [row] = await tx.select().from(appSlugs).where(eq(appSlugs.slug, input.slug));
+  if (row) return row.userId === input.userId && row.releasedAt === null;
+  const first = await unregisteredOwner(tx, input.slug);
+  if (!first || first.userId !== input.userId) return false;
+  await tx.insert(appSlugs).values({ slug: input.slug, userId: input.userId, runId: first.id, createdAt: first.createdAt }).onConflictDoNothing();
+  const [created] = await tx.select().from(appSlugs).where(eq(appSlugs.slug, input.slug));
+  return created?.userId === input.userId && created.releasedAt === null;
 }
 
 /**

@@ -12,7 +12,7 @@ import { requireActiveMember } from "@/lib/auth/viewer";
 import { getDb } from "@/lib/db";
 import { agentsMode, appAddressFormat } from "@/lib/agents/env";
 import { estimateRun } from "@/lib/agents/estimates";
-import { getAllowance, toMemberPct } from "@/lib/agents/ledger";
+import { getAllowance, periodOf, periodTotals, toMemberPct } from "@/lib/agents/ledger";
 import { isPeak, nextOffPeak, nextPeak } from "@/lib/agents/peak";
 import { listRuns } from "@/lib/agents/runs";
 import { githubAppMode } from "@/lib/github/app";
@@ -33,6 +33,7 @@ export default async function BuildPage() {
   const db = await getDb();
   const now = new Date();
   const [allowance, estimate, runs] = await Promise.all([getAllowance(db, viewer.id, now), estimateRun(db, "ship_it"), listRuns(db, viewer.id)]);
+  const basisFor = await periodTotals(db, viewer.id, [...new Set(runs.map((r) => periodOf(r.createdAt)))]);
   const peak = isPeak(now);
   const until = (peak ? nextOffPeak(now) : nextPeak(now)).toISOString();
 
@@ -99,7 +100,7 @@ export default async function BuildPage() {
                     href={`/build/${run.id}`}
                     title={title}
                     status={run.status}
-                    usagePct={run.usagePct > 0 ? toMemberPct(run.usagePct) : null}
+                    usagePct={run.usagePct > 0 ? toMemberPct(run.usagePct, basisFor(run.createdAt)) : null}
                     timeLabel={shortTime(run.createdAt)}
                     className="min-w-0 flex-1"
                   />

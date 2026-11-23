@@ -35,7 +35,7 @@ export const template = Template({ fileContextPath: TEMPLATE_FILE_CONTEXT })
   .runCmd(
     [
       "apt-get update",
-      "apt-get install -y --no-install-recommends ca-certificates curl git ffmpeg gnupg quota util-linux procps",
+      "apt-get install -y --no-install-recommends ca-certificates curl git ffmpeg gnupg quota sudo util-linux procps",
       `curl -fsSL https://deb.nodesource.com/setup_${NODE_MAJOR}.x | bash -`,
       "apt-get install -y --no-install-recommends nodejs",
       "npm install -g pnpm",

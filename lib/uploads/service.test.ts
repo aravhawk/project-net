@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import sharp from "sharp";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/test/db";
@@ -125,6 +125,43 @@ describe("upload pipeline", () => {
     expect(report).toMatchObject({ checked: 1, resolved: 1 });
     [row] = await db.select().from(uploads).where(eq(uploads.id, res.id));
     expect(row.status).toBe("approved");
+  });
+
+  it("keeps an upload pending when the storage read fails, and rejects it only when the object is confirmed missing (#36)", async () => {
+    const failing = provider(async () => {
+      throw new Error("down");
+    });
+    const res = await run(await png(), "inline", failing);
+    const flaky = { ...storage, get: async () => { throw new Error("blob store timeout"); } };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const report = await retryPendingUploads(db, { storage: flaky as typeof storage, provider: provider(async () => clean()) });
+    errSpy.mockRestore();
+    expect(report).toMatchObject({ checked: 1, resolved: 0, stillPending: 1 });
+    let [row] = await db.select().from(uploads).where(eq(uploads.id, res.id));
+    expect(row).toMatchObject({ status: "pending", attempts: 1 });
+
+    const missing = { ...storage, get: async () => null };
+    expect(await retryPendingUploads(db, { storage: missing as typeof storage, provider: provider(async () => clean()) })).toMatchObject({ resolved: 1 });
+    [row] = await db.select().from(uploads).where(eq(uploads.id, res.id));
+    expect(row.status).toBe("rejected");
+  });
+
+  it("stops starting uploads once its time budget is spent and takes the untried ones first next time (#15)", async () => {
+    const failing = provider(async () => {
+      throw new Error("down");
+    });
+    const first = await run(await png(), "inline", failing);
+    const second = await run(await png(), "inline", failing);
+    const slow = provider(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      throw new Error("still down");
+    });
+    const report = await retryPendingUploads(db, { storage, provider: slow }, 25, 30);
+    expect(report).toMatchObject({ checked: 1, deferred: 1 });
+    const attempts = async (id: string) => (await db.select().from(uploads).where(eq(uploads.id, id)))[0].attempts;
+    expect([await attempts(first.id), await attempts(second.id)].sort()).toEqual([1, 2]);
+    await retryPendingUploads(db, { storage, provider: slow }, 25, 30);
+    expect([await attempts(first.id), await attempts(second.id)]).toEqual([2, 2]);
   });
 
   it("escalates to held after the last failed attempt", async () => {

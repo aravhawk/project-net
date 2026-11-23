@@ -72,8 +72,18 @@ async function clerk<T>(secret: string, path: string, init?: RequestInit): Promi
 
 /** Find the Clerk user for an email, or create one (the email is marked verified, no password). Returns the Clerk user id. */
 export async function findOrCreateClerkUser(secret: string, spec: AdministratorSpec): Promise<string> {
-  const found = await clerk<{ id: string }[]>(secret, `/users?email_address=${encodeURIComponent(spec.email)}&limit=1`);
-  if (found[0]?.id) return found[0].id;
+  const found = await clerk<{ id: string; email_addresses?: { email_address: string; verification?: { status?: string } | null }[] }[]>(
+    secret,
+    `/users?email_address=${encodeURIComponent(spec.email)}&limit=1`,
+  );
+  if (found[0]?.id) {
+    // An address someone merely typed into a Clerk account is not proof it is theirs: the administrator role goes only to a user whose address Clerk has verified.
+    const mine = found[0].email_addresses?.find((e) => e.email_address.trim().toLowerCase() === spec.email);
+    if (mine?.verification?.status !== "verified") {
+      throw new Error(`The Clerk user for ${spec.email} has not verified that address, so it cannot be made an administrator. Ask them to verify it, or remove that Clerk user.`);
+    }
+    return found[0].id;
+  }
   const [first, ...rest] = spec.name.split(/\s+/);
   const created = await clerk<{ id: string }>(secret, "/users", {
     method: "POST",
@@ -114,6 +124,11 @@ export async function upsertAdministrator(db: Db, spec: AdministratorSpec, ident
   if (existing) {
     if (existing.email !== spec.email) {
       throw new Error(`The handle @${spec.handle} belongs to ${existing.email}. Choose another with FOUNDER_n_HANDLE.`);
+    }
+    // Promoting a member who already signed in needs the Clerk identity the caller trusts to be that member's: an email match
+    // alone must not hand the role to whichever session holds the row.
+    if (existing.role !== "founder" && existing.identityId && existing.identityId !== identityId && !(existing.identityId.startsWith("user_") && identityId?.startsWith("dev:"))) {
+      throw new Error(`${spec.email} already belongs to a member who has signed in. Run founders:create with Clerk configured so the verified Clerk identity can be confirmed before the role is granted.`);
     }
     if (existing.memberNo !== spec.memberNo) {
       const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.memberNo, spec.memberNo)).limit(1);

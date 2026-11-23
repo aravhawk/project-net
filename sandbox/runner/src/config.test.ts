@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { isGitBranchName, parseRunnerConfig } from "./config";
 
-const kit = { repo: "ada/study-timer", branch: "main", cloneUrl: "https://github.com/ada/study-timer.git", token: "ghs_token_value", outputs: { readme: true, gif: true, cover: true, posts: true } };
+const kit = { repo: "ada/study-timer", repoId: 7, branch: "main", cloneUrl: "https://github.com/ada/study-timer.git", token: "ghs_token_value", outputs: { readme: true, gif: true, cover: true, posts: true } };
 
 const base = {
   runId: "run-1",
@@ -21,6 +21,20 @@ const base = {
   caps: { steps: 60, minutes: 10 },
   ports: { start: 3100, end: 3110 },
 };
+
+describe("parseRunnerConfig (worker, #1)", () => {
+  it("has no worker unless run.json names one", () => {
+    expect(parseRunnerConfig(base).worker).toBeNull();
+    expect(parseRunnerConfig({ ...base, worker: null }).worker).toBeNull();
+  });
+
+  it("takes the worker user the tenant script creates and nothing else", () => {
+    expect(parseRunnerConfig({ ...base, worker: { user: "w_0123abcd" } }).worker).toEqual({ user: "w_0123abcd" });
+    for (const user of ["root", "t_0123abcd", "w_", "w_x; reboot", "w_UPPER", 5]) {
+      expect(() => parseRunnerConfig({ ...base, worker: { user } }), String(user)).toThrow(/worker\.user/);
+    }
+  });
+});
 
 describe("parseRunnerConfig (launchKit)", () => {
   it("accepts a Launch Kit config and passes launchKit through", () => {
@@ -47,6 +61,8 @@ describe("parseRunnerConfig (launchKit)", () => {
     ["an http clone URL", { cloneUrl: "http://github.com/ada/study-timer.git" }, /cloneUrl must be/],
     ["a clone URL with credentials", { cloneUrl: "https://x:y@github.com/ada/study-timer.git" }, /cloneUrl must be/],
     ["a missing token", { token: "" }, /launchKit.token/],
+    ["a missing repository id", { repoId: undefined }, /launchKit.repoId/],
+    ["a repository id that is not a positive integer", { repoId: 0 }, /launchKit.repoId/],
     ["a branch that tries to leave the repository", { branch: "../main" }, /branch/],
     ["a branch that starts with a dash", { branch: "-main" }, /branch/],
     ["outputs that ask for nothing", { outputs: { readme: false, gif: false, cover: false, posts: false } }, /asks for nothing/],

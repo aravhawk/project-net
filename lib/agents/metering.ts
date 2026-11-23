@@ -1,10 +1,10 @@
 import "server-only";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
-import { agentRequests, agentRuns, usageLedger, users } from "@/lib/db/schema";
+import { agentAuthorizations, agentRequests, agentRuns, usageLedger, users } from "@/lib/db/schema";
 import { allowanceToPct, type GoTokens } from "./go-client";
 import { ensureLedger, getAllowance, periodOf } from "./ledger";
-import { POOL_WINDOW_HOURS, POOL_WINDOW_LIMIT_PCT } from "./limits";
+import { AUTHORIZATION_EXPOSURE_MS, AUTHORIZATION_RETENTION_DAYS, CALL_EXPOSURE_PCT, POOL_WINDOW_HOURS, POOL_WINDOW_LIMIT_PCT } from "./limits";
 import { getModel, type Role } from "./models";
 
 export type RecordedRequest = {
@@ -28,7 +28,14 @@ export type RecordedRequest = {
  */
 export async function recordRequest(db: Db, input: RecordedRequest, now = new Date()) {
   return db.transaction(async (tx) => {
-    const [run] = await tx.select({ userId: agentRuns.userId }).from(agentRuns).where(eq(agentRuns.id, input.runId)).for("update");
+    const [live] = await tx.select({ userId: agentRuns.userId, agent: agentRuns.agent }).from(agentRuns).where(eq(agentRuns.id, input.runId)).for("update");
+    // A report can arrive after its build was deleted. The authorization recorded when the call was allowed still names the
+    // member and the kind of build, so the charge lands where it belongs instead of being dropped (#21).
+    const [authorized] =
+      !live && input.callId
+        ? await tx.select({ userId: agentAuthorizations.userId, agent: agentAuthorizations.agent }).from(agentAuthorizations).where(and(eq(agentAuthorizations.runId, input.runId), eq(agentAuthorizations.callId, input.callId)))
+        : [];
+    const run = live ?? authorized;
     if (!run) return null;
     const unreported = input.usagePct === null;
     const usagePct = input.usagePct ?? 0;
@@ -50,21 +57,25 @@ export async function recordRequest(db: Db, input: RecordedRequest, now = new Da
         tokensCacheRead: tokens.cacheRead,
         tokensCacheWrite: tokens.cacheWrite,
         latencyMs: input.latencyMs ?? null,
+        agent: run.agent,
         createdAt: now,
       })
       .onConflictDoNothing({ target: [agentRequests.runId, agentRequests.callId] })
       .returning({ id: agentRequests.id });
+    if (input.callId) await tx.delete(agentAuthorizations).where(and(eq(agentAuthorizations.runId, input.runId), eq(agentAuthorizations.callId, input.callId)));
     if (inserted.length === 0) return { usagePct, unreported, duplicate: true };
-    await tx
-      .update(agentRuns)
-      .set({
-        usagePct: sql`${agentRuns.usagePct} + ${usagePct}`,
-        tokensIn: sql`${agentRuns.tokensIn} + ${tokens.in}`,
-        tokensOut: sql`${agentRuns.tokensOut} + ${tokens.out}`,
-        tokensCacheRead: sql`${agentRuns.tokensCacheRead} + ${tokens.cacheRead}`,
-        tokensCacheWrite: sql`${agentRuns.tokensCacheWrite} + ${tokens.cacheWrite}`,
-      })
-      .where(eq(agentRuns.id, input.runId));
+    if (live) {
+      await tx
+        .update(agentRuns)
+        .set({
+          usagePct: sql`${agentRuns.usagePct} + ${usagePct}`,
+          tokensIn: sql`${agentRuns.tokensIn} + ${tokens.in}`,
+          tokensOut: sql`${agentRuns.tokensOut} + ${tokens.out}`,
+          tokensCacheRead: sql`${agentRuns.tokensCacheRead} + ${tokens.cacheRead}`,
+          tokensCacheWrite: sql`${agentRuns.tokensCacheWrite} + ${tokens.cacheWrite}`,
+        })
+        .where(eq(agentRuns.id, input.runId));
+    }
     await ensureLedger(tx, run.userId, now);
     await tx
       .update(usageLedger)
@@ -92,9 +103,9 @@ export type Authorization =
  * cancelled), the member is no longer active (suspended, banned or deleted) or has asked to delete their account, or the member has spent their month or
  * week. A call already authorized may finish, so a member is never charged for a response they cannot use.
  */
-export async function authorizeRequest(db: Db, runId: string, role: Role, now = new Date()): Promise<Authorization> {
+export async function authorizeRequest(db: Db, runId: string, role: Role, now = new Date(), callId?: string): Promise<Authorization> {
   const [run] = await db
-    .select({ userId: agentRuns.userId, status: agentRuns.status, ownerStatus: users.status, ownerDeletionRequestedAt: users.deletionRequestedAt })
+    .select({ userId: agentRuns.userId, agent: agentRuns.agent, status: agentRuns.status, ownerStatus: users.status, ownerDeletionRequestedAt: users.deletionRequestedAt })
     .from(agentRuns)
     .leftJoin(users, eq(users.id, agentRuns.userId))
     .where(eq(agentRuns.id, runId));
@@ -102,10 +113,32 @@ export async function authorizeRequest(db: Db, runId: string, role: Role, now = 
     return { allowed: false, reason: "run_ended", message: "This run has ended." };
   }
   if (!memberMayBuild({ status: run.ownerStatus, deletionRequestedAt: run.ownerDeletionRequestedAt })) return { allowed: false, reason: "ineligible", message: "This account can no longer build." };
-  const allowance = await getAllowance(db, run.userId, now);
-  if (allowance.blocked === "month") return { allowed: false, reason: "month", message: "Your usage for this month is spent." };
-  if (allowance.blocked === "week") return { allowed: false, reason: "week", message: "Your usage for this week is spent." };
-  return { allowed: true, route: getModel(role) };
+
+  // The member's row is the lock, so concurrent calls from one member are decided one after the other. Calls already allowed
+  // and not yet reported count as exposure: near a cap, a new call waits for them instead of spending the same allowance (#23).
+  // The exposure is only an assumption used to refuse; what is debited is always what Go reports.
+  return db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, run.userId)).for("update");
+    const allowance = await getAllowance(tx, run.userId, now);
+    const [{ inFlight }] = await tx
+      .select({ inFlight: sql<number>`count(*)`.mapWith(Number) })
+      .from(agentAuthorizations)
+      .where(and(eq(agentAuthorizations.userId, run.userId), gte(agentAuthorizations.createdAt, new Date(now.getTime() - AUTHORIZATION_EXPOSURE_MS))));
+    const exposure = inFlight * CALL_EXPOSURE_PCT;
+    if (allowance.blocked === "month" || allowance.remainingPct - exposure <= 0) return { allowed: false, reason: "month", message: "Your usage for this month is spent." } as const;
+    if (allowance.blocked === "week" || allowance.weeklyRemainingPct - exposure <= 0) return { allowed: false, reason: "week", message: "Your usage for this week is spent." } as const;
+    if (callId) await tx.insert(agentAuthorizations).values({ runId, callId, userId: run.userId, agent: run.agent, createdAt: now }).onConflictDoNothing();
+    return { allowed: true, route: getModel(role) } as const;
+  });
+}
+
+/** Removes authorizations whose report never came, once nothing could still deliver it (the proxy keeps unsent reports for the same time). */
+export async function pruneAuthorizations(db: DbOrTx, now = new Date()): Promise<number> {
+  const rows = await db
+    .delete(agentAuthorizations)
+    .where(lt(agentAuthorizations.createdAt, new Date(now.getTime() - AUTHORIZATION_RETENTION_DAYS * 24 * 60 * 60 * 1000)))
+    .returning({ callId: agentAuthorizations.callId });
+  return rows.length;
 }
 
 /** Share of the whole pool used in the last five hours. New runs queue above POOL_WINDOW_LIMIT_PCT. */

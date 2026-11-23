@@ -37,8 +37,10 @@ async function main() {
   for (const spec of specs) {
     // The row comes first so the Clerk `user.created` webhook for the account created below finds a pre-provisioned
     // administrator and does not treat it as an uninvited sign-up.
-    const { user: provisioned, created } = await upsertAdministrator(db, spec, null);
-    const identityId = clerkSecret ? await findOrCreateClerkUser(clerkSecret, spec) : `dev:${spec.email}`;
+    const [signedIn] = await db.select({ identityId: users.identityId }).from(users).where(eq(users.email, spec.email)).limit(1);
+    const trusted = signedIn?.identityId ? (clerkSecret ? await findOrCreateClerkUser(clerkSecret, spec) : `dev:${spec.email}`) : null;
+    const { user: provisioned, created } = await upsertAdministrator(db, spec, trusted);
+    const identityId = trusted ?? (clerkSecret ? await findOrCreateClerkUser(clerkSecret, spec) : `dev:${spec.email}`);
     const [user] = await db
       .update(users)
       .set({ identityId: provisioned.identityId?.startsWith("user_") && identityId.startsWith("dev:") ? provisioned.identityId : identityId })

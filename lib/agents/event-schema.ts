@@ -62,5 +62,7 @@ export const DELIVERY_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 export const eventBatchSchema = z.object({
   /** The runner's id for this batch, sent again unchanged when it resends the batch; see ingestEvents. */
   batchId: z.string().regex(DELIVERY_ID_PATTERN).optional(),
+  /** The id of the delivery attempt sending the batch; a batch stored under the same claim is acknowledged as the sender's own. */
+  claim: z.string().regex(DELIVERY_ID_PATTERN).optional(),
   events: z.array(agentEventSchema).min(1).max(MAX_EVENTS_PER_BATCH),
 });

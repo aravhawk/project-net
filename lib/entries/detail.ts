@@ -5,13 +5,18 @@ import type { Db, DbOrTx } from "@/lib/db";
 import { blocks, bookmarks, comments, entries, entryCollaborators, projectWatches, signals, spaces, uploads, users, verifications } from "@/lib/db/schema";
 import type { Entry } from "@/lib/db/schema";
 import { approvedMediaUrl } from "@/lib/media-sign";
+import { isStaffRole } from "@/lib/roles";
 import { toMemberRef, type MemberRefRow } from "@/lib/members/refs";
 import type { MemberRef } from "@/components/member/member-name";
 import { hydrateEntryCards, type EntryCard } from "./cards";
 import { COMMENT_EDIT_WINDOW_MS } from "./validation";
 import { findBacklinkIds } from "./service";
 
-export type DetailViewer = { id: string; staff: boolean };
+/** `administrator` is only for the delete control: staff may delete a member's work, only an administrator may delete staff work. */
+export type DetailViewer = { id: string; staff: boolean; administrator?: boolean };
+
+/** Who may delete: the author, or staff, except that only an administrator may delete the work of other staff. */
+const mayDelete = (viewer: DetailViewer, mine: boolean, authorRole: string | null) => mine || (viewer.staff && (viewer.administrator === true || !isStaffRole(authorRole)));
 
 /** The entry columns the detail page reads. The search vector and, for titled entries, the markdown are not loaded. */
 export type DetailEntry = Pick<
@@ -48,6 +53,7 @@ export type EntryDetail = {
   flags: {
     isAuthor: boolean;
     isStaff: boolean;
+    canDelete: boolean;
     signaled: boolean;
     bookmarked: boolean;
     watching: boolean;
@@ -81,6 +87,7 @@ export async function loadEntryDetail(db: Db, viewer: DetailViewer, id: string):
   const cover = alias(uploads, "cover_upload");
   const avatar = alias(uploads, "avatar_upload");
   const parent = alias(entries, "parent_entry");
+  const parentAuthor = alias(users, "parent_author");
   const [[row], collabRows] = await Promise.all([
     db
       .select({
@@ -109,7 +116,11 @@ export async function loadEntryDetail(db: Db, viewer: DetailViewer, id: string):
         spaceName: spaces.name,
         coverStatus: cover.status,
         authorStatus: users.status,
+        authorRole: users.role,
+        authorDeletionRequestedAt: users.deletionRequestedAt,
         author: memberRefColumns(avatar.status),
+        parentAuthorStatus: parentAuthor.status,
+        parentAuthorDeletionRequestedAt: parentAuthor.deletionRequestedAt,
         parentRowId: parent.id,
         parentTitle: parent.title,
         parentStatus: parent.projectStatus,
@@ -126,6 +137,7 @@ export async function loadEntryDetail(db: Db, viewer: DetailViewer, id: string):
       .leftJoin(cover, eq(cover.id, entries.coverUploadId))
       .leftJoin(avatar, eq(avatar.id, users.avatarUploadId))
       .leftJoin(parent, eq(parent.id, entries.parentId))
+      .leftJoin(parentAuthor, eq(parentAuthor.id, parent.authorId))
       .where(and(eq(entries.id, id), isNull(entries.deletedAt)))
       .limit(1),
     // Collaborators who left the network (suspended, banned, deleted) are not listed. Only projects have any.
@@ -142,14 +154,14 @@ export async function loadEntryDetail(db: Db, viewer: DetailViewer, id: string):
   const privileged = isAuthor || viewer.staff;
 
   if (!privileged) {
-    if (entry.hiddenAt || row.authorStatus !== "active") return null;
+    if (entry.hiddenAt || row.authorStatus !== "active" || row.authorDeletionRequestedAt) return null;
     if (row.blocked) return null;
   }
 
   const collaborators = entry.kind === "project" ? collabRows.map(toMemberRef) : [];
   // An update's project, unless it is deleted, or hidden from this viewer.
   const parentShown =
-    entry.parentId && entry.kind === "update" && row.parentRowId && !row.parentDeletedAt && (!row.parentHiddenAt || privileged);
+    entry.parentId && entry.kind === "update" && row.parentRowId && !row.parentDeletedAt && (privileged || (!row.parentHiddenAt && row.parentAuthorStatus === "active" && !row.parentAuthorDeletionRequestedAt));
 
   return {
     entry,
@@ -161,6 +173,7 @@ export async function loadEntryDetail(db: Db, viewer: DetailViewer, id: string):
     flags: {
       isAuthor,
       isStaff: viewer.staff,
+      canDelete: mayDelete(viewer, isAuthor, row.authorRole),
       signaled: Boolean(row.signaled),
       bookmarked: Boolean(row.bookmarked),
       watching: entry.kind === "project" && Boolean(row.watching),
@@ -271,6 +284,8 @@ export async function loadCommentTree(db: DbOrTx, viewer: DetailViewer, entry: P
         hiddenAt: comments.hiddenAt,
       },
       authorStatus: users.status,
+      authorRole: users.role,
+      authorDeletionRequestedAt: users.deletionRequestedAt,
       author: memberRefColumns(uploads.status),
       blocked: sql<boolean>`exists (select 1 from ${blocks} where (${blocks.userId} = ${viewer.id} and ${blocks.blockedId} = ${comments.authorId}) or (${blocks.userId} = ${comments.authorId} and ${blocks.blockedId} = ${viewer.id}))`,
     })
@@ -284,11 +299,11 @@ export async function loadCommentTree(db: DbOrTx, viewer: DetailViewer, entry: P
   if (rows.length === 0) return [];
 
   const nodes = new Map<string, CommentNode>();
-  for (const { c, authorStatus, author, blocked } of rows) {
+  for (const { c, authorStatus, authorRole, authorDeletionRequestedAt, author, blocked } of rows) {
     const mine = c.authorId === viewer.id;
     let state: CommentState = "ok";
     if (c.deletedAt) state = "deleted";
-    else if (!author.id || (!mine && !viewer.staff && (blocked || authorStatus !== "active"))) state = "unavailable";
+    else if (!author.id || (!mine && !viewer.staff && (blocked || authorStatus !== "active" || authorDeletionRequestedAt))) state = "unavailable";
     else if (c.hiddenAt) state = "hidden";
     const canRead = state === "ok" || (state === "hidden" && (mine || viewer.staff));
     const canEdit = mine && state === "ok" && now.getTime() - c.createdAt.getTime() <= COMMENT_EDIT_WINDOW_MS;
@@ -302,7 +317,7 @@ export async function loadCommentTree(db: DbOrTx, viewer: DetailViewer, entry: P
       createdAt: c.createdAt.toISOString(),
       edited: Boolean(c.editedAt),
       canEdit,
-      canDelete: state !== "deleted" && (mine || viewer.staff),
+      canDelete: state !== "deleted" && mayDelete(viewer, mine, authorRole),
       isEntryAuthor: c.authorId === entry.authorId,
       children: [],
     });

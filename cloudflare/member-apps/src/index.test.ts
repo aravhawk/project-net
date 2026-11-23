@@ -269,7 +269,7 @@ describe("serving in path mode", () => {
     await deploy("my-app", "v1", {
       "index.html": "<h1>home</h1>",
       "about/index.html": "<h1>about</h1>",
-      "assets/app-123.js": "console.log(1)",
+      "assets/app-4f9c2a7e.js": "console.log(1)",
       "assets/logo.svg": "<svg/>",
       "style.css": "body{}",
       "data.json": "{}",
@@ -294,7 +294,7 @@ describe("serving in path mode", () => {
       "style.css": "text/css; charset=utf-8",
       "data.json": "application/json; charset=utf-8",
       "pic.png": "image/png",
-      "assets/app-123.js": "text/javascript; charset=utf-8",
+      "assets/app-4f9c2a7e.js": "text/javascript; charset=utf-8",
       "assets/logo.svg": "image/svg+xml",
       "blob.unknown": "application/octet-stream",
     };
@@ -302,7 +302,7 @@ describe("serving in path mode", () => {
   });
 
   it("caches only files under assets as immutable", async () => {
-    expect((await get(`${PATH_HOST}/my-app/assets/app-123.js`)).headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect((await get(`${PATH_HOST}/my-app/assets/app-4f9c2a7e.js`)).headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect((await get(`${PATH_HOST}/my-app/style.css`)).headers.get("cache-control")).toBe("public, max-age=60");
     expect((await get(`${PATH_HOST}/my-app/assets/missing`)).headers.get("cache-control")).not.toContain("immutable");
   });
@@ -365,33 +365,33 @@ describe("serving in path mode", () => {
   });
 
   it("keeps the previous version's assets reachable, including chunks the old page never loaded, but not its pages", async () => {
-    await deploy("my-app", "v2", { "index.html": "<script src=assets/old-hash.js>", "assets/old-hash.js": "old", "assets/lazy-old.js": "lazy" });
+    await deploy("my-app", "v2", { "index.html": "<script src=assets/old-1a2b3c4d.js>", "assets/old-1a2b3c4d.js": "old", "assets/lazy-9a8b7c6d.js": "lazy" });
     const html = await get(`${PATH_HOST}/my-app/`);
-    expect(await html.text()).toContain("old-hash.js");
-    await deploy("my-app", "v3", { "index.html": "<script src=assets/new-hash.js>", "assets/new-hash.js": "new" });
+    expect(await html.text()).toContain("old-1a2b3c4d.js");
+    await deploy("my-app", "v3", { "index.html": "<script src=assets/new-5e6f7a8b.js>", "assets/new-5e6f7a8b.js": "new" });
 
-    const old = await get(`${PATH_HOST}/my-app/assets/old-hash.js`);
+    const old = await get(`${PATH_HOST}/my-app/assets/old-1a2b3c4d.js`);
     expect(old.status).toBe(200);
     expect(await old.text()).toBe("old");
     expect(old.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-    expect(await (await get(`${PATH_HOST}/my-app/assets/lazy-old.js`)).text()).toBe("lazy");
-    expect((await get(`${PATH_HOST}/my-app/assets/lazy-old.js`, { method: "HEAD" })).status).toBe(200);
-    expect(await (await get(`${PATH_HOST}/my-app/assets/new-hash.js`)).text()).toBe("new");
+    expect(await (await get(`${PATH_HOST}/my-app/assets/lazy-9a8b7c6d.js`)).text()).toBe("lazy");
+    expect((await get(`${PATH_HOST}/my-app/assets/lazy-9a8b7c6d.js`, { method: "HEAD" })).status).toBe(200);
+    expect(await (await get(`${PATH_HOST}/my-app/assets/new-5e6f7a8b.js`)).text()).toBe("new");
 
     expect((await get(`${PATH_HOST}/my-app/assets/never-existed.js`)).status).toBe(404);
-    expect(await (await get(`${PATH_HOST}/my-app/`)).text()).toContain("new-hash.js");
+    expect(await (await get(`${PATH_HOST}/my-app/`)).text()).toContain("new-5e6f7a8b.js");
     await deploy("my-app", "v4", { "index.html": "four" });
-    expect((await get(`${PATH_HOST}/my-app/assets/old-hash.js`)).status).toBe(404);
+    expect((await get(`${PATH_HOST}/my-app/assets/old-1a2b3c4d.js`)).status).toBe(404);
   });
 
   it("keeps the predecessor and its assets when a commit is repeated for the live version", async () => {
-    await deploy("my-app", "v2", { "index.html": "two", "assets/old-hash.js": "old" });
-    await deploy("my-app", "v3", { "index.html": "three", "assets/new-hash.js": "new" });
+    await deploy("my-app", "v2", { "index.html": "two", "assets/old-1a2b3c4d.js": "old" });
+    await deploy("my-app", "v3", { "index.html": "three", "assets/new-5e6f7a8b.js": "new" });
     expect((await commit("my-app", "v3", 2)).status).toBe(200);
     expect((await commit("my-app", "v3", 2)).status).toBe(200);
     const live = JSON.parse(new TextDecoder().decode(bucket.objects.get("apps/my-app/live.json")!.bytes));
     expect(live).toMatchObject({ version: "v3", previous: "v2" });
-    expect(await (await get(`${PATH_HOST}/my-app/assets/old-hash.js`)).text()).toBe("old");
+    expect(await (await get(`${PATH_HOST}/my-app/assets/old-1a2b3c4d.js`)).text()).toBe("old");
   });
 
   it("answers 404 when live.json is corrupt or names a bad version", async () => {
@@ -409,13 +409,13 @@ describe("serving in path mode", () => {
 
 describe("serving in subdomain mode", () => {
   beforeEach(async () => {
-    await deploy("my-app", "v1", { "index.html": "<h1>home</h1>", "assets/a.js": "1" });
+    await deploy("my-app", "v1", { "index.html": "<h1>home</h1>", "assets/a-1b2c3d4e.js": "1" });
   });
 
   it("maps <slug>.<domain> to the app", async () => {
     const res = await get("https://my-app.pnapps.test/", undefined, subEnv());
     expect(await res.text()).toBe("<h1>home</h1>");
-    expect((await get("https://MY-APP.pnapps.test/assets/a.js", undefined, subEnv())).headers.get("cache-control")).toContain("immutable");
+    expect((await get("https://MY-APP.pnapps.test/assets/a-1b2c3d4e.js", undefined, subEnv())).headers.get("cache-control")).toContain("immutable");
     expect((await get("https://my-app.pnapps.test/some/route", undefined, subEnv())).status).toBe(200);
   });
 
@@ -892,5 +892,47 @@ describe("artifacts", () => {
     expect(bucket.keys()).toEqual(["artifacts/lk-abc1234/demo.gif", "deleted/lk-abc123"]);
     expect((await putArtifact("lk-abc123", "demo.gif", "again")).status).toBe(410);
     expect(bucket.keys()).toEqual(["artifacts/lk-abc1234/demo.gif", "deleted/lk-abc123"]);
+  });
+});
+
+describe("publication receipt (#14)", () => {
+  const receiptRequest = async (slug: string, version: string, body = JSON.stringify({ slug, version }), tweak: (h: Record<string, string>) => void = () => {}) => {
+    const headers: Record<string, string> = { ...(await signBody(SECRET, body)) };
+    tweak(headers);
+    return run(new Request(`${PATH_HOST}/_deploy/${slug}/${version}/receipt`, { method: "POST", headers, body }));
+  };
+
+  it("says whether a version is the live one, to a caller holding the shared secret", async () => {
+    await deploy("my-app", "run-1", { "index.html": "one" });
+    expect(await jsonOf(await receiptRequest("my-app", "run-1"))).toEqual({ published: true });
+    expect(await jsonOf(await receiptRequest("my-app", "run-2"))).toEqual({ published: false });
+    await deploy("my-app", "run-2", { "index.html": "two" });
+    expect(await jsonOf(await receiptRequest("my-app", "run-2"))).toEqual({ published: true });
+    expect(await jsonOf(await receiptRequest("my-app", "run-1"))).toEqual({ published: false });
+    expect(await jsonOf(await receiptRequest("other-app", "run-1"))).toEqual({ published: false });
+  });
+
+  it("refuses a deploy token, a bad signature and a body that names another app or version", async () => {
+    await deploy("my-app", "run-1", { "index.html": "one" });
+    const withToken = await run(new Request(`${PATH_HOST}/_deploy/my-app/run-1/receipt`, { method: "POST", headers: { authorization: `Bearer ${await deployToken("my-app")}` }, body: JSON.stringify({ slug: "my-app", version: "run-1" }) }));
+    expect(withToken.status).toBe(401);
+    expect((await receiptRequest("my-app", "run-1", undefined, (h) => (h["x-pn-signature"] = "0".repeat(64)))).status).toBe(401);
+    expect((await receiptRequest("my-app", "run-1", JSON.stringify({ slug: "other-app", version: "run-1" }))).status).toBe(400);
+    expect((await receiptRequest("my-app", "run-1", JSON.stringify({ slug: "my-app", version: "run-2" }))).status).toBe(400);
+  });
+});
+
+describe("caching of assets (#20)", () => {
+  it("serves a stable asset name with a short cache and never falls back to the previous version for it", async () => {
+    await deploy("my-app", "v1", { "index.html": "one", "assets/logo.svg": "<svg>1</svg>", "assets/index-4f9c2a7e.js": "hashed" });
+    await deploy("my-app", "v2", { "index.html": "two" });
+    const stable = await get(`${PATH_HOST}/my-app/assets/logo.svg`);
+    expect(stable.status).toBe(404);
+    expect((await get(`${PATH_HOST}/my-app/assets/index-4f9c2a7e.js`)).status).toBe(200);
+
+    await deploy("my-app", "v3", { "index.html": "three", "assets/logo.svg": "<svg>3</svg>" });
+    const replaced = await get(`${PATH_HOST}/my-app/assets/logo.svg`);
+    expect(await replaced.text()).toBe("<svg>3</svg>");
+    expect(replaced.headers.get("cache-control")).toBe("public, max-age=60");
   });
 });

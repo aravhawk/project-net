@@ -8,6 +8,7 @@ import { agentEventSchema } from "../../../lib/agents/event-schema";
 import type { AgentEvent } from "../../../lib/agents/events";
 import type { RunnerConfig } from "../../../lib/agents/runner-config";
 import { signToken } from "../../../lib/agents/signing";
+import { RepositoryChanged } from "./clone";
 import { runCommand, type CommandRunner } from "./exec";
 import { runLaunchKit } from "./launch-kit";
 import { EventSender } from "./sender";
@@ -142,9 +143,10 @@ async function configFor(outputs: Partial<RunnerConfig["launchKit"] extends infe
     version: "run-lk-1",
     deployToken: await signToken(SECRET, "artifact", SLUG, 600),
     source: null,
-    launchKit: { repo: "ada/study-timer", branch: "main", cloneUrl: `${REPO_URL}.git`, token: GH_TOKEN, outputs: { readme: false, gif: false, cover: false, posts: false, ...outputs } },
+    launchKit: { repo: "ada/study-timer", repoId: 7, branch: "main", cloneUrl: `${REPO_URL}.git`, token: GH_TOKEN, outputs: { readme: false, gif: false, cover: false, posts: false, ...outputs } },
     previewUrl: null,
     caps: { steps: 60, minutes: 10 },
+    worker: null,
     ports: { start: 0, end: 0 },
     ...extra,
   };
@@ -165,7 +167,7 @@ const standInFfmpeg: CommandRunner = (command, options) => {
   return Promise.resolve({ code: 0, output: "", timedOut: false });
 };
 
-async function run(config: RunnerConfig, source: string, extra: { exec?: CommandRunner; now?: () => number } = {}) {
+async function run(config: RunnerConfig, source: string, extra: { exec?: CommandRunner; now?: () => number; confirmPublic?: () => Promise<void> } = {}) {
   const { makeCreateSession } = await import("./pi");
   const sender = new EventSender({ proxyUrl: config.proxyUrl, token: RUN_TOKEN, intervalMs: 20, retryDelayMs: 5, maxDelayMs: 20, giveUpAfterMs: 300, log: () => undefined });
   const ok = await runLaunchKit({
@@ -175,6 +177,7 @@ async function run(config: RunnerConfig, source: string, extra: { exec?: Command
     createSession: makeCreateSession({ proxyUrl: config.proxyUrl, token: RUN_TOKEN, cwd: path.join(cwd, "repo") }),
     runToken: RUN_TOKEN,
     cloneSource: source,
+    confirmPublic: extra.confirmPublic,
     screenshot: stubScreenshot,
     playwrightPath: "/fake/playwright/index.js",
     exec: extra.exec,
@@ -496,6 +499,35 @@ describe.skipIf(!installed)("runLaunchKit end to end (real Pi session, fake mode
     expect(missing.ok).toBe(false);
     expect(missing.events.at(-1)).toMatchObject({ kind: "error", message: "The repository could not be read. Check that the Project Network app is installed on it.", retryable: false });
     assertNoToken(missing.events);
+  }, 60_000);
+
+  it("stops before reading anything when GitHub says the repository is no longer public right before the clone (#7)", async () => {
+    let asked = 0;
+    const confirmPublic = async () => {
+      asked += 1;
+      throw new RepositoryChanged("The repository is no longer public, so Launch Kit stopped before reading it.");
+    };
+    const { ok, events } = await run(await configFor({ readme: true }), makeSource({ web: false, daysAgo: [1] }), { confirmPublic });
+    expect(ok).toBe(false);
+    expect(asked).toBe(1);
+    expect(events.at(-1)).toMatchObject({ kind: "error", retryable: false, message: expect.stringContaining("no longer public") });
+    expect(existsSync(path.join(cwd, "repo"))).toBe(false);
+    expect(world.llm.requests).toHaveLength(0);
+    assertNoToken(events);
+  }, 60_000);
+
+  it("stops the whole run, not only the chart, when the repository turns private after the clone and before the history is fetched (#7)", async () => {
+    world.llm.script.read = readTurns({ ...FACTS, webApp: false });
+    let asked = 0;
+    const confirmPublic = async () => {
+      asked += 1;
+      if (asked === 2) throw new RepositoryChanged("The repository is no longer public, so Launch Kit stopped before reading it.");
+    };
+    const { ok, events } = await run(await configFor({ cover: true, readme: true }), makeSource({ web: false, daysAgo: [1, 2, 3] }), { confirmPublic });
+    expect(ok).toBe(false);
+    expect(asked).toBe(2);
+    expect(events.at(-1)).toMatchObject({ kind: "error", retryable: false, message: expect.stringContaining("no longer public") });
+    expect(artifacts(events)).toEqual([]);
   }, 60_000);
 
   it("says so when the repository has no commits", async () => {

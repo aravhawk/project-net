@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowanceToPct, buildGoRequest, goHeaders, parseGoUsage } from "./go-client";
+import { allowanceToPct, buildGoRequest, goHeaders, parseGoResponse, parseGoUsage } from "./go-client";
 import { getModel, isRole, MODEL_CONFIG, ROLES } from "./models";
 
 describe("roles", () => {
@@ -54,5 +54,20 @@ describe("go client", () => {
   it("converts the allowance to percent of the pool", () => {
     expect(allowanceToPct(0.5)).toBe(0.5);
     expect(allowanceToPct(0.005, "fraction")).toBeCloseTo(0.5);
+  });
+});
+
+describe("parseGoResponse (#46)", () => {
+  it("reads every cache field the provider may use, so the proxy and the app count cached tokens alike", () => {
+    expect(parseGoResponse({ usage: { prompt_tokens: 50, completion_tokens: 5, prompt_cache_hit_tokens: 20 } }).tokens).toEqual({ in: 30, out: 5, cacheRead: 20, cacheWrite: 0 });
+    expect(parseGoResponse({ usage: { prompt_tokens: 50, prompt_tokens_details: { cached_tokens: 15, cache_creation_tokens: 5 } } }).tokens).toEqual({ in: 30, out: 0, cacheRead: 15, cacheWrite: 5 });
+    expect(parseGoResponse({ usage: { input_tokens: 9, output_tokens: 4, cache_read_input_tokens: 3 } }).tokens).toEqual({ in: 9, out: 4, cacheRead: 3, cacheWrite: 0 });
+  });
+
+  it("reads the allowance as a number or a numeric string from any of its places, and tokens may be absent", () => {
+    expect(parseGoResponse({ opencode: { allowance: "0.5" } })).toEqual({ allowance: 0.5, tokens: null });
+    expect(parseGoResponse({ usage: { opencode: { allowance: 2 } } }).allowance).toBe(2);
+    expect(parseGoResponse({ allowance: -1 }).allowance).toBeNull();
+    expect(parseGoUsage({ opencode: { allowance: 1 } })).toBeNull();
   });
 });

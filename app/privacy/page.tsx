@@ -69,14 +69,15 @@ export default function PrivacyPage() {
             public and is deleted when the app is deleted or your account is. We then keep the address name itself, with
             nothing that links it to you, for 30 days, so nobody else can take it right away.
             You can delete a build yourself from its page or from the Build list. That deletes the run, its progress log, the
-            app and its saved source, and every change you asked for to that app. We keep the per-call counts of tokens and
+            app and its saved source, and every change you asked for to that app. For up to two weeks we also keep, for each model call that was allowed, the build it belonged to and its kind, so a charge that arrives late is still counted. We keep the per-call counts of tokens and
             allowance, with no prompt or code, so deleting a build never gives usage back.
           </p>
           <p>
             <strong className="font-medium text-ink">If you use Launch Kit.</strong> When you connect GitHub we keep the
             number of the installation and the name of your GitHub account. Your run records which repository you chose
-            and its GitHub identifier. We ask GitHub for temporary access to that public repository when the run starts.
-            The contents of the repository are read by the agent and sent to the model gateway and the makers behind it
+            and its GitHub identifier. We ask GitHub for temporary access to that public repository when the run starts, and ask it again, just before each
+            time the agent reads the repository, whether it is still public and still shared with Project Network. If it is not, the run
+            stops and nothing more is read. The contents of the repository are read by the agent and sent to the model gateway and the makers behind it
             (see below). Launch Kit does not read private repositories. What it makes is kept for you to review: the README text and the
             launch posts stay in the run&rsquo;s record on your account, and the demo GIF, cover images and chart are
             deleted after 30 days. Nothing is written to your repository until you press Open pull request, and
@@ -89,7 +90,7 @@ export default function PrivacyPage() {
             <strong className="font-medium text-ink">If you use Portfolio.</strong> When you ask for a draft we send the
             model gateway and the makers behind it (see below) the text of the projects you chose, their updates, and,
             when you connected GitHub and linked a public repository you own from a project, the first line of the latest
-            commit messages that your own GitHub account made in it (we check again, when the draft starts, that the
+            commit messages that your own GitHub account made in it (we check again, just before we read them, that the
             repository is still public and still yours, and send nothing if it is not). The draft, the list of what it came from and your note about what it is for stay in the
             run&rsquo;s record on your account until you delete that run or your account. We do not send other members&rsquo;
             projects, private repositories or anything you did not choose.
@@ -195,7 +196,7 @@ export default function PrivacyPage() {
           <p>
             We keep your account and content while your account exists. An entry or comment you delete disappears from
             the network at once, but its stored copy stays with your account. When you ask to delete your account,
-            nothing is removed for 30 days, so you can change your mind. After that we delete your profile, entries,
+            nothing is removed for 30 days, so you can change your mind. During those days other members stop seeing your entries and comments, even through an old link, and we stop sending you email digests and push notifications. After that we delete your profile, entries,
             comments, images, saves, settings, builder agent runs, the apps they made and the private copy of their source, usage records, Build Weekend places and push notification devices, and your sign-in account at Clerk, and we
             clear the earlier names, handles and email addresses from our record of changes to your account. If you
             invited someone, a bare record that the account existed, with no name, email or content, stays so the

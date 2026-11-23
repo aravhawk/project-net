@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
 import { agentRuns, entries, users, type AgentRun } from "@/lib/db/schema";
 import { APP_URL } from "@/lib/env";
@@ -71,11 +71,22 @@ const utf8 = (text: string) => new TextEncoder().encode(text).length;
 export async function gatherSources(db: DbOrTx, client: GithubClient | null, userId: string, entryIds: string[]): Promise<PortfolioSource[]> {
   const ordered = await loadChosen(db, userId, entryIds);
 
-  const updates = await db
-    .select()
+  const ranked = db
+    .select({
+      id: entries.id,
+      parentId: entries.parentId,
+      bodyMd: entries.bodyMd,
+      publishedAt: entries.publishedAt,
+      rank: sql<number>`row_number() over (partition by ${entries.parentId} order by ${entries.publishedAt} desc, ${entries.id} desc)`.mapWith(Number).as("rank"),
+    })
     .from(entries)
     .where(and(inArray(entries.parentId, entryIds), eq(entries.kind, "update"), eq(entries.authorId, userId), isNull(entries.deletedAt), isNull(entries.hiddenAt)))
-    .orderBy(desc(entries.publishedAt));
+    .as("ranked");
+  const updates = await db
+    .select({ id: ranked.id, parentId: ranked.parentId, bodyMd: ranked.bodyMd, publishedAt: ranked.publishedAt })
+    .from(ranked)
+    .where(lte(ranked.rank, UPDATES_PER_PROJECT))
+    .orderBy(desc(ranked.publishedAt), desc(ranked.id));
 
   const connection = client ? await getConnection(db, userId) : null;
   const repos = connection && client ? await client.listRepos(connection.installationId).catch(() => []) : [];
@@ -98,7 +109,7 @@ export async function gatherSources(db: DbOrTx, client: GithubClient | null, use
     ].filter((l): l is string => l !== null);
     drafts.push({ entryIndex, kind: entry.kind as "project" | "research", label: title, text: clip(lines.join("\n"), MAX_SOURCE_TEXT_CHARS), url: "/e/" + entry.id });
 
-    for (const update of updates.filter((u) => u.parentId === entry.id).slice(0, UPDATES_PER_PROJECT)) {
+    for (const update of updates.filter((u) => u.parentId === entry.id)) {
       drafts.push({
         entryIndex,
         kind: "update",

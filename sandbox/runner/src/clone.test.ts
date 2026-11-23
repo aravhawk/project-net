@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { assertCloneUrl, assertHasFiles, CloneError, cloneRepository, fetchRecentHistory, gitAuthEnv } from "./clone";
+import { assertCloneUrl, assertHasFiles, CloneError, cloneRepository, confirmRepositoryPublic, fetchRecentHistory, gitAuthEnv, RepositoryChanged } from "./clone";
 import { runCommand, type CommandRunner } from "./exec";
 
 const TOKEN = "ghs-1234567890abcdefTOKEN1";
@@ -94,6 +94,19 @@ describe("fetchRecentHistory", () => {
     expect(count(dest)).toBe(5);
   });
 
+  it("fetches with the command line settings that make git run nothing from the project and keep origin where it was (#1)", async () => {
+    const calls: string[] = [];
+    const exec: CommandRunner = async (command) => {
+      calls.push(command);
+      return { code: 0, output: "", timedOut: false };
+    };
+    await fetchRecentHistory({ ...options, repoDir: dir, since: new Date(NOW), exec, remoteUrl: "https://github.com/ada/study-timer.git" });
+    expect(calls[0]).toContain("'-c' 'core.hooksPath=/dev/null'");
+    expect(calls[0]).toContain("'-c' 'core.fsmonitor=false'");
+    expect(calls[0]).toContain("'-c' 'remote.origin.url=https://github.com/ada/study-timer.git'");
+    expect(calls[0].indexOf("'-c'")).toBeLessThan(calls[0].indexOf("'fetch'"));
+  });
+
   it("puts the token in git's environment only, and says a failure in a plain sentence that never holds the token", async () => {
     const calls: Array<{ command: string; env?: NodeJS.ProcessEnv }> = [];
     const exec: CommandRunner = async (command, o) => {
@@ -108,6 +121,77 @@ describe("fetchRecentHistory", () => {
     expect(calls[0].env?.GIT_CONFIG_VALUE_0).toContain("Basic ");
     const slow = (await fetchRecentHistory({ ...options, repoDir: dir, since: new Date(NOW), exec: async () => ({ code: 1, output: "", timedOut: true }) }).catch((e: unknown) => e)) as CloneError;
     expect(slow.message).toMatch(/took too long/);
+  });
+});
+
+describe("confirmRepositoryPublic (#7)", () => {
+  const check = { repo: "ada/study-timer", repoId: 7, token: TOKEN };
+  const answer = (status: number, body: unknown = {}, headers: Record<string, string> = {}) =>
+    (async () => new Response(JSON.stringify(body), { status, headers })) as unknown as typeof fetch;
+  const publicRepo = { id: 7, full_name: "ada/study-timer", private: false };
+
+  it("asks GitHub for the repository with the run's token, without following a redirect", async () => {
+    const seen: { url: string; auth: string | null; redirect: string | undefined }[] = [];
+    const fetchSpy = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, auth: new Headers(init?.headers).get("authorization"), redirect: init?.redirect });
+      return new Response(JSON.stringify(publicRepo));
+    }) as unknown as typeof fetch;
+    await expect(confirmRepositoryPublic({ ...check, fetch: fetchSpy })).resolves.toBeUndefined();
+    expect(seen).toEqual([{ url: "https://api.github.com/repos/ada/study-timer", auth: `Bearer ${TOKEN}`, redirect: "manual" }]);
+  });
+
+  it.each([
+    ["made private", answer(200, { ...publicRepo, private: true })],
+    ["no longer shared with the app (404)", answer(404)],
+    ["no longer shared with the app (403)", answer(403)],
+    ["the token revoked (401)", answer(401)],
+    ["renamed or moved (a redirect)", answer(301)],
+    ["renamed (another full name)", answer(200, { ...publicRepo, full_name: "ada/renamed" })],
+    ["deleted and made again (another id)", answer(200, { ...publicRepo, id: 8 })],
+    ["answered with something that is not a repository", answer(200, "nope")],
+  ])("stops the run when the repository was %s", async (_name, fetch) => {
+    const err = (await confirmRepositoryPublic({ ...check, fetch }).catch((e: unknown) => e)) as CloneError;
+    expect(err).toBeInstanceOf(RepositoryChanged);
+    expect(err.retryable).toBe(false);
+    expect(err.message).not.toContain(TOKEN);
+  });
+
+  it.each([
+    ["a server error", answer(500)],
+    ["a rate limit (429)", answer(429)],
+    ["a rate limit (403 with none left)", answer(403, {}, { "x-ratelimit-remaining": "0" })],
+    ["no answer at all", (async () => { throw new Error("offline"); }) as unknown as typeof fetch],
+  ])("does not read on %s, and says it can be retried", async (_name, fetch) => {
+    const err = (await confirmRepositoryPublic({ ...check, fetch }).catch((e: unknown) => e)) as CloneError;
+    expect(err).toBeInstanceOf(CloneError);
+    expect(err).not.toBeInstanceOf(RepositoryChanged);
+    expect(err.retryable).toBe(true);
+  });
+
+  it("refuses a name that is not owner/name before asking anything", async () => {
+    let asked = false;
+    const stub = (async () => { asked = true; return new Response("{}"); }) as unknown as typeof fetch;
+    await expect(confirmRepositoryPublic({ ...check, repo: "ada/study/timer", fetch: stub })).rejects.toThrow(/not one this run may read/);
+    expect(asked).toBe(false);
+  });
+
+  it("runs before git on a clone and on the history fetch, and git never starts when it throws", async () => {
+    const order: string[] = [];
+    const exec: CommandRunner = async (command) => {
+      order.push("git " + command.split(" ")[1]);
+      return { code: 0, output: "", timedOut: false };
+    };
+    const confirm = async () => void order.push("confirm");
+    await cloneRepository({ repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, token: TOKEN, secrets: [TOKEN], dest: path.join(dir, "repo"), exec, confirm });
+    await fetchRecentHistory({ branch: "main", token: TOKEN, secrets: [TOKEN], repoDir: dir, since: new Date(), exec, confirm });
+    expect(order).toEqual(["confirm", "git 'clone'", "confirm", "git '-c'"]);
+
+    let ran = false;
+    const stop = async () => { throw new RepositoryChanged("gone"); };
+    const never: CommandRunner = async () => { ran = true; return { code: 0, output: "", timedOut: false }; };
+    await expect(cloneRepository({ repo: "ada/study-timer", branch: "main", cloneUrl: URL_OK, token: TOKEN, secrets: [TOKEN], dest: path.join(dir, "repo2"), exec: never, confirm: stop })).rejects.toBeInstanceOf(RepositoryChanged);
+    await expect(fetchRecentHistory({ branch: "main", token: TOKEN, secrets: [TOKEN], repoDir: dir, since: new Date(), exec: never, confirm: stop })).rejects.toBeInstanceOf(RepositoryChanged);
+    expect(ran).toBe(false);
   });
 });
 

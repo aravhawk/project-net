@@ -105,6 +105,10 @@ export const users = pgTable(
     ageConfirmedAt: ts("age_confirmed_at"),
     /** Set when the member asks to delete their account. Purged by cron after 30 days unless cancelled. */
     deletionRequestedAt: ts("deletion_requested_at"),
+    /** When the last purge of this account failed. Failed accounts queue behind the others, so five stuck ones cannot starve every later erasure. */
+    purgeFailedAt: ts("purge_failed_at"),
+    /** Clerk's `updated_at` of the newest user update applied to this row, so a delayed older update cannot restore an old email. */
+    clerkRevision: bigint("clerk_revision", { mode: "number" }),
     activatedAt: ts("activated_at"),
     onboardedAt: ts("onboarded_at"),
     lastSeenAt: ts("last_seen_at"),
@@ -571,6 +575,8 @@ export const agentSandboxes = pgTable(
     providerId: text("provider_id").notNull(),
     status: agentSandboxStatusEnum("status").notNull().default("active"),
     tenants: integer("tenants").notNull().default(0),
+    /** True once the first tenant's CPU, memory and process limits were verified to be in effect (tenancy.ts). Only such a sandbox takes a second tenant. */
+    limitsVerified: boolean("limits_verified").notNull().default(false),
     expiresAt: ts("expires_at").notNull(),
     createdAt: createdAt(),
   },
@@ -585,7 +591,11 @@ export type AgentRunOptions = {
     branch: string;
     installationId: number;
     outputs: { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
+    /** Set once the default branch changed after this run read the repository and a new run on the new branch was queued in its place (the id of that run, or "pending" while it is being queued). */
+    regeneratedAs?: string;
   };
+  /** The member asked for this run to wait for off-peak hours, kept so a retry asks for the same. */
+  offPeak?: boolean;
 };
 
 export const agentRuns = pgTable(
@@ -628,6 +638,8 @@ export const agentRuns = pgTable(
     peak: boolean("peak").notNull().default(false),
     /** For a queued run that waits for off-peak hours; the dispatcher does not start it before then. */
     scheduledFor: ts("scheduled_for"),
+    /** Set, under the owner's lock, when the member deleted this build and the deletion has not finished: nothing may start from, change or remix it, and it is hidden from lists. */
+    deletingAt: ts("deleting_at"),
     error: text("error"),
     queuedAt: ts("queued_at").notNull().defaultNow(),
     startedAt: ts("started_at"),
@@ -809,6 +821,8 @@ export const agentEventBatches = pgTable(
   {
     runId: uuid("run_id").notNull(),
     batchId: text("batch_id").notNull(),
+    /** The delivery attempt that stored the batch, so that attempt can recover its own claim after a lost answer. */
+    claim: text("claim"),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.runId, t.batchId] })],
@@ -836,6 +850,8 @@ export const agentRequests = pgTable(
     tokensCacheRead: integer("tokens_cache_read").notNull().default(0),
     tokensCacheWrite: integer("tokens_cache_write").notNull().default(0),
     latencyMs: integer("latency_ms"),
+    /** The kind of run the call belonged to, kept here so the usage breakdown survives deleting the run. Null on calls recorded before this column. */
+    agent: text("agent"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -844,6 +860,24 @@ export const agentRequests = pgTable(
     index("agent_requests_user_idx").on(t.userId, t.createdAt),
     index("agent_requests_created_idx").on(t.createdAt),
   ],
+);
+
+/**
+ * One row per model call the LLM proxy was allowed to make, from the authorize answer until the call's usage report is stored
+ * (or it ages out, AUTHORIZATION_RETENTION_DAYS). It does two jobs: calls in flight bound how much a member can overspend near a
+ * cap, and it keeps the run's owner and kind so a report that arrives after the build was deleted is still charged to the right
+ * member. Nothing else about the run is kept. No foreign keys, like the rest of the schema.
+ */
+export const agentAuthorizations = pgTable(
+  "agent_authorizations",
+  {
+    runId: uuid("run_id").notNull(),
+    callId: text("call_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    agent: text("agent").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.callId] }), index("agent_authorizations_user_idx").on(t.userId, t.createdAt), index("agent_authorizations_created_idx").on(t.createdAt)],
 );
 
 /** A member's monthly allowance in percent of the pool. `period` is yyyy-mm in UTC. */

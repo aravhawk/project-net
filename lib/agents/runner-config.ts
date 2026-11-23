@@ -25,17 +25,26 @@ export type RunnerConfig = {
   previewUrl: string | null;
   /**
    * Launch Kit only: the repository to read and what to make from it. `token` is a GitHub App installation token that can
-   * only read this one repository's contents; the sandbox never gets a token that can write. Results leave as `artifact`
-   * events, and the app opens the pull request itself.
+   * only read this one repository's contents, minted after GitHub confirmed the repository is still public; the sandbox
+   * never gets a token that can write. The runner asks GitHub again, with that token, right before each git command that
+   * uses it, and stops the run when the repository is no longer public or shared. Only the runner holds the token, never the
+   * worker that runs project code. Results leave as `artifact` events, and the app opens the pull request itself.
    */
   launchKit: {
     repo: string;
+    /** GitHub's id of the repository, so a repository deleted and recreated under the same name is not mistaken for it. */
+    repoId: number;
     branch: string;
     cloneUrl: string;
     token: string;
     outputs: { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
   } | null;
   caps: { steps: number; minutes: number };
+  /**
+   * The unprivileged user that runs project code and the model's commands, set when the run has a tenant of its own in a
+   * shared sandbox. The runner itself keeps the credentials; null runs member commands as the runner (development, tests).
+   */
+  worker: { user: string } | null;
   /** The tenant's own port range, for the dev server and the screenshot server. */
   ports: { start: number; end: number };
 };

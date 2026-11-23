@@ -13,10 +13,12 @@ Five agents that build things with members, all inside PN's existing look (paper
 | **Launch Kit** | Points at a GitHub repo they own | A clean README (as a PR), a demo GIF, a screenshot or chart cover, and launch posts for PN, X and LinkedIn |
 | **Portfolio** | Picks projects and a target (resume, college-app activities, science-fair abstract) | Drafts in the exact formats and character limits, built only from what their entries and repos show |
 
+Portfolio drafts put the member's note about what the draft is for in the user message with the sources, never the system message, and a Common App draft must describe each chosen project in exactly one line (`checkAnswer`).
+
 Rules carried over from PN: real names, receipts over claims (Portfolio never invents; every line points to an entry or commit), no AI-looking covers (screenshots, GIFs and charts only), no likes or scores (the Signal stays the one reaction), no public lineage.
 
 ## 1. Usage: the pool, what members see
-- One OpenCode Go plan ($10/mo) is one shared allowance pool. Each member gets **2.25% of the pool per month**, and **10% stays in reserve** (testing, overruns). That's 40 members per plan.
+- One OpenCode Go plan ($10/mo) is one shared allowance pool. Each member gets **2.25% of the pool per month**, and **10% stays in reserve** (testing, overruns, weekend rewards). That's 40 members per plan, and the code enforces it: base grants for a month add up to at most 90% of the pool, and a member whose first use of a month would pass that gets what is left, possibly nothing.
 - Per member weekly cap: half the monthly share (1.125%), matching Go's 50% weekly limit. Platform guard: if the pool's 5-hour window passes 16% (Go's cap is 20%), new runs queue.
 - Metering: every Go response reports `opencode.allowance` (the share of the pool that request used). We store it per request and debit the member. No estimates in the ledger: a call whose response carries no allowance (an unreachable provider, a failed call) is stored as unreported and debits nothing.
 - **Members never see dollars or model names.** They see:
@@ -116,8 +118,8 @@ Not in scope: Pro billing (comes after usage data exists), DMs (separate spec), 
 
 ### 7b. Overflow sharing (Arav, 2026-11-18 7:04 PM)
 When all 10 E2B sandboxes are busy (or E2B returns a CPU/RAM/rate limit), a new run joins an existing sandbox instead of queuing:
-- Each tenant runs as its own unprivileged Linux user (useradd per run, home chmod 700, no sudo: strip the template user's sudo rights), its own working dir, its own port range, and an env with only its run token.
-- Per-tenant limits: cgroup or `prlimit`/`systemd-run --scope` with CPU quota and memory max (e.g. 2 GB each), process count cap, and disk quota where possible.
+- Each tenant is two unprivileged Linux users (useradd per run): the controller that runs the runner (home chmod 700, holds the credentials) and the worker that runs project code and the model's commands (owns the working dir; the controller reaches it through a sudo rule for that one user). The template user's sudo rights are stripped. Each tenant also has its own port range, and project code gets an allowlisted env that never holds the run token.
+- Per-tenant limits: cgroup or `prlimit`/`systemd-run --scope` with CPU quota and memory max (e.g. 2 GB each), process count cap, and disk quota where possible. A sandbox takes a second tenant only after the limits of its first were verified to be in effect; otherwise the next run waits in the queue.
 - Max 2 tenants per sandbox (4 GB RAM), so max 20 concurrent runs. Past that, queue, and the UI says so plainly: a "High load" status on /build and the run page, with the member's queue position and an estimated start time (from the median run length). Queued runs cost nothing until they start, and the member can cancel.
 - Only join a sandbox with at least 25 min of its 1 h life left. Snapshot/pause can't be per-tenant, so shared runs skip pause-to-resume edits and rebuild from the repo on the next edit.
 - Shared tenants are torn down (userdel -r, kill processes) the moment their run ends.

@@ -38,6 +38,12 @@ export const actorVisible = (viewerId: string | SQLWrapper) =>
  */
 export const entryVisibleToRecipient = sql`(${entries.deletedAt} is null and (${entries.hiddenAt} is null or ${entries.authorId} = ${notifications.userId}) and exists (select 1 from users au where au.id = ${entries.authorId} and au.status = 'active' and au.deletion_requested_at is null) and not exists (select 1 from blocks eb where (eb.user_id = ${notifications.userId} and eb.blocked_id = ${entries.authorId}) or (eb.user_id = ${entries.authorId} and eb.blocked_id = ${notifications.userId})))`;
 
+/**
+ * The same rule for a notification entry's parent project, joined as `alias(entries, "parent_entry")`: an update's project
+ * title is shown only when the recipient may see that project too, otherwise the notification reads with a generic name.
+ */
+export const parentVisibleToRecipient = sql`(parent_entry.deleted_at is null and (parent_entry.hidden_at is null or parent_entry.author_id = ${notifications.userId}) and exists (select 1 from users pa where pa.id = parent_entry.author_id and pa.status = 'active' and pa.deletion_requested_at is null) and not exists (select 1 from blocks pb where (pb.user_id = ${notifications.userId} and pb.blocked_id = parent_entry.author_id) or (pb.user_id = parent_entry.author_id and pb.blocked_id = ${notifications.userId})))`;
+
 const mine = (userId: string): SQL =>
   and(eq(notifications.userId, userId), notMuted, actorVisible(userId)) as SQL;
 
@@ -90,7 +96,7 @@ export async function listNotifications(
     })
     .from(notifications)
     .leftJoin(entries, and(eq(entries.id, notifications.entryId), entryVisibleToRecipient))
-    .leftJoin(parent, eq(parent.id, entries.parentId))
+    .leftJoin(parent, and(eq(parent.id, entries.parentId), parentVisibleToRecipient))
     .leftJoin(users, eq(users.id, notifications.actorId))
     .leftJoin(actorAvatar, eq(actorAvatar.id, users.avatarUploadId))
     .where(

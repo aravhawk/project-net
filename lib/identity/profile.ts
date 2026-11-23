@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, notLike, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import {
   auditLog,
@@ -146,11 +146,11 @@ export async function changeName(db: Db, userId: string, rawName: string): Promi
     const nameStatus = check.status === "match" && !flagged ? "auto_ok" : "pending";
 
     await tx.update(users).set({ legalName, nameChangedAt: new Date(), nameStatus }).where(eq(users.id, userId));
-    // Anything still pending about the old name is superseded.
+    // Anything still pending about the old name is superseded. A review of the handle (`@handle`) is not about the name.
     await tx
       .update(nameReviews)
       .set({ status: "rejected", reviewedAt: new Date() })
-      .where(and(eq(nameReviews.userId, userId), eq(nameReviews.status, "pending")));
+      .where(and(eq(nameReviews.userId, userId), eq(nameReviews.status, "pending"), notLike(nameReviews.submittedName, "@%")));
     if (nameStatus === "pending") {
       await tx.insert(nameReviews).values({ userId, submittedName: legalName, providerNames, reason: "name_change" });
       if (flagged) await tx.insert(nameReviews).values({ userId, submittedName: legalName, providerNames, reason: "screening" });

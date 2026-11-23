@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
+import { createServer as createNetServer } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,6 +11,9 @@ import { eventBatchSchema } from "../../../lib/agents/event-schema";
 import { signToken } from "../../../lib/agents/signing";
 import { FakeR2 } from "../../../cloudflare/member-apps/src/fake-r2";
 import worker from "../../../cloudflare/member-apps/src/index";
+import { memberEnv } from "./env";
+import { runCommand } from "./exec";
+import type { MemberTools } from "./pi";
 import { runShipIt } from "./run";
 import { EventSender } from "./sender";
 import { buildSourceTarball } from "./source";
@@ -107,6 +111,7 @@ async function configFor(world: World, extra: Partial<RunnerConfig> = {}): Promi
     launchKit: null,
     previewUrl: "https://preview.test/run-e2e/",
     caps: { steps: 120, minutes: 20 },
+    worker: null,
     ports: { start: 0, end: 0 },
     ...extra,
   };
@@ -141,14 +146,14 @@ const stubScreenshot = async (request: { url: string; file: string; width: numbe
   return { width: request.width, height: request.height };
 };
 
-async function runInProcess(config: RunnerConfig, extra: { screenshot?: typeof stubScreenshot; buildCommand?: string; installCommand?: string } = {}) {
+async function runInProcess(config: RunnerConfig, extra: { screenshot?: typeof stubScreenshot; buildCommand?: string; installCommand?: string; member?: MemberTools } = {}) {
   const { makeCreateSession } = await import("./pi");
   const sender = new EventSender({ proxyUrl: config.proxyUrl, token: TOKEN, intervalMs: 20, retryDelayMs: 5, maxDelayMs: 20, giveUpAfterMs: 300, log: () => undefined });
   const ok = await runShipIt({
     config,
     cwd,
     emit: (e) => sender.push(e),
-    createSession: makeCreateSession({ proxyUrl: config.proxyUrl, token: TOKEN, cwd }),
+    createSession: makeCreateSession({ proxyUrl: config.proxyUrl, token: TOKEN, cwd, member: extra.member }),
     screenshot: extra.screenshot ?? stubScreenshot,
     buildCommand: extra.buildCommand ?? "node build.mjs",
     installCommand: extra.installCommand ?? "true",
@@ -257,6 +262,77 @@ describe.skipIf(!installed)("pn-runner end to end (in process, real Pi session)"
     const names = execFileSync("tar", ["-tzf", path.join(unpack, "s.tgz")], { encoding: "utf8" }).split("\n").map((n) => n.replace(/^\.\//, "")).filter((n) => n && !n.endsWith("/")).sort();
     rmSync(unpack, { recursive: true, force: true });
     expect(names).toEqual(["build.mjs", "index.html", "package.json", "style.css"]);
+  });
+
+  it("keeps the run token and the rest of the runner's environment out of the build (#1)", async () => {
+    const keep = { token: process.env.PN_RUN_TOKEN, other: process.env.PN_TEST_SECRET };
+    process.env.PN_RUN_TOKEN = "v1.run.leaky-token";
+    process.env.PN_TEST_SECRET = "leaky-secret";
+    try {
+      world.llm.script.plan = [plan()];
+      world.llm.script.build = happyBuild();
+      const dump = "node -e \"require('fs').writeFileSync('env-seen.json', JSON.stringify(process.env))\"";
+      const { ok } = await runInProcess(await configFor(world), { buildCommand: `node build.mjs && ${dump}` });
+      expect(ok).toBe(true);
+      const seen = readFileSync(path.join(cwd, "env-seen.json"), "utf8");
+      expect(seen).not.toMatch(/leaky/);
+      expect(Object.keys(JSON.parse(seen))).toContain("PATH");
+      expect(Object.keys(JSON.parse(seen))).toContain("CI");
+    } finally {
+      for (const [name, value] of [["PN_RUN_TOKEN", keep.token], ["PN_TEST_SECRET", keep.other]] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  it("runs the model's shell through the member runner with the member environment, and its file tools stay inside the project (#1)", async () => {
+    const seen: Array<{ command: string; env: NodeJS.ProcessEnv | undefined }> = [];
+    const keep = process.env.PN_RUN_TOKEN;
+    process.env.PN_RUN_TOKEN = "v1.run.leaky-token";
+    try {
+      const member: MemberTools = {
+        exec: async (command, options) => {
+          seen.push({ command, env: options.env });
+          return runCommand(command, options);
+        },
+        env: memberEnv({ PORT: "3999" }),
+      };
+      world.llm.script.plan = [plan()];
+      world.llm.script.build = [{ toolCalls: [{ name: "read", args: { path: "/etc/passwd" } }, write("../escape.txt", "no"), { name: "bash", args: { command: "printenv" } }] }, ...happyBuild()];
+      const { ok } = await runInProcess(await configFor(world), { member });
+      expect(ok).toBe(true);
+      expect(seen.find((s) => s.command === "printenv")?.env).toEqual(member.env);
+      expect(JSON.stringify(seen)).not.toContain("leaky-token");
+      const followUp = world.llm.requests.filter((r) => r.role === "build")[1].body.messages as Array<{ role: string; content: unknown }>;
+      const results = JSON.stringify(followUp.filter((m) => m.role === "tool"));
+      expect(results).not.toContain("root:");
+      expect(results.match(/outside the project/g)?.length).toBe(2);
+      expect(existsSync(path.join(cwd, "..", "escape.txt"))).toBe(false);
+    } finally {
+      rmSync(path.join(cwd, "..", "escape.txt"), { force: true });
+      if (keep === undefined) delete process.env.PN_RUN_TOKEN;
+      else process.env.PN_RUN_TOKEN = keep;
+    }
+  });
+
+  it("stops, and shows no preview, when the port its address names is taken, instead of serving from another port under that address (#17)", async () => {
+    const squatter = createNetServer();
+    await new Promise<void>((resolve) => squatter.listen(0, "0.0.0.0", resolve));
+    const taken = (squatter.address() as { port: number }).port;
+    try {
+      world.llm.script.plan = [plan()];
+      world.llm.script.build = happyBuild();
+      const { ok } = await runInProcess(await configFor(world, { ports: { start: taken, end: taken + 20 } }));
+      const events = world.events();
+      expect(ok).toBe(false);
+      expect(events.some((e) => e.kind === "preview")).toBe(false);
+      expect(events.at(-1)).toMatchObject({ kind: "error", retryable: true });
+      expect((events.at(-1) as { message: string }).message).toMatch(/port is in use/);
+      expect(world.bucket.keys("apps/study-timer/")).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => squatter.close(() => resolve()));
+    }
   });
 
   it("sends a failed build's output back to the model, which fixes it, and the app still ships", async () => {
@@ -482,7 +558,7 @@ describe.skipIf(!installed)("pn-runner binary (the esbuild bundle, run as a proc
   }, 60_000);
   afterAll(() => rmSync(binDir, { recursive: true, force: true }));
 
-  function runBinary(config: RunnerConfig, env: Record<string, string> = {}): Promise<{ code: number | null; stderr: string }> {
+  function runBinary(config: RunnerConfig, env: Record<string, string> = {}): Promise<{ code: number | null; stderr: string; configLeft: boolean }> {
     const file = path.join(cwd, "..", `run-${path.basename(cwd)}.json`);
     writeFileSync(file, JSON.stringify(config));
     return new Promise((resolve) => {
@@ -494,8 +570,9 @@ describe.skipIf(!installed)("pn-runner binary (the esbuild bundle, run as a proc
       let stderr = "";
       child.stderr.on("data", (c: Buffer) => (stderr += c.toString()));
       child.on("close", (code) => {
+        const configLeft = existsSync(file);
         rmSync(file, { force: true });
-        resolve({ code, stderr });
+        resolve({ code, stderr, configLeft });
       });
     });
   }
@@ -504,9 +581,10 @@ describe.skipIf(!installed)("pn-runner binary (the esbuild bundle, run as a proc
     world.llm.script.plan = [plan()];
     world.llm.script.build = happyBuild();
     const config = await configFor(world, { previewUrl: null, ports: BINARY_PORTS });
-    const { code, stderr } = await runBinary(config);
+    const { code, stderr, configLeft } = await runBinary(config);
     expect(stderr).not.toMatch(/unexpected error/);
     expect(code, stderr).toBe(0);
+    expect(configLeft, "run.json holds the deploy token, so the runner deletes it once read (#1)").toBe(false);
     const events = world.events();
     expect(events.at(-1)).toMatchObject({ kind: "done", liveUrl: config.appUrl });
     expect(events.some((e) => e.kind === "preview")).toBe(false);

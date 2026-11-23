@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkAgentEnv } from "./config";
+import { checkAgentEnv, DEV_PROXY_SECRET } from "./config";
 
 const full = {
   E2B_API_KEY: "e2b_key",
@@ -25,6 +25,15 @@ describe("checkAgentEnv", () => {
     const report = checkAgentEnv({ ...full, APPS_DOMAIN: " " });
     expect(report.state).toBe("partial");
     expect(report.problems[0]).toContain("APPS_DOMAIN");
+  });
+
+  it("rejects the development placeholder secret in production only (#29)", () => {
+    const withDev = { ...full, AGENT_PROXY_SECRET: DEV_PROXY_SECRET };
+    expect(DEV_PROXY_SECRET.length).toBeGreaterThanOrEqual(32);
+    expect(checkAgentEnv(withDev)).toEqual({ state: "on", problems: [] });
+    const report = checkAgentEnv(withDev, { production: true });
+    expect(report.state).toBe("invalid");
+    expect(report.problems[0]).toContain("development placeholder");
   });
 
   it("rejects a short secret and a non-https proxy", () => {

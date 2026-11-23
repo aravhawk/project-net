@@ -3,10 +3,13 @@
  * anything. The caller sends them to the sandbox with `exec(id, script, { user: "root" })`. E2B lets the API run as root
  * without sudo, so the model's own commands (which run as a tenant) have no way up.
  *
- * Each tenant is an unprivileged Linux user with a private home (0700), a working directory, a port range of its own,
- * an environment that holds only its run token, and limits: a cgroup v2 group for CPU and memory, a `prlimit` process
- * cap, and a disk quota where the filesystem supports one. Isolation is the shared kernel's, which is weaker than
- * separate VMs; see section 7b.
+ * Each tenant is two unprivileged Linux users. The **controller** (`user`) runs the runner: its home (0700) holds the
+ * run configuration and the run token, which nothing the project does can read. The **worker** (`worker`) runs everything
+ * the project or the model directs (installs, builds, the model's shell commands) and owns the working directory; the
+ * controller may use `sudo` to become the worker and nothing else, and the worker can do nothing as the controller. Each
+ * tenant also has a port range of its own, an environment that holds only what a process needs to start, and limits: a
+ * cgroup v2 group for CPU and memory, a `prlimit` process cap, and a disk quota where the filesystem supports one.
+ * Isolation is the shared kernel's, which is weaker than separate VMs; see section 7b.
  */
 
 import { isEnvName, shellJoin, shellQuote } from "./shell";
@@ -38,9 +41,14 @@ export const DEFAULT_TENANT_LIMITS: TenantLimits = {
 
 export type Tenant = {
   id: string;
+  /** The controller: runs the runner and holds its credentials. */
   user: string;
+  /** The identity that runs project code and the model's commands. It shares a group with the controller, never the reverse. */
+  worker: string;
   slot: TenantSlot;
   home: string;
+  workerHome: string;
+  /** Owned by the worker, writable by the controller through the shared group. */
   workdir: string;
   cgroup: string;
   portStart: number;
@@ -73,14 +81,18 @@ export function describeTenant(tenantId: string, slot: number, limits: TenantLim
   if (!TENANT_ID.test(tenantId)) throw new Error("A tenant id is 4 to 64 letters, digits or hyphens.");
   assertSlot(slot);
   assertLimits(limits);
-  const user = `t_${tenantId.replaceAll("-", "").toLowerCase().slice(0, 20)}`;
+  const short = tenantId.replaceAll("-", "").toLowerCase().slice(0, 20);
+  const user = `t_${short}`;
+  const worker = `w_${short}`;
   const portStart = TENANT_PORT_BASE + slot * TENANT_PORTS_PER_SLOT;
   return {
     id: tenantId,
     user,
+    worker,
     slot,
     home: `/home/${user}`,
-    workdir: `/home/${user}/app`,
+    workerHome: `/home/${worker}`,
+    workdir: `/home/${worker}/app`,
     cgroup: `${CGROUP_ROOT}/pn-${user}`,
     portStart,
     portEnd: portStart + TENANT_PORTS_PER_SLOT - 1,
@@ -89,33 +101,73 @@ export function describeTenant(tenantId: string, slot: number, limits: TenantLim
 }
 
 /**
- * Creates the tenant: user (no sudo, no extra groups), private home and working directory with its own copy of the warm
- * npm cache, cgroup and disk quota.
- * Run as root. It fails loudly (`set -e`) if the user already exists, so a slot is never silently shared.
+ * Creates the tenant: the worker (owner of the working directory, with its own copy of the warm npm cache) and the
+ * controller (private home, in the worker's group so it can read and write the project, but nobody gets the other way),
+ * a sudo rule that lets the controller run commands as the worker and nothing else, a cgroup and a disk quota.
+ * Run as root. It fails loudly (`set -e`) if a user already exists, so a slot is never silently shared. With
+ * `strictLimits` (a tenant joining a sandbox that is already in use) a limit that cannot be written ends the script with
+ * `LIMITS_EXIT_CODE` instead of being skipped; `verifyTenantLimitsScript` then checks that the limits are in effect.
  */
-export function addTenantScript(tenantId: string, slot: number, limits: TenantLimits = DEFAULT_TENANT_LIMITS): string {
+/** The exit code of a strict `addTenantScript` that could not set the tenant's limits, so the caller can tell that from any other failure. */
+export const LIMITS_EXIT_CODE = 42;
+
+export function addTenantScript(tenantId: string, slot: number, limits: TenantLimits = DEFAULT_TENANT_LIMITS, options: { strictLimits?: boolean } = {}): string {
   const t = describeTenant(tenantId, slot, limits);
   const cgroup = shellQuote(t.cgroup);
+  const write = (value: string | number, file: string) =>
+    options.strictLimits ? `  echo ${value} > ${shellQuote(file)} || { echo 'a tenant limit could not be set' >&2; exit ${LIMITS_EXIT_CODE}; }` : `  { echo ${value} > ${shellQuote(file)}; } 2>/dev/null || true`;
   return [
     "set -eu",
-    `useradd --create-home --home-dir ${shellQuote(t.home)} --shell /bin/bash --user-group ${shellQuote(t.user)}`,
+    "command -v sudo >/dev/null 2>&1 || { echo 'sudo is not installed, so the controller cannot start commands as the worker' >&2; exit 1; }",
+    `useradd --create-home --home-dir ${shellQuote(t.workerHome)} --shell /bin/bash --user-group ${shellQuote(t.worker)}`,
+    `useradd --create-home --home-dir ${shellQuote(t.home)} --shell /bin/bash --user-group --groups ${shellQuote(t.worker)} ${shellQuote(t.user)}`,
     `chmod 700 ${shellQuote(t.home)}`,
-    `install -d -o ${shellQuote(t.user)} -g ${shellQuote(t.user)} -m 700 ${shellQuote(t.workdir)}`,
-    `if [ -d ${shellQuote(NPM_CACHE_SEED)} ]; then cp -a ${shellQuote(NPM_CACHE_SEED)} ${shellQuote(`${t.home}/.npm`)} && chown -R ${shellQuote(`${t.user}:${t.user}`)} ${shellQuote(`${t.home}/.npm`)}; fi`,
+    `chmod 710 ${shellQuote(t.workerHome)}`,
+    `install -d -o ${shellQuote(t.worker)} -g ${shellQuote(t.worker)} -m 2770 ${shellQuote(t.workdir)}`,
+    `if [ -d ${shellQuote(NPM_CACHE_SEED)} ]; then cp -a ${shellQuote(NPM_CACHE_SEED)} ${shellQuote(`${t.workerHome}/.npm`)} && chown -R ${shellQuote(`${t.worker}:${t.worker}`)} ${shellQuote(`${t.workerHome}/.npm`)}; fi`,
+    `printf '%s\\n%s\\n' ${shellQuote(`Defaults:${t.user} !authenticate`)} ${shellQuote(`${t.user} ALL=(${t.worker}) ALL`)} > ${shellQuote(sudoersPath(t))}`,
+    `chmod 0440 ${shellQuote(sudoersPath(t))}`,
     "mount -o remount,hidepid=2 /proc 2>/dev/null || true",
     "grep -Eq 'hidepid=(2|invisible)' /proc/mounts || { echo 'hidepid is not active on /proc, so tenants could see each other processes' >&2; exit 1; }",
     `if [ -w ${shellQuote(`${CGROUP_ROOT}/cgroup.subtree_control`)} ]; then`,
-    `  { echo '+cpu +memory +pids' > ${shellQuote(`${CGROUP_ROOT}/cgroup.subtree_control`)}; } 2>/dev/null || true`,
-    `  mkdir -p ${cgroup}`,
-    `  { echo ${shellQuote(`${t.limits.cpuPercent * 1000} 100000`)} > ${shellQuote(`${t.cgroup}/cpu.max`)}; } 2>/dev/null || true`,
-    `  { echo ${t.limits.memoryMaxMb * 1024 * 1024} > ${shellQuote(`${t.cgroup}/memory.max`)}; } 2>/dev/null || true`,
-    `  { echo ${t.limits.memoryMaxMb * 1024 * 1024} > ${shellQuote(`${t.cgroup}/memory.swap.max`)}; } 2>/dev/null || true`,
-    `  { echo ${t.limits.maxProcesses} > ${shellQuote(`${t.cgroup}/pids.max`)}; } 2>/dev/null || true`,
-    "fi",
-    `if command -v setquota >/dev/null 2>&1; then setquota -u ${shellQuote(t.user)} ${t.limits.diskQuotaMb * 1024} ${t.limits.diskQuotaMb * 1024} 0 0 / 2>/dev/null || true; fi`,
+    write("'+cpu +memory +pids'", `${CGROUP_ROOT}/cgroup.subtree_control`),
+    options.strictLimits ? `  mkdir -p ${cgroup} || exit ${LIMITS_EXIT_CODE}` : `  mkdir -p ${cgroup}`,
+    write(shellQuote(`${t.limits.cpuPercent * 1000} 100000`), `${t.cgroup}/cpu.max`),
+    write(t.limits.memoryMaxMb * 1024 * 1024, `${t.cgroup}/memory.max`),
+    write(t.limits.memoryMaxMb * 1024 * 1024, `${t.cgroup}/memory.swap.max`),
+    write(t.limits.maxProcesses, `${t.cgroup}/pids.max`),
+    options.strictLimits ? `else\n  echo 'cgroup controllers cannot be delegated here, so tenant limits would not hold' >&2\n  exit ${LIMITS_EXIT_CODE}\nfi` : "fi",
+    `if command -v setquota >/dev/null 2>&1; then setquota -u ${shellQuote(t.worker)} ${t.limits.diskQuotaMb * 1024} ${t.limits.diskQuotaMb * 1024} 0 0 / 2>/dev/null || true; fi`,
     "",
   ].join("\n");
 }
+
+/** Where the sudo rule of a tenant lives: one file per controller, so removing the tenant removes exactly its rule. */
+export function sudoersPath(tenant: Pick<Tenant, "user">): string {
+  return `/etc/sudoers.d/pn-${tenant.user}`;
+}
+
+/**
+ * Exits 0 only when the tenant's limits are really in effect: the controllers are delegated, the cgroup holds the
+ * CPU, memory and process caps it should, and a process can actually be put in it (what the launch wrapper does, and
+ * silently skips when it cannot). A sandbox may host a second tenant only after this passes for the first, and the second
+ * tenant is placed only if it passes for it too.
+ */
+export function verifyTenantLimitsScript(tenantId: string, slot: number, limits: TenantLimits = DEFAULT_TENANT_LIMITS): string {
+  const t = describeTenant(tenantId, slot, limits);
+  const expect = (file: string, value: string) => `[ "$(cat ${shellQuote(`${t.cgroup}/${file}`)} 2>/dev/null)" = ${shellQuote(value)} ] || fail ${shellQuote(file)}`;
+  return [
+    "set -u",
+    'fail() { echo "tenant limit $1 is not in effect" >&2; exit 1; }',
+    `for controller in cpu memory pids; do grep -qw "$controller" ${shellQuote(`${CGROUP_ROOT}/cgroup.subtree_control`)} 2>/dev/null || fail "$controller"; done`,
+    expect("cpu.max", `${t.limits.cpuPercent * 1000} 100000`),
+    expect("memory.max", String(t.limits.memoryMaxMb * 1024 * 1024)),
+    expect("pids.max", String(t.limits.maxProcesses)),
+    `bash -c ${shellQuote(`echo $$ > ${shellQuote(`${t.cgroup}/cgroup.procs`)} && grep -q ${shellQuote(`pn-${t.user}`)} /proc/self/cgroup`)} 2>/dev/null || fail membership`,
+    "",
+  ].join("\n");
+}
+
 
 /**
  * Removes the sudo rights of the template user and closes its home to other users. Run as root while building the
@@ -135,16 +187,19 @@ export function stripSudoScript(templateUser: string = TEMPLATE_USER): string {
   ].join("\n");
 }
 
-/** Kills everything the tenant owns, then deletes the user, its home and its cgroup. Run as root the moment the run ends. */
+/** Kills everything either user of the tenant owns, then deletes both users, their homes, the sudo rule and the cgroup. Run as root the moment the run ends. */
 export function removeTenantScript(tenantId: string, slot: number): string {
   const t = describeTenant(tenantId, slot);
   const user = shellQuote(t.user);
+  const worker = shellQuote(t.worker);
   return [
     "set -u",
-    `for _ in 1 2 3; do pkill -KILL -u ${user} 2>/dev/null || true; sleep 0.2; done`,
+    `rm -f -- ${shellQuote(sudoersPath(t))}`,
+    `for _ in 1 2 3; do pkill -KILL -u ${user} 2>/dev/null || true; pkill -KILL -u ${worker} 2>/dev/null || true; sleep 0.2; done`,
     `rmdir ${shellQuote(t.cgroup)} 2>/dev/null || true`,
     `userdel --remove --force ${user} 2>/dev/null || true`,
-    `rm -rf -- ${shellQuote(t.home)}`,
+    `userdel --remove --force ${worker} 2>/dev/null || true`,
+    `rm -rf -- ${shellQuote(t.home)} ${shellQuote(t.workerHome)}`,
     "",
   ].join("\n");
 }
@@ -206,7 +261,7 @@ export function runAsTenantCommand(
     ...envArgs,
     "/bin/bash",
     "-c",
-    `cd ${shellQuote(tenant.workdir)} && ${options.withRunToken ? `export PN_RUN_TOKEN="$(cat ${shellQuote(runTokenPath(tenant))})" && rm -f ${shellQuote(runTokenPath(tenant))} && ` : ""}${command}`,
+    `umask 002 && cd ${shellQuote(tenant.workdir)} && ${options.withRunToken ? `export PN_RUN_TOKEN="$(cat ${shellQuote(runTokenPath(tenant))})" && rm -f ${shellQuote(runTokenPath(tenant))} && ` : ""}${command}`,
   ]);
   const joinCgroup = `{ echo $$ > ${shellQuote(`${tenant.cgroup}/cgroup.procs`)}; } 2>/dev/null || true`;
   return shellJoin(["/bin/bash", "-c", `${joinCgroup}; exec ${launch}`]);
@@ -218,6 +273,8 @@ export type PlacementSandbox = {
   expiresAt: number;
   /** Slots held by running tenants. */
   tenantSlots: readonly number[];
+  /** False when the sandbox's tenant limits were not verified to be in effect: it counts as a sandbox but never takes a second tenant. Defaults to true. */
+  shareable?: boolean;
 };
 
 export type Placement = "new" | { join: string } | "queue";
@@ -244,7 +301,7 @@ export function planPlacement(input: {
   const minRemainingMs = input.minRemainingMs ?? MIN_REMAINING_MS;
   if (input.sandboxes.length < maxSandboxes && !input.capacityError) return "new";
   const joinable = input.sandboxes
-    .filter((s) => s.tenantSlots.length < maxTenants && s.expiresAt - input.now >= minRemainingMs)
+    .filter((s) => s.shareable !== false && s.tenantSlots.length < maxTenants && s.expiresAt - input.now >= minRemainingMs)
     .sort((a, b) => a.tenantSlots.length - b.tenantSlots.length || b.expiresAt - a.expiresAt);
   return joinable.length > 0 ? { join: joinable[0].id } : "queue";
 }

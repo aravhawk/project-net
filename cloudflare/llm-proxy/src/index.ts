@@ -6,7 +6,7 @@
  */
 
 import { EVENT_KINDS } from "../../../lib/agents/events";
-import { limitGoBody } from "../../../lib/agents/go-client";
+import { limitGoBody, parseGoResponse } from "../../../lib/agents/go-client";
 import { signBody, verifyToken } from "../../../lib/agents/signing";
 import { MAX_PORTFOLIO_JOB_BYTES, parsePortfolioJob, type Message } from "../../../lib/agents/portfolio";
 import { ModelError, runPortfolioJob } from "../../../lib/agents/portfolio-job";
@@ -20,6 +20,19 @@ export interface Env {
   PN_APP_URL: string;
   /** Var, optional. Base of OpenCode Go's OpenAI API. */
   GO_BASE_URL?: string;
+  /**
+   * KV namespace, optional. Holds usage reports the app could not take, by call id, until the cron trigger delivers them
+   * (see `reportUsage`). Without it a report that fails twice is lost, as before.
+   */
+  USAGE_OUTBOX?: KvLike;
+}
+
+/** The slice of a Workers KV namespace this Worker uses, declared here so no Workers types package is needed. */
+export interface KvLike {
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  get(key: string): Promise<string | null>;
+  delete(key: string): Promise<void>;
+  list(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }>;
 }
 
 export interface WorkerContext {
@@ -111,10 +124,10 @@ function parseRoute(value: unknown): Route | null {
   return { model: value.model, effort: typeof value.effort === "string" ? value.effort : null };
 }
 
-async function authorize(env: Env, runId: string, role: Role): Promise<Decision | null> {
+async function authorize(env: Env, runId: string, role: Role, callId: string): Promise<Decision | null> {
   let res: Response;
   try {
-    res = await postToApp(env, "/api/agents/internal/authorize", JSON.stringify({ runId, role }));
+    res = await postToApp(env, "/api/agents/internal/authorize", JSON.stringify({ runId, role, callId }));
   } catch {
     return null;
   }
@@ -146,30 +159,8 @@ function rewriteBody(body: Record<string, unknown>, route: Route): string {
   return JSON.stringify(out);
 }
 
-function count(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
-}
-
-function allowanceOf(value: unknown): number | null {
-  const n = typeof value === "string" && value.trim() ? Number(value) : value;
-  return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null;
-}
-
-/** Pulls allowance and token counts out of one chunk or one whole response. Both are optional. */
-function extractUsage(value: unknown): { allowance: number | null; tokens: Tokens | null } {
-  if (!isObject(value)) return { allowance: null, tokens: null };
-  const usage = isObject(value.usage) ? value.usage : null;
-  const opencode = isObject(value.opencode) ? value.opencode : null;
-  const usageOpencode = usage && isObject(usage.opencode) ? usage.opencode : null;
-  const allowance =
-    allowanceOf(opencode?.allowance) ?? allowanceOf(value.allowance) ?? allowanceOf(usageOpencode?.allowance) ?? allowanceOf(usage?.allowance);
-  if (!usage) return { allowance, tokens: null };
-  const details = isObject(usage.prompt_tokens_details) ? usage.prompt_tokens_details : {};
-  const cacheRead = count(details.cached_tokens ?? usage.cache_read_input_tokens);
-  const cacheWrite = count(details.cache_write_tokens ?? details.cache_creation_tokens ?? usage.cache_creation_input_tokens);
-  const input = usage.prompt_tokens !== undefined ? Math.max(0, count(usage.prompt_tokens) - cacheRead - cacheWrite) : count(usage.input_tokens);
-  return { allowance, tokens: { in: input, out: count(usage.completion_tokens ?? usage.output_tokens), cacheRead, cacheWrite } };
-}
+/** Pulls allowance and token counts out of one chunk or one whole response, with the same reading the app uses (lib/agents/go-client.ts). Both are optional. */
+const extractUsage = parseGoResponse;
 
 /** Reads a tee'd copy of the answer and returns the last usage and allowance it carried. Never throws. */
 async function collectUsage(stream: ReadableStream<Uint8Array>, sse: boolean): Promise<UsageInfo> {
@@ -219,15 +210,51 @@ async function collectUsage(stream: ReadableStream<Uint8Array>, sse: boolean): P
   return found;
 }
 
+const OUTBOX_PREFIX = "usage:";
+/** Unsent reports are kept for as long as the app keeps the authorization that lets it charge them (AUTHORIZATION_RETENTION_DAYS). */
+const OUTBOX_TTL_SECONDS = 14 * 24 * 60 * 60;
+const OUTBOX_BATCH = 50;
+
+/** Posts one usage report. True when the app has it (stored now, stored before, or a report it will never accept). */
+async function postUsage(env: Env, body: string): Promise<boolean> {
+  try {
+    const res = await postToApp(env, "/api/agents/internal/usage", body);
+    await res.body?.cancel();
+    return res.ok || (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Tells the app what one model call cost, as Go reported it. Two tries now; if the app or its database is down for both, the
+ * report is written to the outbox under its call id and the cron trigger (`scheduled`) keeps posting it until the app takes it,
+ * so a charge is never dropped and never estimated. The app stores a call id once, so a repeat is harmless.
+ */
 async function reportUsage(env: Env, payload: Record<string, unknown>): Promise<void> {
   const body = JSON.stringify(payload);
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const res = await postToApp(env, "/api/agents/internal/usage", body);
-      await res.body?.cancel();
-      if (res.ok) return;
-    } catch {}
+  for (let attempt = 0; attempt < 2; attempt++) if (await postUsage(env, body)) return;
+  if (!env.USAGE_OUTBOX) {
+    console.error("llm-proxy: a usage report was lost because the app did not take it and no outbox is configured", payload.runId, payload.callId);
+    return;
   }
+  await env.USAGE_OUTBOX.put(`${OUTBOX_PREFIX}${String(payload.runId)}:${String(payload.callId)}`, body, { expirationTtl: OUTBOX_TTL_SECONDS }).catch((err) =>
+    console.error("llm-proxy: a usage report could not be queued", payload.runId, payload.callId, err),
+  );
+}
+
+/** Posts the reports waiting in the outbox, oldest names first, and removes each one the app has taken. Returns how many are left behind. */
+export async function flushUsageOutbox(env: Env): Promise<number> {
+  if (!env.USAGE_OUTBOX || !env.AGENT_PROXY_SECRET || !env.PN_APP_URL) return 0;
+  const { keys, list_complete } = await env.USAGE_OUTBOX.list({ prefix: OUTBOX_PREFIX, limit: OUTBOX_BATCH });
+  let left = list_complete ? 0 : 1;
+  for (const { name } of keys) {
+    const body = await env.USAGE_OUTBOX.get(name);
+    if (body === null) continue;
+    if (await postUsage(env, body)) await env.USAGE_OUTBOX.delete(name);
+    else left += 1;
+  }
+  return left;
 }
 
 /** Sends one call to OpenCode Go, trying each fallback model when the answer is a 429 or a server error. */
@@ -283,7 +310,7 @@ async function handleChat(request: Request, env: Env, ctx: WorkerContext, runId:
     return errorResponse(400, `The model must be one of the roles: ${ROLES.join(", ")}.`, "invalid_request_error", "model_not_found");
   }
 
-  const decision = await authorize(env, runId, role);
+  const decision = await authorize(env, runId, role, callId);
   if (!decision) return errorResponse(502, "The budget check did not answer. Try again shortly.", "api_error", "authorize_failed");
   if (!decision.allowed) return errorResponse(402, decision.message, "insufficient_quota", decision.reason);
 
@@ -352,7 +379,7 @@ async function handleEvents(request: Request, env: Env, runId: string): Promise<
 async function completeOnce(env: Env, runId: string, role: Role, messages: Message[]): Promise<string> {
   const started = Date.now();
   const callId = crypto.randomUUID();
-  const decision = await authorize(env, runId, role);
+  const decision = await authorize(env, runId, role, callId);
   if (!decision) throw new ModelError("The budget check did not answer.", 502);
   if (!decision.allowed) throw new ModelError(decision.message, 402);
   const { response, used } = await callUpstream(env, runId, decision.route, { model: role, messages, stream: false }, null);
@@ -396,12 +423,12 @@ async function postEventsBatch(env: Env, runId: string, body: string): Promise<b
   }
 }
 
-async function sendEvents(env: Env, runId: string, events: unknown[], batchId?: string): Promise<boolean> {
+async function sendEvents(env: Env, runId: string, events: unknown[], batchId?: string, claim?: string): Promise<boolean> {
   let duplicate = false;
   for (let i = 0; i < events.length; i += MAX_EVENTS_PER_BATCH) {
     const id = batchId && (i === 0 ? batchId : `${batchId}-${i / MAX_EVENTS_PER_BATCH}`);
     const chunk = events.slice(i, i + MAX_EVENTS_PER_BATCH);
-    const seen = await postEventsBatch(env, runId, JSON.stringify(id ? { batchId: id, events: chunk } : { events: chunk }));
+    const seen = await postEventsBatch(env, runId, JSON.stringify(id ? { batchId: id, ...(claim ? { claim } : {}), events: chunk } : { events: chunk }));
     duplicate = duplicate || seen;
   }
   return duplicate;
@@ -426,13 +453,14 @@ async function handlePortfolio(request: Request, env: Env, ctx: WorkerContext, r
   const job = parsePortfolioJob(body);
   if (!job) return errorResponse(400, "The body is not a valid Portfolio job.", "invalid_request_error", "invalid_job");
 
+  const attempt = crypto.randomUUID();
   const { readable, writable } = new TransformStream<Uint8Array>();
   const writer = writable.getWriter();
   const beat = setInterval(() => void writer.write(new TextEncoder().encode("\n")).catch(() => undefined), 5000);
   ctx.waitUntil(
     runPortfolioJob(job, {
       complete: (messages) => completeOnce(env, runId, "write_formal", messages),
-      emit: (events, batchId) => sendEvents(env, runId, events, batchId),
+      emit: (events, batchId) => sendEvents(env, runId, events, batchId, attempt),
     }).finally(async () => {
       clearInterval(beat);
       await writer.close().catch(() => undefined);
@@ -471,4 +499,12 @@ const worker = {
   },
 };
 
-export default worker;
+const handlers = {
+  ...worker,
+  /** Cron trigger: delivers usage reports the app could not take when they happened. */
+  async scheduled(_controller: unknown, env: Env, ctx: WorkerContext): Promise<void> {
+    ctx.waitUntil(flushUsageOutbox(env));
+  },
+};
+
+export default handlers;

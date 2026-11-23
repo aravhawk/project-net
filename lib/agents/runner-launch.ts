@@ -2,9 +2,10 @@ import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { UserError } from "@/lib/errors";
-import { agentRuns, appSlugs, users, type AgentRun } from "@/lib/db/schema";
-import { LAUNCH_KIT_SLUG_PREFIX } from "./app-slug";
-import { claimAutoSlug } from "./app-slugs";
+import { agentRuns, users, type AgentRun } from "@/lib/db/schema";
+import { launchKitSlug } from "./app-slug";
+import { claimAutoSlug, reconcileAppSlug } from "./app-slugs";
+import { memberMayBuild } from "./metering";
 import { appsBase, getAgentProxySecret } from "./env";
 import { checkRepoAccess } from "./launch-kit";
 import { findRemixOrigin } from "./remix";
@@ -13,18 +14,12 @@ import type { RunnerConfig } from "./runner-config";
 import { describeTenant } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
 import { signToken } from "./signing";
-import { getGithubClient, type GithubClient } from "@/lib/github/app";
+import { getGithubClient, repoProblem, type GithubClient } from "@/lib/github/app";
 
 /** A run that must not start, with a plain sentence for the member. Nothing was read or charged. */
 export class RunRefused extends Error {}
 
-/**
- * The artifact address of a Launch Kit run: `lk-` and the whole run id without its hyphens, 35 characters. The address is
- * both the storage path and the subject of the run's tokens, so it must be unique per run; a shorter prefix of the id would
- * let two runs share files. It is a namespace of its own: readable app addresses can never start with `lk-`
- * (lib/agents/app-slug.ts), so the two never collide, and Launch Kit addresses have no `app_slugs` row.
- */
-export const launchKitSlug = (runId: string): string => `${LAUNCH_KIT_SLUG_PREFIX}${runId.replaceAll("-", "")}`;
+export { launchKitSlug };
 
 function runCaps(run: Pick<AgentRun, "agent" | "parentRunId">) {
   if (run.agent === "ship_it") return run.parentRunId ? STEP_CAPS.edit : STEP_CAPS.ship_it;
@@ -56,13 +51,14 @@ export function appAddress(slug: string): string {
 export async function claimSlug(db: Db, run: AgentRun): Promise<{ slug: string; parentSlug: string | null }> {
   const remix = run.agent === "remix";
   return db.transaction(async (tx) => {
-    const [owner] = await tx.select({ status: users.status }).from(users).where(eq(users.id, run.userId)).for("update");
+    const [owner] = await tx.select({ status: users.status, deletionRequestedAt: users.deletionRequestedAt }).from(users).where(eq(users.id, run.userId)).for("update");
     const [current] = await tx.select().from(agentRuns).where(eq(agentRuns.id, run.id));
-    if (owner?.status !== "active" || current?.status !== "running") throw new UserError("This build cannot start: the account or the run is no longer active.", "forbidden");
+    if (!owner || !memberMayBuild(owner) || current?.status !== "running") throw new UserError("This build cannot start: the account or the run is no longer active.", "forbidden");
 
     let parentSlug: string | null = null;
     if (run.parentRunId) {
-      const [parent] = await tx.select({ appSlug: agentRuns.appSlug }).from(agentRuns).where(eq(agentRuns.id, run.parentRunId));
+      const [parent] = await tx.select({ appSlug: agentRuns.appSlug, deletingAt: agentRuns.deletingAt }).from(agentRuns).where(eq(agentRuns.id, run.parentRunId));
+      if (parent?.deletingAt) throw new UserError("This build cannot start: the app it continues is being deleted.", "forbidden");
       if (!parent?.appSlug) throw new Error(remix ? "The app to remix is no longer available." : "The app to change has no saved address.");
       parentSlug = parent.appSlug;
     }
@@ -71,8 +67,7 @@ export async function claimSlug(db: Db, run: AgentRun): Promise<{ slug: string; 
     // A run queued before addresses were chosen has none yet; it gets one made from its request.
     const slug = current.appSlug ?? (launchKit ? launchKitSlug(run.id) : edit ? parentSlug! : await claimAutoSlug(tx, { text: run.title ?? run.prompt, userId: run.userId, runId: run.id }));
     if (!launchKit) {
-      const [record] = await tx.select({ userId: appSlugs.userId, releasedAt: appSlugs.releasedAt }).from(appSlugs).where(eq(appSlugs.slug, slug));
-      if (record?.userId !== run.userId || record.releasedAt) throw new UserError("This build cannot start: its address no longer belongs to this account.", "forbidden");
+      if (!(await reconcileAppSlug(tx, { slug, userId: run.userId, runId: run.id }))) throw new UserError("This build cannot start: its address no longer belongs to this account.", "forbidden");
     }
     if (current.appSlug) return { slug, parentSlug };
     const claimed = await tx.update(agentRuns).set({ appSlug: slug }).where(and(eq(agentRuns.id, run.id), isNull(agentRuns.appSlug), eq(agentRuns.status, "running"))).returning({ id: agentRuns.id });
@@ -115,10 +110,20 @@ export async function buildRunnerConfig(
   if (kit) {
     const github = input.github === undefined ? getGithubClient() : input.github;
     if (!github) throw new Error("GitHub is not configured, so Launch Kit cannot read the repository.");
-    const problem = await checkRepoAccess(db, github, run.userId, kit);
-    if (problem) throw new RunRefused(`Launch Kit stopped before it read anything, because the repository changed while the run waited. ${problem}`);
-    const { token } = await github.readToken(kit.installationId, kit.repo);
-    launchKit = { repo: kit.repo, branch: kit.branch, cloneUrl: `https://github.com/${kit.repo}.git`, token, outputs: kit.outputs };
+    const refused = (problem: string) => new RunRefused(`Launch Kit stopped before it read anything, because the repository changed while the run waited. ${problem}`);
+    const access = await checkRepoAccess(db, github, run.userId, kit);
+    if (access.problem !== null) throw refused(access.problem);
+    // The token is handed out only after GitHub confirms, with that very token, that the repository is still public and shared with the
+    // app; it answers null otherwise. The sandbox asks again right before it uses the token (sandbox/runner/src/clone.ts).
+    const read = await github.readToken(kit.installationId, kit.repo);
+    if (!read) throw refused("It is no longer public or no longer shared with Project Network.");
+    const readProblem = read.repo.id !== kit.repoId ? "It is no longer the repository the run was queued for." : repoProblem(read.repo, access.account);
+    if (readProblem) throw refused(readProblem);
+    // A default branch that changed while the run waited is followed: nothing was read yet, so the run starts from the new one,
+    // and the run keeps it as the branch its pull request would sit on.
+    const branch = read.repo.defaultBranch;
+    if (branch !== kit.branch) await db.update(agentRuns).set({ options: { ...run.options, launchKit: { ...kit, branch } } }).where(eq(agentRuns.id, run.id));
+    launchKit = { repo: kit.repo, repoId: kit.repoId!, branch, cloneUrl: `https://github.com/${kit.repo}.git`, token: read.token, outputs: kit.outputs };
   }
   const deployToken = await signToken(secret, isLaunchKit ? "artifact" : "deploy", slug, deployTtl);
   return {
@@ -136,6 +141,7 @@ export async function buildRunnerConfig(
     previewUrl,
     launchKit,
     caps,
+    worker: provider.name === "fake" ? null : { user: tenant.worker },
     ports: { start: tenant.portStart, end: tenant.portEnd },
   };
 }

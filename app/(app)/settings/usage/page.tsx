@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Usage" };
 
 export default async function UsagePage() {
   const viewer = await requireActiveMember();
-  const { allowance, perAgent, recent, lifetimeTokens, hideLifetimeTokens } = await getUsageSummary(await getDb(), viewer.id);
+  const { allowance, perAgent, recent, basisFor, lifetimeTokens, hideLifetimeTokens } = await getUsageSummary(await getDb(), viewer.id);
   const ofMonth = (pool: number) => toMemberPct(pool, allowance.totalPct);
   const weekUsed = ofMonth(allowance.weeklyUsedPct);
   const weekCap = ofMonth(allowance.weeklyCapPct);
@@ -38,8 +38,8 @@ export default async function UsagePage() {
         ) : (
           <ul className="divide-y divide-rule border-y border-rule">
             {perAgent.map((a) => (
-              <li key={a.agent} className="flex items-baseline justify-between gap-4 py-3">
-                <span className="text-[15px] text-ink">{AGENT_LABEL[a.agent]}</span>
+              <li key={a.agent ?? "other"} className="flex items-baseline justify-between gap-4 py-3">
+                <span className="text-[15px] text-ink">{a.agent ? AGENT_LABEL[a.agent] : "Other builds"}</span>
                 <span className="type-meta">
                   {a.runs} {a.runs === 1 ? "run" : "runs"} · {formatPercent(ofMonth(a.usedPct))} of your month
                 </span>
@@ -55,7 +55,7 @@ export default async function UsagePage() {
         ) : (
           <div className="-mx-4 divide-y divide-rule border-y border-rule sm:-mx-6">
             {recent.map((run) => (
-              <RunRow key={run.id} title={run.title ?? run.prompt} status={run.status} usagePct={run.usagePct > 0 ? ofMonth(run.usagePct) : null} timeLabel={shortTime(run.createdAt)} />
+              <RunRow key={run.id} title={run.title ?? run.prompt} status={run.status} usagePct={run.usagePct > 0 ? toMemberPct(run.usagePct, basisFor(run.createdAt)) : null} timeLabel={shortTime(run.createdAt)} />
             ))}
           </div>
         )}

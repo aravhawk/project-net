@@ -171,11 +171,19 @@ describe("repositories and tokens", () => {
     expect(api.calls[1].auth).toMatch(/^Bearer ghs_/);
   });
 
-  it("mints a token for one repository with contents read only", async () => {
-    const api = mockFetch({ "POST /app/installations/5/access_tokens": tokenRoute });
-    const result = await createGithubClient(config, api.fetch).readToken(5, "priya/study-timer");
-    expect(result.expiresAt).toBe("2026-11-19T10:00:00Z");
-    expect(api.calls[0].body).toEqual({ repositories: ["study-timer"], permissions: { contents: "read" } });
+  it("lists every page of shared repositories, past the fifth (#44)", async () => {
+    const repo = (n: number) => ({ id: n, full_name: `priya/r${n}`, name: `r${n}`, owner: { login: "priya" }, description: null, private: false, fork: false, archived: false, default_branch: "main", pushed_at: null, html_url: "https://github.com/priya/r" + n });
+    const api = mockFetch({
+      "POST /app/installations/5/access_tokens": tokenRoute,
+      "GET /installation/repositories": (call) => {
+        const page = Number(new URL(call.url).searchParams.get("page"));
+        const count = page < 8 ? 100 : 37;
+        return { body: { repositories: Array.from({ length: count }, (_, i) => repo(page * 1000 + i)) } };
+      },
+    });
+    const repos = await createGithubClient(config, api.fetch).listRepos(5);
+    expect(repos).toHaveLength(7 * 100 + 37);
+    expect(api.calls.filter((c) => c.url.includes("/installation/repositories"))).toHaveLength(8);
   });
 
   it("answers null when the repository has no README and the text when it does", async () => {
@@ -188,24 +196,32 @@ describe("repositories and tokens", () => {
     expect(await createGithubClient(config, found.fetch).getReadme(5, "priya/a", "main")).toEqual({ path: "readme.md", text: "# hi" });
   });
 
-  describe("listCommits", () => {
-    const repoBody = (over: Record<string, unknown> = {}) => ({ full_name: "priya/study-timer", name: "study-timer", owner: { login: "priya" }, private: false, ...over });
+  describe("listCommits and readToken (#7)", () => {
+    const repoBody = (over: Record<string, unknown> = {}) => ({ id: 7, full_name: "priya/study-timer", name: "study-timer", owner: { login: "priya" }, private: false, fork: false, archived: false, default_branch: "main", description: null, pushed_at: null, html_url: "https://github.com/priya/study-timer", ...over });
     const commit = (sha: string, login: string | null) => ({ sha, html_url: "https://github.com/priya/study-timer/commit/" + sha, author: login ? { login } : null, commit: { message: "Add " + sha + "\n\nbody", author: { date: "2026-11-03T10:00:00Z" } } });
     const routes = (repo: () => { status?: number; body?: unknown }) => ({
       "POST /app/installations/5/access_tokens": tokenRoute,
       "GET /repos/priya/study-timer": repo,
       "GET /repos/priya/study-timer/commits": () => ({ body: [commit("a1", "priya"), commit("b2", "someone"), commit("c3", null)] }),
     });
+    const order = (api: { calls: { url: string }[] }) => api.calls.map((c) => new URL(c.url).pathname);
 
-    it("asks only for the account's own commits and drops any other author's", async () => {
+    it("asks only for the account's own commits and drops any other author's, reading with the installation token", async () => {
       const api = mockFetch(routes(() => ({ body: repoBody() })));
-      const commits = await createGithubClient(config, api.fetch).listCommits(5, "priya/study-timer", 10, "Priya");
-      expect(commits.map((c) => c.sha)).toEqual(["a1"]);
-      expect(commits[0].message).toBe("Add a1");
+      const list = await createGithubClient(config, api.fetch).listCommits(5, "priya/study-timer", 10, "Priya");
+      expect(list.map((c) => c.sha)).toEqual(["a1"]);
+      expect(list[0].message).toBe("Add a1");
       expect(api.calls.at(-1)?.url).toContain("author=Priya");
+      expect(api.calls.at(-1)?.auth).toMatch(/^Bearer ghs_/);
     });
 
-    it("reads nothing when the repository became private, was renamed or is now someone else's", async () => {
+    it("asks GitHub again, with the token, right before the commits are read", async () => {
+      const api = mockFetch(routes(() => ({ body: repoBody() })));
+      await createGithubClient(config, api.fetch).listCommits(5, "priya/study-timer", 10, "priya");
+      expect(order(api)).toEqual(["/app/installations/5/access_tokens", "/repos/priya/study-timer", "/repos/priya/study-timer/commits"]);
+    });
+
+    it("reads nothing when the repository became private, was renamed, is now someone else's, or is no longer shared", async () => {
       for (const body of [repoBody({ private: true }), repoBody({ full_name: "priya/renamed" }), repoBody({ owner: { login: "other" } })]) {
         const api = mockFetch(routes(() => ({ body })));
         expect(await createGithubClient(config, api.fetch).listCommits(5, "priya/study-timer", 10, "priya")).toEqual([]);
@@ -213,18 +229,39 @@ describe("repositories and tokens", () => {
       }
       const gone = mockFetch(routes(() => ({ status: 404 })));
       expect(await createGithubClient(config, gone.fetch).listCommits(5, "priya/study-timer", 10, "priya")).toEqual([]);
+      const unshared = mockFetch({ "POST /app/installations/5/access_tokens": () => ({ status: 422, body: {} }) });
+      expect(await createGithubClient(config, unshared.fetch).listCommits(5, "priya/study-timer", 10, "priya")).toEqual([]);
+      expect(unshared.calls).toHaveLength(1);
     });
 
     it("does not follow a redirect to another repository", async () => {
       const api = mockFetch(routes(() => ({ status: 301, body: {} })));
-      await expect(createGithubClient(config, api.fetch).listCommits(5, "priya/study-timer", 10, "priya")).rejects.toThrow();
+      expect(await createGithubClient(config, api.fetch).listCommits(5, "priya/study-timer", 10, "priya")).toEqual([]);
       expect(api.calls.some((c) => c.url.includes("/commits"))).toBe(false);
+    });
+
+    it("hands out a token for one repository with contents read only, after confirming with that token that it is public", async () => {
+      const api = mockFetch(routes(() => ({ body: repoBody() })));
+      const result = await createGithubClient(config, api.fetch).readToken(5, "priya/study-timer");
+      expect(result).toMatchObject({ expiresAt: "2026-11-19T10:00:00Z", repo: { id: 7, fullName: "priya/study-timer", isPrivate: false, defaultBranch: "main" } });
+      expect(api.calls[0].body).toEqual({ repositories: ["study-timer"], permissions: { contents: "read" } });
+      expect(order(api)).toEqual(["/app/installations/5/access_tokens", "/repos/priya/study-timer"]);
+      expect(api.calls[1].auth).toBe("Bearer " + result!.token);
+    });
+
+    it("hands out no token when the repository turned private after it was checked, was renamed or moved, or is no longer shared", async () => {
+      for (const response of [{ body: repoBody({ private: true }) }, { body: repoBody({ full_name: "priya/renamed" }) }, { status: 301, body: {} }, { status: 404 }]) {
+        const api = mockFetch(routes(() => response));
+        expect(await createGithubClient(config, api.fetch).readToken(5, "priya/study-timer")).toBeNull();
+      }
+      const unshared = mockFetch({ "POST /app/installations/5/access_tokens": () => ({ status: 422, body: {} }) });
+      expect(await createGithubClient(config, unshared.fetch).readToken(5, "priya/study-timer")).toBeNull();
     });
   });
 
   it("explains a refused request without exposing GitHub's own message", async () => {
     const api = mockFetch({ "POST /app/installations/5/access_tokens": () => ({ status: 403, body: { message: "secret detail" } }) });
-    await expect(createGithubClient(config, api.fetch).readToken(5, "priya/a")).rejects.toThrow("Reconnect GitHub");
+    await expect(createGithubClient(config, api.fetch).getReadme(5, "priya/a", "main")).rejects.toThrow("Reconnect GitHub");
   });
 
   it("does not use an unreadable or failed response as proof the repository has no README", async () => {
@@ -367,5 +404,11 @@ describe("getRepo", () => {
     expect(await client.getRepo(5, "priya/a")).toMatchObject({ id: 17, fullName: "priya/a", isPrivate: true, defaultBranch: "trunk", owner: "priya" });
     expect(api.calls[0].body).toEqual({ repositories: ["a"], permissions: { contents: "read" } });
     expect(await client.getRepo(5, "priya/gone")).toBeNull();
+  });
+
+  it("answers null for a repository the installation does not share, so a chosen name can be checked directly (#44)", async () => {
+    const api = mockFetch({ "POST /app/installations/5/access_tokens": () => ({ status: 422, body: { message: "repositories not accessible" } }) });
+    expect(await createGithubClient(config, api.fetch).getRepo(5, "priya/unshared")).toBeNull();
+    expect(api.calls.some((c) => c.url.includes("/repos/"))).toBe(false);
   });
 });

@@ -120,6 +120,41 @@
       "when": 1795156273885,
       "tag": "0016_agents_app_slugs",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795416116291,
+      "tag": "0017_sandbox_limits_verified",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795417062847,
+      "tag": "0018_run_deleting_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795418149102,
+      "tag": "0019_usage_attribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795418987029,
+      "tag": "0020_batch_claims",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795419988583,
+      "tag": "0021_account_maintenance",
+      "breakpoints": true
     }
   ]
 }

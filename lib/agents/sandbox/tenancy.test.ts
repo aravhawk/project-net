@@ -10,10 +10,13 @@ import {
   estimateQueueWait,
   freeSlot,
   planPlacement,
+  LIMITS_EXIT_CODE,
   removeTenantScript,
   runAsTenantCommand,
   stripSudoScript,
+  sudoersPath,
   tenantEnv,
+  verifyTenantLimitsScript,
   type PlacementSandbox,
 } from "./tenancy";
 
@@ -38,7 +41,10 @@ describe("describeTenant", () => {
     const t = describeTenant("0F3A-9C2B-AAAA-bbbb-cccc-dddd-eeee-ffff", 0);
     expect(t.user).toMatch(/^[a-z_][a-z0-9_]{0,31}$/);
     expect(t.home).toBe(`/home/${t.user}`);
-    expect(t.workdir).toBe(`/home/${t.user}/app`);
+    expect(t.worker).toMatch(/^[a-z_][a-z0-9_]{0,31}$/);
+    expect(t.worker).not.toBe(t.user);
+    expect(t.workerHome).toBe(`/home/${t.worker}`);
+    expect(t.workdir).toBe(`/home/${t.worker}/app`);
   });
 
   it("rejects ids and slots that could escape", () => {
@@ -65,23 +71,31 @@ describe("addTenantScript", () => {
     expect(bashSyntaxOk(script)).toBe(true);
   });
 
-  it("creates an unprivileged user with a private home and no sudo", () => {
+  it("creates a controller with a private home and a worker that owns the project, never the other way round", () => {
     expect(script).toContain("set -eu");
-    expect(script).toContain(`useradd --create-home --home-dir '${t.home}' --shell /bin/bash --user-group '${t.user}'`);
+    expect(script).toContain(`useradd --create-home --home-dir '${t.workerHome}' --shell /bin/bash --user-group '${t.worker}'`);
+    expect(script).toContain(`useradd --create-home --home-dir '${t.home}' --shell /bin/bash --user-group --groups '${t.worker}' '${t.user}'`);
     expect(script).toContain(`chmod 700 '${t.home}'`);
-    expect(script).toContain(`install -d -o '${t.user}' -g '${t.user}' -m 700 '${t.workdir}'`);
-    expect(script).not.toMatch(/sudo|wheel|--groups|-G /);
+    expect(script).toContain(`install -d -o '${t.worker}' -g '${t.worker}' -m 2770 '${t.workdir}'`);
+    expect(script).not.toMatch(/wheel|admin/);
+  });
+
+  it("lets the controller become the worker through sudo and nothing else", () => {
+    expect(script).toContain(`printf '%s\\n%s\\n' 'Defaults:${t.user} !authenticate' '${t.user} ALL=(${t.worker}) ALL' > '${sudoersPath(t)}'`);
+    expect(script).toContain(`chmod 0440 '${sudoersPath(t)}'`);
+    expect(script).not.toContain("ALL=(ALL)");
+    expect(script).not.toContain("ALL=(root)");
   });
 
   it("gives the tenant its own copy of the warm npm cache, owned by the tenant", () => {
-    expect(script).toContain(`cp -a '/opt/npm-cache-seed' '${t.home}/.npm' && chown -R '${t.user}:${t.user}' '${t.home}/.npm'`);
+    expect(script).toContain(`cp -a '/opt/npm-cache-seed' '${t.workerHome}/.npm' && chown -R '${t.worker}:${t.worker}' '${t.workerHome}/.npm'`);
   });
 
   it("sets CPU, memory, process and disk limits from the limits given", () => {
     expect(script).toContain("echo '100000 100000' > '/sys/fs/cgroup/pn-" + t.user + "/cpu.max'");
     expect(script).toContain(`echo ${2048 * 1024 * 1024} > '${t.cgroup}/memory.max'`);
     expect(script).toContain(`echo 512 > '${t.cgroup}/pids.max'`);
-    expect(script).toContain(`setquota -u '${t.user}' ${1536 * 1024} ${1536 * 1024} 0 0 /`);
+    expect(script).toContain(`setquota -u '${t.worker}' ${1536 * 1024} ${1536 * 1024} 0 0 /`);
     const smaller = addTenantScript("run-0001-abcd", 0, { ...DEFAULT_TENANT_LIMITS, cpuPercent: 50, memoryMaxMb: 1024 });
     expect(smaller).toContain("echo '50000 100000'");
     expect(smaller).toContain(`echo ${1024 * 1024 * 1024} >`);
@@ -89,6 +103,40 @@ describe("addTenantScript", () => {
 
   it("refuses a tenant id that is not plain", () => {
     expect(() => addTenantScript("x'; reboot; '", 0)).toThrow();
+  });
+});
+
+describe("addTenantScript with strict limits (a tenant joining a used sandbox)", () => {
+  const strict = addTenantScript("run-0001-abcd", 1, DEFAULT_TENANT_LIMITS, { strictLimits: true });
+  const t = describeTenant("run-0001-abcd", 1);
+
+  it("parses as shell and ends with the limits code instead of skipping a limit it cannot set", () => {
+    expect(bashSyntaxOk(strict)).toBe(true);
+    expect(strict).toContain(`echo ${2048 * 1024 * 1024} > '${t.cgroup}/memory.max' || { echo 'a tenant limit could not be set' >&2; exit ${LIMITS_EXIT_CODE}; }`);
+    expect(strict).toContain(`exit ${LIMITS_EXIT_CODE}\nfi`);
+    expect(strict).not.toMatch(/memory\.max'; \} 2>\/dev\/null \|\| true/);
+  });
+
+  it("is the best effort script when strict mode is not asked for", () => {
+    expect(addTenantScript("run-0001-abcd", 1)).toContain(`{ echo ${2048 * 1024 * 1024} > '${t.cgroup}/memory.max'; } 2>/dev/null || true`);
+  });
+});
+
+describe("verifyTenantLimitsScript", () => {
+  const t = describeTenant("run-0001-abcd", 0);
+  const script = verifyTenantLimitsScript("run-0001-abcd", 0);
+
+  it("parses as shell and checks every limit that must be in effect, plus joining the cgroup", () => {
+    expect(bashSyntaxOk(script)).toBe(true);
+    expect(script).toContain("cgroup.subtree_control");
+    expect(script).toContain(`cat '${t.cgroup}/cpu.max'`);
+    expect(script).toContain(`cat '${t.cgroup}/memory.max'`);
+    expect(script).toContain(`cat '${t.cgroup}/pids.max'`);
+    expect(script).toContain("fail membership");
+  });
+
+  it("exits nonzero on a machine without that cgroup", () => {
+    expect(() => execFileSync("bash", ["-c", script], { stdio: "pipe" })).toThrow();
   });
 });
 
@@ -116,7 +164,10 @@ describe("removeTenantScript", () => {
     expect(bashSyntaxOk(script)).toBe(true);
     expect(script.indexOf("pkill -KILL")).toBeLessThan(script.indexOf("userdel"));
     expect(script).toContain(`userdel --remove --force '${t.user}'`);
-    expect(script).toContain(`rm -rf -- '${t.home}'`);
+    expect(script).toContain(`userdel --remove --force '${t.worker}'`);
+    expect(script).toContain(`pkill -KILL -u '${t.worker}'`);
+    expect(script).toContain(`rm -f -- '${sudoersPath(t)}'`);
+    expect(script).toContain(`rm -rf -- '${t.home}' '${t.workerHome}'`);
     expect(script).toContain(`rmdir '${t.cgroup}'`);
   });
 });
@@ -166,7 +217,7 @@ describe("runAsTenantCommand", () => {
       "env",
       "-i",
     ]);
-    expect(argv.slice(-3)).toEqual(["/bin/bash", "-c", `cd '${tenant.workdir}' && npm install`]);
+    expect(argv.slice(-3)).toEqual(["/bin/bash", "-c", `umask 002 && cd '${tenant.workdir}' && npm install`]);
     const env = argv.slice(9, -3);
     expect(env.some((entry) => entry.startsWith("PN_RUN_TOKEN"))).toBe(false);
     expect(env).toContain(`HOME=${tenant.home}`);
@@ -176,7 +227,7 @@ describe("runAsTenantCommand", () => {
   it("keeps a hostile command and hostile values inside single arguments", () => {
     const evil = "x'; touch pwned; echo '";
     const argv = argvOf(runAsTenantCommand(tenant, evil, { env: { EXTRA: "a b; touch pwned" } }));
-    expect(argv.at(-1)).toBe(`cd '${tenant.workdir}' && ${evil}`);
+    expect(argv.at(-1)).toBe(`umask 002 && cd '${tenant.workdir}' && ${evil}`);
     expect(argv).toContain("EXTRA=a b; touch pwned");
     expect(existsSync(path.join(dir, "pwned"))).toBe(false);
   });
@@ -185,7 +236,7 @@ describe("runAsTenantCommand", () => {
     const wrapped = runAsTenantCommand(tenant, "pn-runner run.json", { withRunToken: true });
     const file = `${tenant.home}/.pn-run-token`;
     const argv = argvOf(wrapped);
-    expect(argv.at(-1)).toBe(`cd '${tenant.workdir}' && export PN_RUN_TOKEN="$(cat '${file}')" && rm -f '${file}' && pn-runner run.json`);
+    expect(argv.at(-1)).toBe(`umask 002 && cd '${tenant.workdir}' && export PN_RUN_TOKEN="$(cat '${file}')" && rm -f '${file}' && pn-runner run.json`);
     expect(wrapped).not.toContain("v1.run");
     expect(argv.slice(9, -3).some((entry) => entry.startsWith("PN_RUN_TOKEN"))).toBe(false);
   });
@@ -194,6 +245,21 @@ describe("runAsTenantCommand", () => {
     expect(() => runAsTenantCommand(tenant, "ls", { env: { "A=B; touch pwned #": "x" } })).toThrow(
       /environment variable name/,
     );
+  });
+});
+
+describe("planPlacement and unverified limits", () => {
+  const now = 1_000_000;
+  const box = (id: string, shareable?: boolean): PlacementSandbox => ({ id, expiresAt: now + 55 * 60_000, tenantSlots: [0], shareable });
+
+  it("never joins a sandbox whose limits are not verified, and queues instead", () => {
+    expect(planPlacement({ sandboxes: [box("a", false)], now, capacityError: true })).toBe("queue");
+    expect(planPlacement({ sandboxes: [box("a", false), box("b", true)], now, capacityError: true })).toEqual({ join: "b" });
+    expect(planPlacement({ sandboxes: [box("a")], now, capacityError: true })).toEqual({ join: "a" });
+  });
+
+  it("still counts an unshareable sandbox against the sandbox limit", () => {
+    expect(planPlacement({ sandboxes: [box("a", false)], now, maxSandboxes: 1 })).toBe("queue");
   });
 });
 

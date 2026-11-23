@@ -1,18 +1,19 @@
 import "server-only";
-import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/lib/db";
 import { entries, notificationPrefs, notifications, users } from "@/lib/db/schema";
 import { APP_NAME, APP_URL } from "@/lib/env";
 import { loadMemberRefs } from "@/lib/members/refs";
-import { entryVisibleToRecipient } from "./queries";
+import { entryVisibleToRecipient, parentVisibleToRecipient } from "./queries";
 import { describeNotification, notificationHref, plainSentence } from "./text";
 
 export type Mailer = (m: { to: string; subject: string; text: string; html: string }) => Promise<unknown>;
 
 const WINDOW_DAYS = 14;
 const MAX_LISTED = 15;
-const MAX_MEMBERS_PER_RUN = 200;
+const MEMBERS_PER_PAGE = 200;
+const MAX_PAGES_PER_RUN = 5;
 
 export type DigestLine = { sentence: string; url: string };
 
@@ -72,6 +73,9 @@ export type DigestResult = { considered: number; sent: number; failed: number; s
 /**
  * Send one digest per member with unread, un-emailed notifications, honoring notification_prefs
  * (default daily; weekly digests go out on Mondays UTC; off never). Marks emailed_at after a successful send.
+ * Members are chosen already filtered by what makes them sendable (active, not deleting their account, a digest due
+ * today, something pending) and taken in id order a page at a time, so opt-outs and weekly subscribers on other days never
+ * fill a page, and a member whose send keeps failing cannot hold back the ones after them.
  */
 export async function runDigest(db: Db, send: Mailer, now = new Date()): Promise<DigestResult> {
   const since = new Date(now.getTime() - WINDOW_DAYS * 86400_000);
@@ -86,28 +90,44 @@ export async function runDigest(db: Db, send: Mailer, now = new Date()): Promise
     muted,
     actorOk,
   );
+  const digest = sql<string>`coalesce(${notificationPrefs.emailDigest}, 'daily')`;
+  const dueToday = isMonday ? sql`${digest} in ('daily', 'weekly')` : sql`${digest} = 'daily'`;
+  const sendable = and(eq(users.status, "active"), isNull(users.deletionRequestedAt));
 
-  const members = await db
-    .select({
-      id: users.id,
-      email: users.email,
-      name: users.legalName,
-      digest: sql<string>`coalesce(${notificationPrefs.emailDigest}, 'daily')`,
-    })
-    .from(users)
-    .leftJoin(notificationPrefs, eq(notificationPrefs.userId, users.id))
-    .where(
-      and(
-        eq(users.status, "active"),
-        sql`exists (select 1 from ${notifications} where ${notifications}.user_id = ${users}.id and ${pending})`,
-      ),
-    )
-    .limit(MAX_MEMBERS_PER_RUN);
+  const result: DigestResult = { considered: 0, sent: 0, failed: 0, skipped: 0 };
+  let after: string | null = null;
+  for (let page = 0; page < MAX_PAGES_PER_RUN; page += 1) {
+    const due = await db
+      .select({ id: users.id, email: users.email, name: users.legalName, digest })
+      .from(users)
+      .leftJoin(notificationPrefs, eq(notificationPrefs.userId, users.id))
+      .where(
+        and(
+          sendable,
+          dueToday,
+          after ? gt(users.id, after) : undefined,
+          sql`exists (select 1 from ${notifications} where ${notifications}.user_id = ${users}.id and ${pending})`,
+        ),
+      )
+      .orderBy(asc(users.id))
+      .limit(MEMBERS_PER_PAGE);
+    if (due.length === 0) break;
+    after = due[due.length - 1].id;
+    result.considered += due.length;
+    await sendPage(db, send, due, pending, now, result);
+    if (due.length < MEMBERS_PER_PAGE) break;
+  }
+  return result;
+}
 
-  const due = members.filter((m) => m.digest === "daily" || (m.digest === "weekly" && isMonday));
-  const result: DigestResult = { considered: members.length, sent: 0, failed: 0, skipped: members.length - due.length };
-  if (due.length === 0) return result;
-
+async function sendPage(
+  db: Db,
+  send: Mailer,
+  due: { id: string; email: string; name: string; digest: string }[],
+  pending: SQL | undefined,
+  now: Date,
+  result: DigestResult,
+) {
   const parent = alias(entries, "parent_entry");
   const rows = await db
     .select({
@@ -119,7 +139,7 @@ export async function runDigest(db: Db, send: Mailer, now = new Date()): Promise
     })
     .from(notifications)
     .leftJoin(entries, and(eq(entries.id, notifications.entryId), entryVisibleToRecipient))
-    .leftJoin(parent, eq(parent.id, entries.parentId))
+    .leftJoin(parent, and(eq(parent.id, entries.parentId), parentVisibleToRecipient))
     .where(
       and(
         inArray(
@@ -156,6 +176,15 @@ export async function runDigest(db: Db, send: Mailer, now = new Date()): Promise
         };
       });
     if (lines.length === 0) continue;
+    // The page was chosen a moment ago; a member who asked to delete their account since is not sent anything.
+    const [still] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, m.id), eq(users.status, "active"), isNull(users.deletionRequestedAt)));
+    if (!still) {
+      result.skipped += 1;
+      continue;
+    }
     const mail = composeDigest({
       name: m.name,
       lines: lines.slice(0, MAX_LISTED),
@@ -180,5 +209,4 @@ export async function runDigest(db: Db, send: Mailer, now = new Date()): Promise
       );
     result.sent += 1;
   }
-  return result;
 }

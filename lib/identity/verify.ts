@@ -60,7 +60,7 @@ export async function recordVerification(db: Db, input: RecordVerificationInput)
   try {
     return await db.transaction(async (tx) => {
       const [user] = await tx.select().from(users).where(eq(users.id, input.userId)).for("update");
-      if (!user) throw new UserError("Account not found.", "not_found");
+      if (!user || user.status === "deleted") throw new UserError("Account not found.", "not_found");
       if (user.status === "suspended" || user.status === "banned") {
         throw new UserError("This account can’t add verifications right now.", "not_allowed");
       }
@@ -95,12 +95,28 @@ export async function recordVerification(db: Db, input: RecordVerificationInput)
       if (nameStatus === "unchecked" || nameStatus === "pending") {
         const check = checkName(user.legalName, [providerName]);
         if (check.status === "match") {
-          nameStatus = "auto_ok";
-          await tx.update(users).set({ nameStatus }).where(eq(users.id, user.id));
+          // Only the reviews this match answers: the ones about the current legal name that were opened because no account
+          // matched it. A review for a handle, or one opened by screening the name itself, is a different question.
           await tx
             .update(nameReviews)
             .set({ status: "approved", reviewedAt: new Date() })
-            .where(and(eq(nameReviews.userId, user.id), eq(nameReviews.status, "pending")));
+            .where(
+              and(
+                eq(nameReviews.userId, user.id),
+                eq(nameReviews.status, "pending"),
+                eq(nameReviews.submittedName, user.legalName),
+                inArray(nameReviews.reason, [...MACHINE_REVIEW_REASONS, "name_change"]),
+              ),
+            );
+          const [stillOpen] = await tx
+            .select({ id: nameReviews.id })
+            .from(nameReviews)
+            .where(and(eq(nameReviews.userId, user.id), eq(nameReviews.status, "pending"), eq(nameReviews.submittedName, user.legalName)))
+            .limit(1);
+          if (!stillOpen) {
+            nameStatus = "auto_ok";
+            await tx.update(users).set({ nameStatus }).where(eq(users.id, user.id));
+          }
         } else if (nameStatus === "unchecked") {
           nameStatus = "pending";
           await tx.update(users).set({ nameStatus }).where(eq(users.id, user.id));
@@ -199,7 +215,7 @@ export async function removeVerification(
       await tx.update(users).set({ nameStatus }).where(eq(users.id, userId));
     }
 
-    await audit(tx, userId, "verification.remove", { type: "verification", id: row.id }, { provider: row.provider, handle: row.handle });
+    await audit(tx, userId, "verification.remove", { type: "verification", id: row.id }, { provider: row.provider });
     return { provider: row.provider, remaining: left.length, nameStatus };
   });
 }

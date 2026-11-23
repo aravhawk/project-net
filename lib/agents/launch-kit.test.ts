@@ -84,6 +84,17 @@ describe("startLaunchKit", () => {
     expect(run.options).toEqual({ launchKit: { repo: "dev-account/study-timer", repoId: 1, branch: "main", installationId: 1, outputs: { readme: true, gif: false, cover: true, posts: true } } });
   });
 
+  it("checks the chosen repository directly, so one beyond the first pages of the list can be chosen (#44)", async () => {
+    const user = await connected();
+    const client = fakeGithubClient();
+    const listRepos = vi.fn(async () => []);
+    const run = await startLaunchKit(db, { ...client, listRepos }, user.id, { repo: `${FAKE_ACCOUNT}/study-timer`, outputs: ALL });
+    expect(run.options?.launchKit).toMatchObject({ repo: "dev-account/study-timer", repoId: 1 });
+    expect(listRepos).not.toHaveBeenCalled();
+    await expect(startLaunchKit(db, client, user.id, { repo: "dev-account/study-timer/../x", outputs: ALL })).rejects.toThrow("Choose a repository");
+    await expect(startLaunchKit(db, client, user.id, { repo: "other-person/study-timer", outputs: ALL })).rejects.toThrow("cannot see that repository");
+  });
+
   it("refuses an unusable repository, an unknown one, no outputs and a missing connection", async () => {
     const user = await connected();
     const client = fakeGithubClient();
@@ -211,6 +222,56 @@ describe("reviewing and opening a Launch Kit pull request", () => {
     expect(getReadme).not.toHaveBeenCalled();
     expect(openPullRequest).not.toHaveBeenCalled();
     if (change === "disconnected") expect(getRepo).not.toHaveBeenCalled();
+  });
+
+  describe("when the default branch changed after the run read the repository (#28)", () => {
+    const branchChanged = async () => {
+      const user = await connected();
+      const client = fakeGithubClient();
+      const run = await finishedRun(user.id, client);
+      const repo = (await client.getRepo(1, `${FAKE_ACCOUNT}/study-timer`))!;
+      const getReadme = vi.fn(client.getReadme);
+      const openPullRequest = vi.fn(client.openPullRequest);
+      const github = { ...client, getRepo: vi.fn(async () => ({ ...repo, defaultBranch: "trunk" })), getReadme, openPullRequest };
+      const queuedOthers = async () => (await db.select().from(agentRuns).where(eq(agentRuns.userId, user.id))).filter((r) => r.id !== run.id);
+      return { user, run, github, getReadme, openPullRequest, queuedOthers };
+    };
+
+    it("shows the stored draft with a note and does not compare it with the new branch", async () => {
+      const { run, github, getReadme } = await branchChanged();
+      expect(await loadReadmeComparison(db, github, run, [artifact])).toMatchObject({ before: null, after: artifact.text, unavailable: expect.stringContaining("main to trunk") });
+      expect(getReadme).not.toHaveBeenCalled();
+    });
+
+    it("writes nothing from the old branch: opening the pull request queues one new run on the new branch and opens nothing", async () => {
+      const { user, run, github, getReadme, openPullRequest, queuedOthers } = await branchChanged();
+      await expect(openLaunchKitPullRequest(db, github, user.id, run.id, gif)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("was queued") });
+      const [next] = await queuedOthers();
+      expect(next).toMatchObject({ agent: "launch_kit", status: "queued", repoUrl: run.repoUrl });
+      expect(next.options?.launchKit).toEqual({ ...run.options!.launchKit, branch: "trunk" });
+      const [old] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+      expect(old.options?.launchKit?.regeneratedAs).toBe(next.id);
+      expect(old.prUrl).toBeNull();
+      expect(getReadme).not.toHaveBeenCalled();
+      expect(openPullRequest).not.toHaveBeenCalled();
+
+      await expect(openLaunchKitPullRequest(db, github, user.id, run.id, gif)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("was queued") });
+      expect(await queuedOthers()).toHaveLength(1);
+      expect(await loadReadmeComparison(db, github, { ...run, options: old.options }, [artifact])).toMatchObject({ unavailable: expect.stringContaining("was queued") });
+    });
+
+    it("queues nothing when the new run is refused, and tries again on the next request", async () => {
+      const { user, run, github, queuedOthers } = await branchChanged();
+      const busy = await db.insert(agentRuns).values([{ userId: user.id, agent: "ship_it", prompt: "one", status: "queued" }, { userId: user.id, agent: "ship_it", prompt: "two", status: "queued" }]).returning({ id: agentRuns.id });
+      await expect(openLaunchKitPullRequest(db, github, user.id, run.id, gif)).rejects.toMatchObject({ code: "too_many_active" });
+      const [stillOld] = await db.select().from(agentRuns).where(eq(agentRuns.id, run.id));
+      expect(stillOld.options?.launchKit?.regeneratedAs).toBeUndefined();
+      expect(stillOld.prUrl).toBeNull();
+      await db.update(agentRuns).set({ status: "cancelled" }).where(eq(agentRuns.id, busy[0].id));
+      await db.update(agentRuns).set({ status: "cancelled" }).where(eq(agentRuns.id, busy[1].id));
+      await expect(openLaunchKitPullRequest(db, github, user.id, run.id, gif)).rejects.toMatchObject({ code: "conflict" });
+      expect((await queuedOthers()).filter((r) => r.agent === "launch_kit")).toHaveLength(1);
+    });
   });
 
   it("does not present an outage as a new file or allow the draft to be opened on GitHub", async () => {

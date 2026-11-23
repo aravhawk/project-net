@@ -129,6 +129,21 @@ describe("changeName", () => {
     expect(await db.select().from(nameReviews).where(eq(nameReviews.userId, me.id))).toHaveLength(0);
   });
 
+  it("does not close a pending review of the handle when the name changes (#31)", async () => {
+    const me = await makeUser(db, { legalName: "Ada Byron", nameStatus: "auto_ok" });
+    await db.insert(nameReviews).values([
+      { userId: me.id, submittedName: "@ada_l", reason: "screening" },
+      { userId: me.id, submittedName: "Ada Byron", reason: "name_change" },
+    ]);
+    await changeName(db, me.id, "Ada Lovelace");
+    const rows = await db.select().from(nameReviews).where(eq(nameReviews.userId, me.id));
+    expect(Object.fromEntries(rows.map((r) => [r.submittedName + ":" + r.reason, r.status]))).toMatchObject({
+      "@ada_l:screening": "pending",
+      "Ada Byron:name_change": "rejected",
+      "Ada Lovelace:name_change": "pending",
+    });
+  });
+
   it("limits changes to once every 90 days and never rejects automatically", async () => {
     const me = await makeUser(db, { legalName: "Ada Byron", nameStatus: "auto_ok" });
     await changeName(db, me.id, "Ada Lovelace");

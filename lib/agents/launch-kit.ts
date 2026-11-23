@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { posix } from "node:path";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db, DbOrTx } from "@/lib/db";
 import { agentRuns, githubInstallations, githubRevocations, users, type AgentRun, type GithubInstallation } from "@/lib/db/schema";
 import { getSessionSecret } from "@/lib/env";
@@ -17,6 +17,8 @@ import { signToken } from "./signing";
 
 export type LaunchKitOutputs = { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
 export const OUTPUT_KEYS = ["readme", "gif", "cover", "posts"] as const;
+
+const REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.+$)[A-Za-z0-9._-]+$/;
 
 export type RepoChoice = GithubRepo & { eligible: boolean; reason: string | null };
 
@@ -113,23 +115,29 @@ export async function startLaunchKit(
   if (!OUTPUT_KEYS.some((k) => input.outputs[k])) throw new UserError("Choose at least one thing to make.", "invalid");
   const connection = await getConnection(db, userId);
   if (!connection) throw new UserError("Connect GitHub first.", "invalid");
-  const choice = (await client.listRepos(connection.installationId)).find((r) => r.fullName === input.repo);
-  if (!choice || !Number.isSafeInteger(choice.id) || choice.id <= 0) throw new UserError("Project Network cannot see that repository. Choose one you shared with it.", "invalid");
+  if (!REPO_NAME.test(input.repo)) throw new UserError("Choose a repository from the list.", "invalid");
+  const choice = await client.getRepo(connection.installationId, input.repo);
+  if (!choice || choice.fullName.toLowerCase() !== input.repo.toLowerCase() || !Number.isSafeInteger(choice.id) || choice.id <= 0) throw new UserError("Project Network cannot see that repository. Choose one you shared with it.", "invalid");
   const problem = repoProblem(choice, connection.accountLogin);
   if (problem) throw new UserError(problem, "invalid");
+  return queueRun(db, userId, choice, connection.installationId, input.outputs, input.offPeak);
+}
+
+/** Queues a Launch Kit run that reads `repo` on its default branch as it is now. */
+function queueRun(db: Db, userId: string, repo: GithubRepo, installationId: number, outputs: LaunchKitOutputs, offPeak?: boolean): Promise<AgentRun> {
   return createRun(db, userId, {
     agent: "launch_kit",
-    prompt: `Launch Kit for ${choice.fullName}`,
-    title: `Launch Kit: ${choice.fullName}`,
-    repoUrl: choice.htmlUrl,
-    offPeak: input.offPeak,
+    prompt: `Launch Kit for ${repo.fullName}`,
+    title: `Launch Kit: ${repo.fullName}`,
+    repoUrl: repo.htmlUrl,
+    offPeak,
     options: {
       launchKit: {
-        repo: choice.fullName,
-        repoId: choice.id,
-        branch: choice.defaultBranch,
-        installationId: connection.installationId,
-        outputs: { readme: input.outputs.readme, gif: input.outputs.gif, cover: input.outputs.cover, posts: input.outputs.posts },
+        repo: repo.fullName,
+        repoId: repo.id,
+        branch: repo.defaultBranch,
+        installationId,
+        outputs: { readme: outputs.readme, gif: outputs.gif, cover: outputs.cover, posts: outputs.posts },
       },
     },
   });
@@ -176,22 +184,57 @@ export async function loadArtifacts(db: DbOrTx, runId: string): Promise<Artifact
 
 type LaunchKitOptions = NonNullable<NonNullable<AgentRun["options"]>["launchKit"]>;
 
+export type RepoCheck = { problem: string; repo: null; account: null } | { problem: null; repo: GithubRepo; account: string };
+
 /**
  * Asks GitHub, right now, whether the run's repository is still one Launch Kit may touch: the member's connection is the
  * one the run used, the repository is still visible to the installation under the same name, and it is still public, the
- * member's own, not a fork and not archived. Answers the reason when it is not, null when it is. A GitHub outage throws a
- * `UserError`: no answer is not a yes. A repository can change after the run was queued or finished, and an installation can
- * still reach it after it went private, so every read of the repository and every write waits for this.
+ * member's own, not a fork and not archived. `problem` is the reason when it is not; otherwise the repository as GitHub
+ * describes it now comes back, with its default branch (which may differ from the run's, see `retargetNote`). A GitHub outage
+ * throws a `UserError`: no answer is not a yes. A repository can change after the run was queued or finished, and an
+ * installation can still reach it after it went private, so every write waits for this, and so does the token that lets
+ * the sandbox read it (`buildRunnerConfig` asks again through `readToken`, which checks with the new token).
  */
-export async function checkRepoAccess(db: DbOrTx, client: GithubClient, userId: string, options: LaunchKitOptions): Promise<string | null> {
+export async function checkRepoAccess(db: DbOrTx, client: GithubClient, userId: string, options: LaunchKitOptions): Promise<RepoCheck> {
+  const refused = (problem: string): RepoCheck => ({ problem, repo: null, account: null });
   const connection = await getConnection(db, userId);
-  if (!connection || connection.installationId !== options.installationId) return "Connect GitHub again.";
-  if (!Number.isSafeInteger(options.repoId) || !options.repoId) return "Start a new run to verify the repository.";
+  if (!connection || connection.installationId !== options.installationId) return refused("Connect GitHub again.");
+  if (!Number.isSafeInteger(options.repoId) || !options.repoId) return refused("Start a new run to verify the repository.");
   const current = await client.getRepo(options.installationId, options.repo);
   if (!current || current.id !== options.repoId || current.fullName.toLowerCase() !== options.repo.toLowerCase()) {
-    return "Project Network can no longer see that repository.";
+    return refused("Project Network can no longer see that repository.");
   }
-  return repoProblem(current, connection.accountLogin);
+  const problem = repoProblem(current, connection.accountLogin);
+  return problem ? refused(problem) : { problem: null, repo: current, account: connection.accountLogin };
+}
+
+/** What the run page says when the default branch is no longer the one the run read: its README was written from the old branch's files. */
+const retargetNote = (options: LaunchKitOptions, now: string) => {
+  const stale = `The default branch changed from ${options.branch} to ${now} after this run read the repository, so the README it wrote from the files of ${options.branch} will not be used.`;
+  return options.regeneratedAs ? `${stale} A new run on ${now} was queued to write it again; find it in your build list.` : `${stale} Opening the pull request queues a new run on ${now} to write it again, and you review that README before anything is opened.`;
+};
+
+/**
+ * The default branch changed after the run read the repository, so the README it wrote comes from files that are no longer the
+ * ones the pull request would sit on, and nothing written from them may be applied. A README is written by a model and cannot
+ * be redone in place: a new run reads the new default branch and writes it again, once (the old run remembers it in
+ * `regeneratedAs`, claimed before the run is created so a double click queues one), and the member reviews that run's preview
+ * before a pull request is opened against the new branch. A run that is refused (usage spent, too many builds) releases the claim.
+ */
+async function regenerateOnNewBranch(db: Db, run: AgentRun, options: LaunchKitOptions, repo: GithubRepo): Promise<void> {
+  const claimed = await db
+    .update(agentRuns)
+    .set({ options: sql`jsonb_set(${agentRuns.options}, '{launchKit,regeneratedAs}', '"pending"'::jsonb)` })
+    .where(and(eq(agentRuns.id, run.id), sql`${agentRuns.options} -> 'launchKit' ->> 'regeneratedAs' is null`))
+    .returning({ id: agentRuns.id });
+  if (claimed.length === 0) return;
+  try {
+    const next = await queueRun(db, run.userId, repo, options.installationId, options.outputs);
+    await db.update(agentRuns).set({ options: sql`jsonb_set(${agentRuns.options}, '{launchKit,regeneratedAs}', to_jsonb(${next.id}::text))` }).where(eq(agentRuns.id, run.id));
+  } catch (err) {
+    await db.update(agentRuns).set({ options: sql`${agentRuns.options} #- '{launchKit,regeneratedAs}'` }).where(eq(agentRuns.id, run.id));
+    throw err;
+  }
 }
 
 export type ReadmeComparison = {
@@ -221,8 +264,9 @@ export async function loadReadmeComparison(db: DbOrTx, client: GithubClient | nu
   const draft = (unavailable: string): ReadmeComparison => ({ path: "README.md", before: null, after, unavailable });
   if (!client) return draft("GitHub is unavailable. You can still review the stored draft.");
   try {
-    const problem = await checkRepoAccess(db, client, run.userId, options);
-    if (problem) return draft(`The repository can no longer be used: ${problem}`);
+    const access = await checkRepoAccess(db, client, run.userId, options);
+    if (access.problem !== null) return draft(`The repository can no longer be used: ${access.problem}`);
+    if (access.repo.defaultBranch !== options.branch) return draft(retargetNote(options, access.repo.defaultBranch));
     const current = await client.getReadme(options.installationId, options.repo, options.branch);
     const path = readmeTarget(current?.path);
     return { path, before: current?.text ?? null, after: placeDemoLink(after, path) };
@@ -295,8 +339,12 @@ export async function openLaunchKitPullRequest(
   if (!claimed) throw new UserError("The pull request is already being opened.", "conflict");
   try {
     const unavailable = () => new UserError("GitHub could not be reached, so the pull request was not opened. Reload the run page and try again.", "unavailable");
-    const problem = await checkRepoAccess(db, client, userId, options).catch(() => { throw unavailable(); });
-    if (problem) throw new UserError(`The pull request was not opened. ${problem}`, "invalid");
+    const access = await checkRepoAccess(db, client, userId, options).catch(() => { throw unavailable(); });
+    if (access.problem !== null) throw new UserError(`The pull request was not opened. ${access.problem}`, "invalid");
+    if (access.repo.defaultBranch !== options.branch) {
+      await regenerateOnNewBranch(db, run, options, access.repo);
+      throw new UserError(`The pull request was not opened. ${retargetNote({ ...options, regeneratedAs: "queued" }, access.repo.defaultBranch)}`, "conflict");
+    }
     const branch = `pn/launch-kit-${run.id.slice(0, 8)}`;
     if (run.prUrl) {
       const recovered = await client.findOpenPullRequest?.({ installationId: options.installationId, repo: options.repo, baseBranch: options.branch, branch });

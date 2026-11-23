@@ -26,6 +26,8 @@ type ClerkUserData = {
   primary_email_address_id: string | null;
   email_addresses: ClerkEmail[];
   public_metadata?: Record<string, unknown> | null;
+  /** Milliseconds since the epoch, as Clerk sends it: orders updates to the same user. */
+  updated_at?: number;
 };
 
 /** The primary email address, only when Clerk has verified it. Lowercased. */
@@ -73,30 +75,48 @@ async function onUserCreated(db: Db, data: ClerkUserData, deps: ClerkWebhookDeps
   return { handled: true, action: "deleted_unmatched" };
 }
 
+/**
+ * Applies a Clerk email change. The member row is locked and read again inside the transaction, so a change that arrives
+ * while the account is being erased finds a tombstone (or a different identity) and writes nothing, and only an update
+ * newer than the last one applied counts: Clerk's `updated_at` is kept, so two changes delivered out of order leave the
+ * newer address, not the older one.
+ */
 async function onUserUpdated(db: Db, data: ClerkUserData): Promise<WebhookOutcome> {
-  const [row] = await db.select().from(users).where(eq(users.identityId, data.id)).limit(1);
-  if (!row || row.status === "deleted") return { handled: false, action: "ignored_unlinked" };
   const email = primaryVerifiedEmail(data);
-  if (!email) return { handled: false, action: "ignored_no_verified_email" };
-  if (email === row.email) return { handled: true, action: "unchanged" };
+  const revision = typeof data.updated_at === "number" ? data.updated_at : null;
+  return db.transaction(async (tx) => {
+    const [found] = await tx.select({ id: users.id }).from(users).where(eq(users.identityId, data.id)).limit(1);
+    if (!found) return { handled: false, action: "ignored_unlinked" };
+    const [row] = await tx.select().from(users).where(eq(users.id, found.id)).for("update");
+    if (!row || row.status === "deleted" || row.identityId !== data.id) return { handled: false, action: "ignored_unlinked" };
+    if (!email) return { handled: false, action: "ignored_no_verified_email" };
+    if (revision !== null && row.clerkRevision !== null && revision <= row.clerkRevision) return { handled: true, action: "ignored_stale" };
+    const seen = revision === null ? {} : { clerkRevision: revision };
+    if (email === row.email) {
+      if (revision !== null) await tx.update(users).set(seen).where(eq(users.id, row.id));
+      return { handled: true, action: "unchanged" };
+    }
 
-  const [clash] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, email), ne(users.id, row.id))).limit(1);
-  if (clash) {
-    // Emails are unique. Do not apply it and do not name the other account.
-    await audit(db, row.id, "user.email_sync_conflict", { type: "user", id: row.id }, {});
-    return { handled: true, action: "email_conflict" };
-  }
-  try {
-    await db.update(users).set({ email }).where(eq(users.id, row.id));
-  } catch (err) {
-    if (isUniqueViolation(err)) {
-      await audit(db, row.id, "user.email_sync_conflict", { type: "user", id: row.id }, {});
+    const [clash] = await tx.select({ id: users.id }).from(users).where(and(eq(users.email, email), ne(users.id, row.id))).limit(1);
+    if (clash) {
+      // Emails are unique. Do not apply it and do not name the other account.
+      await audit(tx, row.id, "user.email_sync_conflict", { type: "user", id: row.id }, {});
       return { handled: true, action: "email_conflict" };
     }
-    throw err;
-  }
-  await audit(db, row.id, "user.email_sync", { type: "user", id: row.id }, { from: row.email, to: email });
-  return { handled: true, action: "email_synced" };
+    try {
+      await tx.transaction(async (inner) => {
+        await inner.update(users).set({ email, ...seen }).where(eq(users.id, row.id));
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        await audit(tx, row.id, "user.email_sync_conflict", { type: "user", id: row.id }, {});
+        return { handled: true, action: "email_conflict" };
+      }
+      throw err;
+    }
+    await audit(tx, row.id, "user.email_sync", { type: "user", id: row.id }, { from: row.email, to: email });
+    return { handled: true, action: "email_synced" };
+  });
 }
 
 async function onUserDeleted(db: Db, clerkUserId: string | undefined): Promise<WebhookOutcome> {

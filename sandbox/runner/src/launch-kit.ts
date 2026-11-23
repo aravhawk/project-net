@@ -4,7 +4,7 @@ import type { AgentEvent, ArtifactType, PlanStep } from "../../../lib/agents/eve
 import { boundedUnifiedDiff } from "../../../lib/agents/replay/diff";
 import { uploadArtifact } from "./artifacts";
 import { bucketCommits, CHART_SIZE, chartWindowStart, drawChart, hasEnoughHistory, readCommitDates } from "./chart";
-import { assertHasFiles, CloneError, cloneRepository, fetchRecentHistory } from "./clone";
+import { assertHasFiles, CloneError, cloneRepository, confirmRepositoryPublic, fetchRecentHistory, RepositoryChanged } from "./clone";
 import { cleanCopy, clip } from "./copy";
 import { DEMO_PLAN_FILE, parseDemoPlan, recordFrames } from "./demo";
 import { runCommand } from "./exec";
@@ -29,6 +29,8 @@ export type LaunchKitDeps = RunDeps & {
   runToken: string;
   /** A local repository to clone instead of GitHub. For tests only: the address rule is still checked. */
   cloneSource?: string;
+  /** Replaces the check that the repository is still public, made before each git command that holds the token. Without it, a run that clones from `cloneSource` makes none. For tests only. */
+  confirmPublic?: () => Promise<void>;
   /** Overrides where Playwright is found (null for not installed). */
   playwrightPath?: string | null;
 };
@@ -80,7 +82,10 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
   const { outputs } = kit;
   const secrets = [kit.token, deps.config.deployToken, deps.runToken];
   const emit = (event: AgentEvent) => deps.emit(scrubEvent(event, secrets));
-  const exec = deps.exec ?? runCommand;
+  const exec = deps.exec ?? deps.worker?.exec ?? runCommand;
+  /** Git commands that carry the repository token run as the runner, never as the worker whose files they read. */
+  const tokenExec = deps.worker ? runCommand : exec;
+  const confirm = deps.confirmPublic ?? (deps.cloneSource ? undefined : () => confirmRepositoryPublic({ repo: kit.repo, repoId: kit.repoId, token: kit.token, fetch: deps.fetch }));
   const now = deps.now ?? Date.now;
   const ctx: Ctx = { ...deps, emit, exec, now, counter: { n: 0 } };
   const repoDir = path.join(deps.cwd, "repo");
@@ -164,7 +169,7 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
 
     begin(READ, "Reading the repository");
     await step(ctx, { kind: "git", label: "Clone the repository", detail: kit.cloneUrl }, async () => {
-      await cloneRepository({ repo: kit.repo, branch: kit.branch, cloneUrl: kit.cloneUrl, token: kit.token, dest: repoDir, exec, localSource: deps.cloneSource, secrets });
+      await cloneRepository({ repo: kit.repo, branch: kit.branch, cloneUrl: kit.cloneUrl, token: kit.token, dest: repoDir, exec: tokenExec, confirm, localSource: deps.cloneSource, secrets });
       await assertHasFiles(repoDir, exec);
     });
     await mkdir(scratch, { recursive: true });
@@ -189,10 +194,10 @@ export async function runLaunchKit(deps: LaunchKitDeps): Promise<boolean> {
       const since = chartWindowStart(chartNow);
       let enough = false;
       try {
-        const recent = await fetchRecentHistory({ branch: kit.branch, token: kit.token, repoDir, since, exec, localSource: Boolean(deps.cloneSource), timeoutMs: Math.max(1, Math.min(CHART_HISTORY_TIMEOUT_MS, guard.remainingMs())), secrets });
+        const recent = await fetchRecentHistory({ branch: kit.branch, token: kit.token, repoDir, since, exec: tokenExec, confirm, localSource: Boolean(deps.cloneSource), remoteUrl: deps.cloneSource ? `file://${path.resolve(deps.cloneSource)}` : kit.cloneUrl, timeoutMs: Math.max(1, Math.min(CHART_HISTORY_TIMEOUT_MS, guard.remainingMs())), secrets });
         enough = recent && hasEnoughHistory(bucketCommits(await readCommitDates(exec, repoDir, since), chartNow));
       } catch (err) {
-        if (!(err instanceof CloneError)) throw err;
+        if (!(err instanceof CloneError) || err instanceof RepositoryChanged) throw err;
         skip("the commits chart", "the commit history could not be read");
       }
       if (!enough) drop(CHART);

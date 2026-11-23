@@ -7,7 +7,7 @@ import { agentEventBatches, agentEvents, agentRequests, agentRuns, appSlugs, use
 import { getAllowance } from "./ledger";
 import { authorizeRequest, poolIsBusy, recordRequest } from "./metering";
 import type { AgentEvent } from "./events";
-import { cancelRun, createRun, deleteRun, getQueueInfo, getRun, ingestEvents, readEvents } from "./runs";
+import { cancelRun, createRun, deleteRun, finishPendingRunDeletions, getQueueInfo, getRun, ingestEvents, listRuns, readEvents } from "./runs";
 
 let db: Db;
 beforeEach(async () => {
@@ -38,6 +38,55 @@ describe("createRun", () => {
     const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer", offPeak: true }, PEAK);
     expect(run.peak).toBe(true);
     expect(run.scheduledFor?.toISOString()).toBe("2026-11-17T10:00:00.000Z");
+  });
+
+  it("keeps the off-peak choice on the run, so a retry can keep it (#41)", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer", offPeak: true }, PEAK);
+    expect(run.options).toMatchObject({ offPeak: true });
+    const plain = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer" }, PEAK);
+    expect(plain.options).toBeNull();
+  });
+
+  it("refuses a member who has asked to delete their account (#16)", async () => {
+    const user = await makeUser(db);
+    await db.update(users).set({ deletionRequestedAt: OFF_PEAK }).where(eq(users.id, user.id));
+    await expect(createRun(db, user.id, { agent: "ship_it", prompt: "a timer" }, OFF_PEAK)).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  describe("a change to a finished app (#5, #12)", () => {
+    async function finished(userId: string, slug = "study-timer") {
+      const run = await createRun(db, userId, { agent: "ship_it", prompt: "a study timer", appSlug: slug }, OFF_PEAK);
+      await db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, run.id));
+      return run;
+    }
+
+    it("binds the change to the app's address when it is queued", async () => {
+      const user = await makeUser(db);
+      const parent = await finished(user.id);
+      const edit = await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: parent.id }, OFF_PEAK);
+      expect(edit.appSlug).toBe("study-timer");
+    });
+
+    it("lets only one change to an app wait or run at a time, however many are submitted at once", async () => {
+      const user = await makeUser(db);
+      const parent = await finished(user.id);
+      const results = await Promise.all(
+        [1, 2, 3].map((n) => createRun(db, user.id, { agent: "ship_it", prompt: `change number ${n}`, parentRunId: parent.id }, OFF_PEAK).then(() => "ok", (err: { code?: string }) => err.code)),
+      );
+      expect(results.filter((r) => r === "ok")).toHaveLength(1);
+      expect(results.filter((r) => r === "too_many_active")).toHaveLength(2);
+    });
+
+    it("refuses a parent that is not finished, not the member's, not a build, or has no address of theirs", async () => {
+      const [user, other] = [await makeUser(db), await makeUser(db)];
+      const queued = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer" }, OFF_PEAK);
+      await expect(createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: queued.id }, OFF_PEAK)).rejects.toMatchObject({ code: "invalid" });
+      const parent = await finished(user.id, "my-timer");
+      await expect(createRun(db, other.id, { agent: "ship_it", prompt: "make it red", parentRunId: parent.id }, OFF_PEAK)).rejects.toMatchObject({ code: "invalid" });
+      await db.update(appSlugs).set({ userId: other.id }).where(eq(appSlugs.slug, "my-timer"));
+      await expect(createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: parent.id }, OFF_PEAK)).rejects.toMatchObject({ code: "forbidden" });
+    });
   });
 
   it("refuses empty prompts, inactive members and a third active run", async () => {
@@ -126,19 +175,62 @@ describe("deleteRun", () => {
     expect(slug.releasedAt).toEqual(OFF_PEAK);
   });
 
-  it("refuses a build that is still going, one of another member, and changes nothing when the Worker fails", async () => {
+  it("refuses a build that is still going and one of another member", async () => {
     const [owner, other] = [await makeUser(db), await makeUser(db)];
     const running = await startRun(owner.id);
     await expect(deleteRun(db, owner.id, running.id, async () => undefined)).rejects.toMatchObject({ code: "invalid" });
     const done = await finishedApp(owner.id, "kept-app");
     await expect(deleteRun(db, other.id, done.id, async () => undefined)).rejects.toMatchObject({ code: "not_found" });
+    expect(await getRun(db, owner.id, done.id)).not.toBeNull();
+  });
+
+  it("reserves the deletion before wiping: when the Worker fails the build is hidden and cannot be changed, and the retry finishes it (#3)", async () => {
+    const owner = await makeUser(db);
+    const done = await finishedApp(owner.id, "kept-app");
     await expect(
       deleteRun(db, owner.id, done.id, async () => {
         throw new Error("Worker down");
       }),
     ).rejects.toThrow("Worker down");
-    expect(await getRun(db, owner.id, done.id)).not.toBeNull();
+    expect(await getRun(db, owner.id, done.id)).toBeNull();
+    expect(await listRuns(db, owner.id)).toHaveLength(0);
     expect(await db.select().from(agentEvents)).toHaveLength(1);
+    await expect(createRun(db, owner.id, { agent: "ship_it", prompt: "make it red", parentRunId: done.id }, OFF_PEAK)).rejects.toMatchObject({ code: "invalid" });
+    const [slug] = await db.select().from(appSlugs).where(eq(appSlugs.slug, "kept-app"));
+    expect(slug.releasedAt).toBeNull();
+
+    const wiped: string[] = [];
+    expect(await finishPendingRunDeletions(db, async (s) => void wiped.push(s), OFF_PEAK)).toEqual({ finished: 1, failed: 0 });
+    expect(wiped).toEqual(["kept-app"]);
+    expect(await db.select().from(agentRuns)).toHaveLength(0);
+    expect(await db.select().from(agentEvents)).toHaveLength(0);
+    const [released] = await db.select().from(appSlugs).where(eq(appSlugs.slug, "kept-app"));
+    expect(released).toMatchObject({ userId: null, releasedAt: OFF_PEAK });
+  });
+
+  it("does not wipe an app while a queued change to it exists (#12)", async () => {
+    const owner = await makeUser(db);
+    const done = await finishedApp(owner.id, "kept-app");
+    const edit = await createRun(db, owner.id, { agent: "ship_it", prompt: "make it red", parentRunId: done.id }, OFF_PEAK);
+    expect(edit.appSlug).toBe("kept-app");
+    const deleted: string[] = [];
+    await expect(deleteRun(db, owner.id, done.id, async (s) => void deleted.push(s))).rejects.toMatchObject({ code: "invalid" });
+    expect(deleted).toEqual([]);
+    expect(await getRun(db, owner.id, done.id)).not.toBeNull();
+  });
+
+  it("never wipes an app whose address the registry gives to another member, and derives a Launch Kit artifact from its run id (#4)", async () => {
+    const [owner, other] = [await makeUser(db), await makeUser(db)];
+    const mine = await finishedApp(owner.id, "shared-name");
+    await db.update(appSlugs).set({ userId: other.id, runId: null }).where(eq(appSlugs.slug, "shared-name"));
+    const deleted: string[] = [];
+    await deleteRun(db, owner.id, mine.id, async (s) => void deleted.push(s), OFF_PEAK);
+    expect(deleted).toEqual([]);
+    expect(await db.select().from(appSlugs)).toMatchObject([{ slug: "shared-name", userId: other.id, releasedAt: null }]);
+
+    const [kit] = await db.insert(agentRuns).values({ userId: owner.id, agent: "launch_kit", prompt: "kit", status: "done", appSlug: "someone-elses" }).returning();
+    await deleteRun(db, owner.id, kit.id, async (s) => void deleted.push(s), OFF_PEAK);
+    expect(deleted).toEqual([`lk-${kit.id.replaceAll("-", "")}`]);
   });
 
   it("refuses a run that still holds a place in a sandbox", async () => {
@@ -295,6 +387,17 @@ describe("events", () => {
     expect((await readEvents(db, run.id)).map((e) => e.seq)).toHaveLength(8);
   });
 
+  it("tells a sender repeating its own batch from another sender sending the same batch (#25)", async () => {
+    const user = await makeUser(db);
+    const run = await startRun(user.id);
+    const batch: AgentEvent[] = [{ kind: "status", verb: "Drafting" }];
+    expect(await ingestEvents(db, run.id, batch, new Date(), "portfolio-start", "attempt-aaaa")).toEqual({ accepted: 1, finished: false });
+    expect(await ingestEvents(db, run.id, batch, new Date(), "portfolio-start", "attempt-aaaa")).toEqual({ accepted: 0, finished: false });
+    expect(await ingestEvents(db, run.id, batch, new Date(), "portfolio-start", "attempt-bbbb")).toEqual({ accepted: 0, finished: false, duplicate: true });
+    expect(await ingestEvents(db, run.id, batch, new Date(), "portfolio-start")).toEqual({ accepted: 0, finished: false, duplicate: true });
+    expect((await readEvents(db, run.id)).map((e) => e.seq)).toEqual([1]);
+  });
+
   describe("per-run bounds", () => {
     const failedWith = { status: "failed", error: "The build went past its limits and was stopped." };
 
@@ -365,5 +468,22 @@ describe("queue info", () => {
     expect(info).toMatchObject({ position: 2, highLoad: false });
     expect(info?.estimatedStartAt.getTime()).toBe(OFF_PEAK.getTime());
     expect(await getQueueInfo(db, { ...first, status: "running" }, OFF_PEAK)).toBeNull();
+  });
+
+  it("counts only work that can run ahead: due sandbox builds, and places actually held in a sandbox (#40)", async () => {
+    const [a, b, c, d] = [await makeUser(db), await makeUser(db), await makeUser(db), await makeUser(db)];
+    const waiting = await createRun(db, a.id, { agent: "ship_it", prompt: "waits for off-peak", offPeak: true }, PEAK);
+    const portfolio = await db.insert(agentRuns).values({ userId: b.id, agent: "portfolio", prompt: "draft", queuedAt: new Date(OFF_PEAK.getTime() + 500) }).returning();
+    const asleep = await db.insert(agentRuns).values({ userId: c.id, agent: "ship_it", prompt: "asleep", scheduledFor: new Date(OFF_PEAK.getTime() + 3600_000), queuedAt: new Date(OFF_PEAK.getTime() + 600) }).returning();
+    const mine = await createRun(db, d.id, { agent: "ship_it", prompt: "mine" }, new Date(OFF_PEAK.getTime() + 1000));
+    await db.update(agentRuns).set({ scheduledFor: new Date(OFF_PEAK.getTime() + 3600_000) }).where(eq(agentRuns.id, waiting.id));
+    expect(portfolio).toHaveLength(1);
+    expect(asleep).toHaveLength(1);
+    expect((await getQueueInfo(db, mine, OFF_PEAK))?.position).toBe(1);
+
+    const [running] = await db.insert(agentRuns).values({ userId: a.id, agent: "ship_it", prompt: "running", status: "running" }).returning();
+    expect(running.sandboxRowId).toBeNull();
+    for (let i = 0; i < 20; i += 1) await db.insert(agentRuns).values({ userId: a.id, agent: "portfolio", prompt: "draft", status: "running" });
+    expect((await getQueueInfo(db, mine, OFF_PEAK))?.highLoad).toBe(false);
   });
 });
