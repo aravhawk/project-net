@@ -11,11 +11,16 @@
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{2,38}$/;
 export const SLUG_MAX_LENGTH = 39;
 
-/** How long a name freed by a deleted app or account is held before someone else may take it. */
-export const SLUG_HOLD_DAYS = 30;
-
-/** Launch Kit artifact slugs start with this (`launchKitSlug` in lib/agents/runner-launch.ts); an app slug never does. */
+/** Launch Kit artifact slugs start with this (`launchKitSlug`); an app slug never does. */
 export const LAUNCH_KIT_SLUG_PREFIX = "lk-";
+
+/**
+ * The artifact address of a Launch Kit run: `lk-` and the whole run id without its hyphens, 35 characters. The address is
+ * both the storage path and the subject of the run's tokens, so it must be unique per run; a shorter prefix of the id would
+ * let two runs share files. It is a namespace of its own: readable app addresses can never start with `lk-`, so the two never
+ * collide, and Launch Kit addresses have no `app_slugs` row.
+ */
+export const launchKitSlug = (runId: string): string => `${LAUNCH_KIT_SLUG_PREFIX}${runId.replaceAll("-", "")}`;
 
 /**
  * Names an app may not take, because they are, or could become, something else on joinpn.com or the Worker.

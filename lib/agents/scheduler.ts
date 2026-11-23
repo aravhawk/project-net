@@ -2,23 +2,26 @@ import "server-only";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { agentRuns, agentSandboxes, users, type AgentRun } from "@/lib/db/schema";
-import { poolIsBusy } from "./metering";
+import { memberMayBuild, poolIsBusy } from "./metering";
+import { isVersionPublished } from "./apps-client";
+import { appAddress } from "./runner-launch";
 import { MAX_SANDBOXES, MAX_TENANTS_PER_SANDBOX, MIN_JOIN_REMAINING_MS, RUN_TOKEN_TTL_SECONDS, SANDBOX_LIFETIME_MS } from "./limits";
-import { ingestEvents } from "./runs";
+import { ingestEvents, SANDBOX_AGENTS } from "./runs";
 import { getAgentProxySecret } from "./env";
 import { buildRunnerConfig, claimSlug, runDeadlineMinutes, RunRefused } from "./runner-launch";
 import { signToken } from "./signing";
 import { addTenantScript, DEFAULT_TENANT_LIMITS, describeTenant, freeSlot, LIMITS_EXIT_CODE, planPlacement, removeTenantScript, runAsTenantCommand, runTokenPath, verifyTenantLimitsScript } from "./sandbox/tenancy";
 import type { SandboxProvider } from "./sandbox/types";
 
-/** The kinds of run that execute in a sandbox. Portfolio and recaps run in the LLM proxy Worker with no sandbox. */
-export const SANDBOX_AGENTS: AgentRun["agent"][] = ["ship_it", "remix", "launch_kit"];
+export { SANDBOX_AGENTS };
 
 export type SchedulerDeps = {
   provider: SandboxProvider;
   now?: () => Date;
   mintRunToken?: (runId: string) => Promise<string>;
   proxyUrl?: string;
+  /** Whether the apps Worker holds this version of an app as live. Defaults to a signed request to the Worker. */
+  isPublished?: (slug: string, version: string) => Promise<boolean>;
 };
 
 export { runDeadlineMinutes };
@@ -49,7 +52,11 @@ export async function dispatchQueuedRuns(db: Db, deps: SchedulerDeps | Promise<S
   return { started };
 }
 
-/** Cancels queued runs whose owner is no longer active (suspended, banned or deleted), so they never start and never hold up the runs behind them. */
+/**
+ * Cancels queued runs whose owner is no longer active (suspended, banned or deleted), so they never start and never hold up the
+ * runs behind them. A member who asked to delete their account keeps the runs queued but they are never claimed
+ * (`claimNext`), the same rule model calls already follow (`memberMayBuild`); the purge removes them with the account.
+ */
 async function cancelIneligibleQueuedRuns(db: Db, now: Date) {
   const inactive = db.select({ id: users.id }).from(users).where(sql`${users.status} <> 'active'`);
   await db
@@ -70,6 +77,7 @@ async function claimNext(db: Db, d: SchedulerDeps, now: Date): Promise<Claimed |
         and(
           eq(agentRuns.status, "queued"),
           eq(users.status, "active"),
+          isNull(users.deletionRequestedAt),
           inArray(agentRuns.agent, SANDBOX_AGENTS),
           or(isNull(agentRuns.scheduledFor), lt(agentRuns.scheduledFor, new Date(now.getTime() + 1))),
         ),
@@ -294,6 +302,30 @@ async function destroyClosing(db: Db, d: SchedulerDeps, boxes: { id: string; pro
 }
 
 /**
+ * Whether a run that stopped reporting had already published its version. The runner publishes a version named after its run
+ * id, and the apps Worker keeps that name as the live version, so the Worker's own record is the receipt: a run whose version
+ * is live finished its work even when the event relay was down for the final report (#14). Edits to one app never overlap
+ * (`createRun`), so a later edit cannot have replaced the version before this check. Launch Kit and a lookup that fails count as not published.
+ */
+async function publishedAlready(run: AgentRun, d: SchedulerDeps): Promise<boolean> {
+  if (!run.appSlug || (run.agent !== "ship_it" && run.agent !== "remix")) return false;
+  try {
+    return await (d.isPublished ?? isVersionPublished)(run.appSlug, run.id);
+  } catch (err) {
+    console.error("could not check whether a build was published", run.id, err);
+    return false;
+  }
+}
+
+const safeAddress = (slug: string): string | undefined => {
+  try {
+    return appAddress(slug);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * The maintenance pass (every ten minutes): fails runs that overran their time or whose sandbox expired, releases what
  * finished runs still hold, closes expired sandboxes, then starts whatever now fits.
  */
@@ -301,17 +333,21 @@ export async function maintainAgentRuns(db: Db, deps: SchedulerDeps | Promise<Sc
   const d = await deps;
   const now = d.now?.() ?? new Date();
   const active = await db
-    .select({ run: agentRuns, expiresAt: agentSandboxes.expiresAt, ownerStatus: users.status })
+    .select({ run: agentRuns, expiresAt: agentSandboxes.expiresAt, ownerStatus: users.status, ownerDeletionRequestedAt: users.deletionRequestedAt })
     .from(agentRuns)
     .leftJoin(agentSandboxes, eq(agentSandboxes.id, agentRuns.sandboxRowId))
     .leftJoin(users, eq(users.id, agentRuns.userId))
     .where(inArray(agentRuns.status, ["running", "needs_input"]));
   let failed = 0;
-  for (const { run, expiresAt, ownerStatus } of active) {
+  for (const { run, expiresAt, ownerStatus, ownerDeletionRequestedAt } of active) {
     const overran = run.startedAt && now.getTime() - run.startedAt.getTime() > runDeadlineMinutes(run) * 60_000;
     const lost = expiresAt && expiresAt.getTime() < now.getTime();
-    const ineligible = ownerStatus !== "active";
+    const ineligible = !memberMayBuild({ status: ownerStatus, deletionRequestedAt: ownerDeletionRequestedAt });
     if (!overran && !lost && !ineligible) continue;
+    if (!ineligible && (await publishedAlready(run, d))) {
+      await ingestEvents(db, run.id, [{ kind: "done", liveUrl: run.liveUrl ?? safeAddress(run.appSlug!), summary: "The new version was published. The final report did not arrive, so this build was finished from what the app server holds." }], now);
+      continue;
+    }
     const message = ineligible
       ? "This build stopped because the account is no longer active."
       : lost

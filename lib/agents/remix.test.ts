@@ -119,6 +119,16 @@ describe("publishing a build", () => {
     await deleteEntry(db, ada, built);
     expect(await findRemixSource(db, { id: grace.id, staff: false }, built)).toBeNull();
   });
+
+  it("offers no app whose deletion has started, so a copy cannot start from source that is about to go (#3)", async () => {
+    const ada = await mkUser("ada");
+    const grace = await mkUser("grace");
+    const run = await doneRun(ada);
+    const built = await publish(ada, run.id);
+    expect(await findRemixSource(db, { id: grace.id, staff: false }, built)).not.toBeNull();
+    await db.update(agentRuns).set({ deletingAt: new Date() }).where(eq(agentRuns.id, run.id));
+    expect(await findRemixSource(db, { id: grace.id, staff: false }, built)).toBeNull();
+  });
 });
 
 describe("remixing", () => {

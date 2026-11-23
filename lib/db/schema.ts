@@ -588,6 +588,8 @@ export type AgentRunOptions = {
     installationId: number;
     outputs: { readme: boolean; gif: boolean; cover: boolean; posts: boolean };
   };
+  /** The member asked for this run to wait for off-peak hours, kept so a retry asks for the same. */
+  offPeak?: boolean;
 };
 
 export const agentRuns = pgTable(
@@ -630,6 +632,8 @@ export const agentRuns = pgTable(
     peak: boolean("peak").notNull().default(false),
     /** For a queued run that waits for off-peak hours; the dispatcher does not start it before then. */
     scheduledFor: ts("scheduled_for"),
+    /** Set, under the owner's lock, when the member deleted this build and the deletion has not finished: nothing may start from, change or remix it, and it is hidden from lists. */
+    deletingAt: ts("deleting_at"),
     error: text("error"),
     queuedAt: ts("queued_at").notNull().defaultNow(),
     startedAt: ts("started_at"),
@@ -648,8 +652,8 @@ export const agentRuns = pgTable(
  * The ownership record of a member app's address (lib/agents/app-slug.ts, lib/agents/app-slugs.ts). `slug` is unique across
  * all members, so the primary key is also what makes a claim race-safe. The deploy token for an address is only minted while
  * this row names the run's owner and is not released, so the name alone grants nothing. A freed address keeps its row with
- * `releasedAt` set and no owner (`userId` and `runId` cleared, so nothing links it to a person), and is held for
- * SLUG_HOLD_DAYS from then before another member can claim it. Launch Kit's `lk-` artifact slugs have no row. No foreign keys, like
+ * `releasedAt` set and no owner (`userId` and `runId` cleared, so nothing links it to a person), and is never claimed
+ * again: the browser origin of an app is its address. Launch Kit's `lk-` artifact slugs have no row. No foreign keys, like
  * the rest of the schema.
  */
 export const appSlugs = pgTable(

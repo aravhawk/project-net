@@ -618,6 +618,28 @@ describe("builder apps and their saved source", () => {
     expect(await db.select().from(agentRuns).where(eq(agentRuns.userId, other.id))).toHaveLength(1);
   });
 
+  it("never deletes an app the registry gives to another member, even when this member has old runs under that address (#4)", async () => {
+    const member = await makeUser(db, { deletionRequestedAt: daysAgo(31) });
+    const other = await makeUser(db);
+    const theirs = await run(other.id, "shared-name");
+    await run(member.id, "shared-name");
+    await db.insert(appSlugs).values({ slug: "shared-name", userId: other.id, runId: theirs.id });
+    const d = deps();
+    expect(await purgeAccount(db, member.id, d)).toBe("purged");
+    expect(d.apps).toEqual([]);
+    expect(await db.select().from(appSlugs)).toMatchObject([{ slug: "shared-name", userId: other.id, releasedAt: null }]);
+  });
+
+  it("registers and deletes an app the registry never recorded when this member's run was the first to use it, and names a Launch Kit artifact by its run id (#4, #19)", async () => {
+    const member = await makeUser(db, { deletionRequestedAt: daysAgo(31) });
+    await run(member.id, "legacy-app");
+    const [kit] = await db.insert(agentRuns).values({ userId: member.id, agent: "launch_kit", prompt: "kit", appSlug: "not-the-artifact" }).returning();
+    const d = deps();
+    expect(await purgeAccount(db, member.id, d)).toBe("purged");
+    expect([...d.apps].sort()).toEqual(["legacy-app", `lk-${kit.id.replaceAll("-", "")}`].sort());
+    expect(await db.select().from(appSlugs)).toMatchObject([{ slug: "legacy-app", userId: null }]);
+  });
+
   it("frees the member's addresses with no owner left, holds them, and keeps everyone else's", async () => {
     const member = await makeUser(db, { deletionRequestedAt: daysAgo(31) });
     const other = await makeUser(db);

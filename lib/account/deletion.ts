@@ -1,7 +1,8 @@
 import "server-only";
-import { and, count, eq, inArray, isNotNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
-import { releaseAppSlugs } from "@/lib/agents/app-slugs";
+import { launchKitSlug } from "@/lib/agents/app-slug";
+import { reconcileAppSlug, releaseAppSlugs } from "@/lib/agents/app-slugs";
 import { lockWeekendsOf, settleBeforeErasure } from "@/lib/agents/weekends";
 import { lockMemberInstallation, queueRevocation, settleRevocation } from "@/lib/github/revocations";
 import {
@@ -9,6 +10,7 @@ import {
   agentEvents,
   agentRequests,
   agentRuns,
+  appSlugs as appSlugsTable,
   buildWeekends,
   remixes,
   weekendAwards,
@@ -192,12 +194,23 @@ async function eraseAccount(tx: Tx, user: User, deps: PurgeDeps): Promise<string
   // ---- the member's builder apps and their saved source, named by the slugs of their runs (edits of one app share a slug).
   // This runs before the runs are deleted below, because the rows are the only record of which apps exist. The Worker
   // keeps a tombstone for each deleted slug, so a build that is still publishing cannot bring the app back.
-  const appSlugs = await tx
-    .selectDistinct({ slug: agentRuns.appSlug })
+  // The registry (`app_slugs`) says whose an address is: two old accounts can carry run rows for one address, and the run rows of
+  // the deleting account must never take down the other member's app (#4). So an address from a run is wiped only when the
+  // registry names this member (or names nobody and this member's run was the first to use it, `reconcileAppSlug`). A Launch
+  // Kit run's artifacts are named by its own run id, never by what its row says.
+  const runRows = await tx
+    .select({ id: agentRuns.id, agent: agentRuns.agent, slug: agentRuns.appSlug })
     .from(agentRuns)
-    .where(and(eq(agentRuns.userId, userId), isNotNull(agentRuns.appSlug)));
-  for (const { slug } of appSlugs) await deps.deleteApp(slug!);
-  // The addresses are held for a while before anyone else can take them (lib/agents/app-slug.ts), with no link left to the member.
+    .where(eq(agentRuns.userId, userId));
+  const registered = await tx.select({ slug: appSlugsTable.slug }).from(appSlugsTable).where(and(eq(appSlugsTable.userId, userId), isNull(appSlugsTable.releasedAt)));
+  const ownedSlugs = new Set(registered.map((r) => r.slug));
+  for (const run of runRows) {
+    if (run.agent === "launch_kit" || !run.slug || ownedSlugs.has(run.slug)) continue;
+    if (await reconcileAppSlug(tx, { slug: run.slug, userId, runId: run.id })) ownedSlugs.add(run.slug);
+  }
+  for (const slug of ownedSlugs) await deps.deleteApp(slug);
+  for (const run of runRows) if (run.agent === "launch_kit") await deps.deleteApp(launchKitSlug(run.id));
+  // The addresses are never given to anyone else (lib/agents/app-slug.ts), with no link left to the member.
   await releaseAppSlugs(tx, userId);
 
   // ---- the identity provider account (already gone is fine)

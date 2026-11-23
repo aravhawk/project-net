@@ -40,6 +40,7 @@ export async function findRemixSource(db: DbOrTx, viewer: FeedViewer, entryId: s
         eq(agentRuns.userId, row.authorId),
         eq(agentRuns.status, "done"),
         isNotNull(agentRuns.appSlug),
+        isNull(agentRuns.deletingAt),
         inArray(agentRuns.agent, ["ship_it", "remix"]),
       ),
     )
@@ -59,7 +60,7 @@ export async function findRemixOrigin(db: DbOrTx, remixerId: string, parentRunId
     .select({ entryId: entries.id, title: entries.title, liveUrl: agentRuns.liveUrl })
     .from(agentRuns)
     .innerJoin(entries, eq(entries.id, agentRuns.entryId))
-    .where(and(eq(agentRuns.id, parentRunId), visibleEntries({ id: remixerId, staff: false })))
+    .where(and(eq(agentRuns.id, parentRunId), isNull(agentRuns.deletingAt), visibleEntries({ id: remixerId, staff: false })))
     .limit(1);
   return row ?? null;
 }

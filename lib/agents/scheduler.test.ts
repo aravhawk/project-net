@@ -53,7 +53,7 @@ beforeEach(async () => {
   vi.stubEnv("LLM_PROXY_URL", "https://llm-proxy.example.workers.dev");
   db = await createTestDb();
   provider = makeProvider();
-  deps = { provider, now: () => NOW, mintRunToken: async () => "token" };
+  deps = { provider, now: () => NOW, mintRunToken: async () => "token", isPublished: async () => false };
 });
 
 afterEach(() => {
@@ -490,6 +490,63 @@ describe("settlement that overlaps placement", () => {
     expect(await statusOf(second.id)).toMatchObject({ status: "running", tenantSlot: 1 });
     expect(world.destroyed).toHaveLength(0);
     expect((await db.select().from(agentSandboxes))[0]).toMatchObject({ status: "active" });
+  });
+});
+
+describe("a build whose final report never arrived (#14)", () => {
+  async function overranBuild(published: boolean | "error") {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "stuck" }, NOW);
+    await db.update(agentRuns).set({ status: "running", startedAt: new Date(NOW.getTime() - 40 * 60 * 1000) }).where(eq(agentRuns.id, run.id));
+    const asked: string[][] = [];
+    const d: SchedulerDeps = {
+      ...deps,
+      isPublished: async (slug, version) => {
+        asked.push([slug, version]);
+        if (published === "error") throw new Error("Worker down");
+        return published;
+      },
+    };
+    return { run, asked, d };
+  }
+
+  it("is finished, not failed, when the apps server already holds its version", async () => {
+    const { run, asked, d } = await overranBuild(true);
+    expect(await maintainAgentRuns(db, d)).toMatchObject({ failed: 0 });
+    expect(asked).toEqual([[run.appSlug, run.id]]);
+    expect(await statusOf(run.id)).toMatchObject({ status: "done", error: null });
+  });
+
+  it("is failed when its version was never published, or the server cannot say", async () => {
+    for (const published of [false, "error"] as const) {
+      db = await createTestDb();
+      const { run, d } = await overranBuild(published);
+      await maintainAgentRuns(db, d);
+      expect(await statusOf(run.id), String(published)).toMatchObject({ status: "failed" });
+    }
+  });
+});
+
+describe("members who asked to delete their account (#16)", () => {
+  it("never starts their queued builds, and does not hold up the builds behind them", async () => {
+    const [leaving, fine] = [await makeUser(db), await makeUser(db)];
+    const first = await createRun(db, leaving.id, { agent: "ship_it", prompt: "queued first" }, NOW);
+    const second = await createRun(db, fine.id, { agent: "ship_it", prompt: "queued second" }, new Date(NOW.getTime() + 1000));
+    await db.update(users).set({ deletionRequestedAt: NOW }).where(eq(users.id, leaving.id));
+    expect(await dispatchQueuedRuns(db, deps)).toEqual({ started: 1 });
+    expect(await statusOf(first.id)).toMatchObject({ status: "queued", sandboxRowId: null, startedAt: null });
+    await until(async () => (await statusOf(second.id)).status === "done");
+  });
+
+  it("ends a live build of theirs on the next pass", async () => {
+    const user = await makeUser(db);
+    const run = await createRun(db, user.id, { agent: "ship_it", prompt: "live" }, NOW);
+    const world = scriptedProvider();
+    const d = { ...deps, provider: world.provider };
+    await dispatchQueuedRuns(db, d);
+    await db.update(users).set({ deletionRequestedAt: NOW }).where(eq(users.id, user.id));
+    expect(await maintainAgentRuns(db, d)).toMatchObject({ failed: 1 });
+    expect((await statusOf(run.id)).status).toBe("failed");
   });
 });
 

@@ -1,5 +1,3 @@
-import { SLUG_HOLD_DAYS } from "../../../lib/agents/app-slug";
-
 /** The slice of the R2 binding and Worker environment these Workers use, declared locally so no Workers types package is needed. */
 
 export interface R2ObjectLike {
@@ -57,9 +55,6 @@ export interface LiveManifest {
  */
 export const PRUNE_GRACE_MS = 60 * 60 * 1000;
 
-/** How long a tombstone refuses writes: the app's hold on a freed name (lib/agents/app-slug.ts), after which the name may belong to someone else. */
-export const TOMBSTONE_TTL_MS = SLUG_HOLD_DAYS * 24 * 60 * 60 * 1000;
-
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 export const MAX_FILES = 500;
@@ -75,8 +70,8 @@ export const liveKey = (slug: string) => `apps/${slug}/live.json`;
  */
 /**
  * Written when an app is deleted: the slug takes no more uploads, commits or sources, so a runner that still holds a deploy
- * token cannot bring the app back. It holds the time of the delete and expires after `TOMBSTONE_TTL_MS`, when the app has
- * released the name for a new owner. Outside `apps/` and `private/`, so no prune or delete touches it.
+ * token cannot bring the app back. It holds the time of the delete and is permanent: a deleted name is never given to another
+ * owner (lib/agents/app-slugs.ts). Outside `apps/` and `private/`, so no prune or delete touches it.
  */
 export const tombstoneKey = (slug: string) => `deleted/${slug}`;
 export const privatePrefix = (slug: string) => `private/${slug}/`;

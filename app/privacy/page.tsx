@@ -67,7 +67,7 @@ export default function PrivacyPage() {
             An app a builder agent makes is served from a separate apps address, a web address you choose that is
             shown in the address bar and that anyone with the link can open, not only members. We also keep a private copy of the source files of your app so you can ask for changes later; it is not
             public and is deleted when the app is deleted or your account is. We then keep the address name itself, with
-            nothing that links it to you, for 30 days, so nobody else can take it right away.
+            nothing that links it to you, for good, so nobody else can ever take it: a name keeps the saved data of everyone who visited the old app.
             You can delete a build yourself from its page or from the Build list. That deletes the run, its progress log, the
             app and its saved source, and every change you asked for to that app. We keep the per-call counts of tokens and
             allowance, with no prompt or code, so deleting a build never gives usage back.

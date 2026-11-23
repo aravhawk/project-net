@@ -169,8 +169,8 @@ describe("buildRunnerConfig", () => {
     const stranger = await makeUser(db);
     const parent = await createRun(db, user.id, { agent: "ship_it", prompt: "a study timer", appSlug: "study-timer" }, NOW);
     await db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, parent.id));
-    await db.update(appSlugs).set({ userId: stranger.id }).where(eq(appSlugs.slug, "study-timer"));
     const edit = await start((await createRun(db, user.id, { agent: "ship_it", prompt: "make it red", parentRunId: parent.id }, NOW)).id);
+    await db.update(appSlugs).set({ userId: stranger.id }).where(eq(appSlugs.slug, "study-timer"));
     await expect(buildRunnerConfig(db, { ...launchInput, run: edit, slot: 0 })).rejects.toMatchObject({ code: "forbidden" });
   });
 
