@@ -50,7 +50,7 @@ The build fails (`NODE_CHECK_SCRIPT`) unless `node -v` is v24, `node`, `npm` and
 ```bash
 # in a script or a REPL with E2B_API_KEY set
 const sbx = await Sandbox.create("pn-builder")
-await sbx.commands.run("node -v && pnpm -v && ls /opt/pw-browsers")   # Node 24, pnpm 11.3.0, chromium
+await sbx.commands.run("node -v && pnpm -v && ls /opt/pw-browsers")   # Node 24, pnpm 11.29.0, chromium
 await sbx.commands.run("env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin node -v")  # the tenant PATH: must also print v24
 await sbx.commands.run("which -a node")                                 # exactly one line: /usr/bin/node
 await sbx.commands.run("git --version && ffmpeg -version | head -n 1")  # both installed

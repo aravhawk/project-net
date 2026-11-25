@@ -10,7 +10,7 @@ export const NODE_MAJOR = 24;
 export const NODE_BIN = "/usr/bin/node";
 
 /** The global pnpm, pinned to the version the repo's `packageManager` names (the test checks they match), so a rebuild never moves to a new major. */
-export const PNPM_VERSION = "11.3.0";
+export const PNPM_VERSION = "11.29.0";
 
 /**
  * The base image ships its own Node (an older one) in `/usr/local`, ahead of nodesource's `/usr/bin` in every `PATH` we use,
