@@ -18,7 +18,7 @@
 
 [build.environment]
   NODE_VERSION = "24"
-  PNPM_VERSION = "11.3.0"
+  PNPM_VERSION = "11.29.0"
   # Next.js telemetry off in CI builds.
   NEXT_TELEMETRY_DISABLED = "1"
 
