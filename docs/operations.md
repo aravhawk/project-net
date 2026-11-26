@@ -36,6 +36,7 @@ Placement marked *(brief)* is what Arav set; the rest is from `docs/deployment.m
 | `PN_APP_URL`, `GO_BASE_URL` | llm-proxy Worker (`PN_APP_URL` also member-apps) | Worker vars in `wrangler.toml` |
 | `E2B_TEMPLATE` | app, template build | optional, default `pn-builder` |
 | `NEXT_PUBLIC_APP_URL`, `DATABASE_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `PN_SESSION_SECRET`, `CRON_SECRET`, `RESEND_API_KEY`, `MAIL_FROM`, `OPENAI_API_KEY` | app | Required in production (the server refuses to start without them). Netlify, Production, Functions; the secrets are `DATABASE_URL`, `CLERK_SECRET_KEY`, `PN_SESSION_SECRET`, `CRON_SECRET`, `RESEND_API_KEY`, `OPENAI_API_KEY` |
+| `NIGHTMAIL_API_KEY` | `lib/nightmail.ts` | Optional local server secret for standalone sends. No product email or Netlify deploy uses it |
 | `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_JWT_KEY`, `SUPPORT_EMAIL`, `INVITE_LINK_BASE_URL`, `MEDIA_BASE_URL`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN` | app | Recommended. Netlify. The token and webhook secret are secrets |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `ORCID_CLIENT_ID`, `ORCID_CLIENT_SECRET`, `ORCID_BASE_URL` | app | Optional (sign-in verification). Netlify; the secrets are the two `*_CLIENT_SECRET` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | app | Optional, all three or push is off. Keep the same keys forever. Private key: Production only |

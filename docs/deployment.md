@@ -42,6 +42,12 @@ Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. Also set `CLERK_
 
 Add `joinpn.com` as the sending domain and create the SPF and DKIM records Resend lists in the Cloudflare zone, **DNS only**. Do not touch the apex MX or SPF records that belong to Cloudflare Email Routing. Set `RESEND_API_KEY` (a key restricted to sending from `joinpn.com`) and `MAIL_FROM="The Project Network <hello@joinpn.com>"`. Cloudflare Email Routing forwards `hello@` and `support@` to a real mailbox.
 
+## Nightmail setup
+
+`NIGHTMAIL_API_KEY` is optional and only needed by the standalone server helper `sendEmail({ to, subject, text, from? }, idempotencyKey)` in `@/lib/nightmail`. Supply the key through the local server environment, never client code or source control. Reuse the same idempotency key for retries of the same message. A successful response means queued, not delivered.
+
+The default sender is `hello@heram-nagabhairus-hf.nightmail.email`. It only sends plain transactional mail to workspace members' sign-in addresses. Verify an owned domain before sending to other addresses, then pass a sender on that domain. The product's email flows still use Resend; no Netlify variable or DNS change is needed for this setup.
+
 ## Variables
 
 Required in production (the server refuses to start without them, with one message listing what is missing):

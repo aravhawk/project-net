@@ -25,6 +25,9 @@ importers:
       '@netlify/blobs':
         specifier: 11.1.9
         version: 11.1.9
+      '@nightmail/sdk':
+        specifier: ^0.5.0
+        version: 0.5.0
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -1128,6 +1131,11 @@ packages:
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [win32]
+
+  '@nightmail/sdk@0.5.0':
+    resolution: {integrity: sha512-b5QePv3PkmQDm1Hik/guNKFemVaaPeKbROhVG6CSlq1cAWuvJrhmfUxlU8jKADA0eGlG2JfcPPR+2VX/lmCh4w==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
@@ -5838,6 +5846,8 @@ snapshots:
 
   '@next/swc-win32-x64-msvc@16.4.5':
     optional: true
+
+  '@nightmail/sdk@0.5.0': {}
 
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
