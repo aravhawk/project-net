@@ -18,7 +18,10 @@ const PROCESSORS: { name: string; job: string }[] = [
     name: "Cloudflare",
     job: "serving images, scanning them for known child sexual abuse material, receiving mail sent to our address, passing builder agent requests to the model gateway, and hosting the apps the builder agents make",
   },
-  { name: "Resend", job: "sending the emails we send you, such as sign-in links and digests" },
+  {
+    name: "Nightmail (using Amazon SES)",
+    job: "sending our email, including invitations, digests, account deletion notices and bug reports sent to our support team",
+  },
   { name: "OpenAI", job: "automated moderation: images you upload are sent to its moderation service" },
   {
     name: "OpenCode, DeepSeek, Zhipu AI and Meta",

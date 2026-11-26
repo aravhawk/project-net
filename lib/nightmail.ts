@@ -4,10 +4,11 @@ import { createClient } from "@nightmail/sdk/client";
 
 const defaultFrom = "hello@heram-nagabhairus-hf.nightmail.email";
 
-type NightmailMessage = Required<Pick<SendEmailData["body"], "to" | "subject" | "text">> & { from?: string };
+type NightmailMessage = Required<Pick<SendEmailData["body"], "to" | "subject" | "text">> &
+  Pick<SendEmailData["body"], "fromName" | "html"> & { from?: string };
 
-export async function sendEmail({ from = defaultFrom, to, subject, text }: NightmailMessage, idempotencyKey: string) {
-  const apiKey = process.env.NIGHTMAIL_API_KEY;
+export async function sendEmail({ from = defaultFrom, fromName, to, subject, text, html }: NightmailMessage, idempotencyKey: string) {
+  const apiKey = process.env.NIGHTMAIL_API_KEY?.trim();
   if (!apiKey) throw new Error("NIGHTMAIL_API_KEY is not set");
 
   const client = createClient({
@@ -17,7 +18,7 @@ export async function sendEmail({ from = defaultFrom, to, subject, text }: Night
   const result = await sendNightmailEmail({
     client,
     headers: { "Idempotency-Key": idempotencyKey },
-    body: { from, to, subject, text, kind: "transactional" },
+    body: { from, fromName, to, subject, text, html, kind: "transactional" },
     signal: AbortSignal.timeout(10_000),
   });
   if (!result.data) {

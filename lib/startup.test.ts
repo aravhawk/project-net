@@ -16,7 +16,7 @@ const good = {
   CLOUDFLARE_ZONE_ID: "zone",
   CLOUDFLARE_API_TOKEN: "token",
   OPENAI_API_KEY: "sk-openai",
-  RESEND_API_KEY: "re_x",
+  NIGHTMAIL_API_KEY: "fake-nightmail-key",
   MAIL_FROM: "The Project Network <hello@joinpn.com>",
   SUPPORT_EMAIL: "support@joinpn.com",
   GITHUB_CLIENT_ID: "gh",
@@ -70,7 +70,7 @@ describe("validateEnv", () => {
       "CRON_SECRET",
       "NEXT_PUBLIC_APP_URL",
       "OPENAI_API_KEY",
-      "RESEND_API_KEY",
+      "NIGHTMAIL_API_KEY",
       "MAIL_FROM",
     ]) {
       expect(text, name).toContain(name);
@@ -105,7 +105,7 @@ describe("validateEnv", () => {
 
   it("treats vendor keys as warnings on a preview deployment", () => {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { OPENAI_API_KEY: _o, RESEND_API_KEY: _r, MAIL_FROM: _m, ...rest } = good;
+    const { OPENAI_API_KEY: _o, NIGHTMAIL_API_KEY: _n, MAIL_FROM: _m, ...rest } = good;
     expect(validateEnv(rest, "production").errors.length).toBe(3);
     const preview = validateEnv(rest, "preview");
     expect(preview.errors).toEqual([]);

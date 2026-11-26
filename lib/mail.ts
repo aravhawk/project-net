@@ -1,15 +1,17 @@
 import "server-only";
-import { mailFrom, resendApiKey } from "@/lib/env";
+import { randomUUID } from "node:crypto";
+import { mailFrom } from "@/lib/env";
+import { sendEmail } from "@/lib/nightmail";
 
 export type MailMessage = { to: string; subject: string; text: string; html: string };
 
 /**
- * Transactional email. With RESEND_API_KEY set this posts to the Resend REST API; otherwise (local
+ * Transactional email. With NIGHTMAIL_API_KEY set this sends through Nightmail; otherwise (local
  * development) the message is printed to the server console so flows can be exercised without a provider.
  * Throws when the provider rejects the message, so callers decide whether a failed send matters.
  */
 export async function sendMail(message: MailMessage): Promise<{ id: string | null }> {
-  if (!resendApiKey) {
+  if (!process.env.NIGHTMAIL_API_KEY?.trim()) {
     console.info(
       `[mail] To: ${message.to}\n[mail] Subject: ${message.subject}\n${message.text
         .split("\n")
@@ -19,24 +21,12 @@ export async function sendMail(message: MailMessage): Promise<{ id: string | nul
     return { id: null };
   }
 
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      from: mailFrom,
-      to: [message.to],
-      subject: message.subject,
-      text: message.text,
-      html: message.html,
-    }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) {
-    // Do not echo the provider body: it can contain the recipient address.
-    throw new Error(`Mail provider rejected the message (HTTP ${res.status})`);
-  }
-  const body = (await res.json().catch(() => null)) as { id?: string } | null;
-  return { id: body?.id ?? null };
+  const sender = mailFrom.trim();
+  const namedSender = /^([^<>]*)<([^<>]+)>$/.exec(sender);
+  const from = namedSender ? namedSender[2].trim() : sender;
+  const fromName = namedSender?.[1].trim().replace(/^"(.*)"$/, "$1") || undefined;
+  const { id } = await sendEmail({ ...message, from, fromName }, randomUUID());
+  return { id };
 }
 
 export function escapeHtml(value: string): string {
