@@ -32,7 +32,7 @@ export async function deleteAccountAction(_prev: FormState<DeleteAccountData>, f
       const { deletesOn, alreadyRequested } = await requestAccountDeletion(db, viewer.id, { source: "member" });
       if (!alreadyRequested) {
         try {
-          await sendDeletionNotice(viewer.email, deletesOn);
+          await sendDeletionNotice({ userId: viewer.id, to: viewer.email, deletesOn });
         } catch (err) {
           // The request stands even if the confirmation email fails.
           console.error("account deletion notice failed", err);

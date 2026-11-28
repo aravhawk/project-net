@@ -46,7 +46,7 @@ Before merging the mail cutover:
 2. Wait for Nightmail to report sending as verified for `joinpn.com`. The built-in Nightmail domain only sends to workspace members' sign-in addresses and cannot be used for product email.
 3. Set `NIGHTMAIL_API_KEY` in Netlify (Production context, Functions scope) and `MAIL_FROM="The Project Network <hello@joinpn.com>"`. Keep the key on the server and out of source control. Once the deployment is live and a product email has arrived, remove the previous provider's key and its old `send.joinpn.com` DNS records.
 
-`sendMail()` sends plain text and HTML with an idempotency key. Nightmail's 202 response means queued, not delivered. Check Nightmail Logs for delivery if a message does not arrive. Local development without a key prints email to the server console.
+`sendMail()` sends plain text and HTML, every message from `MAIL_FROM` (an address or `Name <address>`, checked at startup; there is no fallback sender), with open and click tracking off. Callers that can be retried or re-run pass an idempotency key built from a record id and the kind of mail (`invite:<id>`, `account-deletion:<user>:<date>`, `digest:<user>:<notifications>`), so Nightmail delivers a retry once; a message with no natural id gets a random key. Reusing a key with different content is refused (409), not sent again. Nightmail's 202 response means queued, not delivered. Check Nightmail Logs for delivery if a message does not arrive. Local development without a key prints email to the server console.
 
 ## Variables
 

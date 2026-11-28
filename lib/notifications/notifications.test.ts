@@ -149,8 +149,8 @@ describe("digest", () => {
     }
     await db.update(notifications).set({ readAt: new Date() }).where(eq(notifications.userId, read.id));
 
-    const sent: { to: string; text: string }[] = [];
-    const send = vi.fn(async (m: { to: string; subject: string; text: string; html: string }) => {
+    const sent: { to: string; text: string; idempotencyKey?: string }[] = [];
+    const send = vi.fn(async (m: { to: string; subject: string; text: string; html: string; idempotencyKey?: string }) => {
       sent.push(m);
     });
     const tuesday = new Date("2026-11-03T14:00:00Z");
@@ -173,7 +173,7 @@ describe("digest", () => {
     // failures leave emailed_at null so the next run retries
     const later = await user("Retry Rita");
     await db.insert(notifications).values({ userId: later.id, type: "follow", actorId: actor.id });
-    const failing = vi.fn(async () => {
+    const failing = vi.fn<Parameters<typeof runDigest>[1]>(async () => {
       throw new Error("smtp down");
     });
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -182,6 +182,17 @@ describe("digest", () => {
     expect(res3.failed).toBe(1);
     const [pending] = await db.select().from(notifications).where(eq(notifications.userId, later.id));
     expect(pending.emailedAt).toBeNull();
+
+    // the retry is the same digest, so it carries the same key and the provider delivers it once
+    const failedKey = failing.mock.calls[0][0].idempotencyKey;
+    expect(failedKey).toMatch(new RegExp(`^digest:${later.id}:[0-9a-f]{32}$`));
+    const retried: (string | undefined)[] = [];
+    await runDigest(db, async (m) => void retried.push(m.idempotencyKey), monday);
+    expect(retried).toEqual([failedKey]);
+
+    // a member with other notifications gets another digest, under another key
+    expect(sent[0].idempotencyKey).toMatch(new RegExp(`^digest:${daily.id}:[0-9a-f]{32}$`));
+    expect(sent[0].idempotencyKey).not.toBe(sent[1].idempotencyKey);
   });
 });
 

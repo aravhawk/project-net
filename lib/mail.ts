@@ -3,14 +3,21 @@ import { randomUUID } from "node:crypto";
 import { mailFrom } from "@/lib/env";
 import { sendEmail } from "@/lib/nightmail";
 
-export type MailMessage = { to: string; subject: string; text: string; html: string };
+export type MailMessage = {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  /** Names this message for the provider: a retry with the same key is delivered once. Build it from a record id plus the kind of mail (`invite:<id>`). Omit it only when nothing identifies the message, and a random key is used. */
+  idempotencyKey?: string;
+};
 
 /**
  * Transactional email. With NIGHTMAIL_API_KEY set this sends through Nightmail; otherwise (local
  * development) the message is printed to the server console so flows can be exercised without a provider.
  * Throws when the provider rejects the message, so callers decide whether a failed send matters.
  */
-export async function sendMail(message: MailMessage): Promise<{ id: string | null }> {
+export async function sendMail({ idempotencyKey, ...message }: MailMessage): Promise<{ id: string | null }> {
   if (!process.env.NIGHTMAIL_API_KEY?.trim()) {
     console.info(
       `[mail] To: ${message.to}\n[mail] Subject: ${message.subject}\n${message.text
@@ -25,7 +32,7 @@ export async function sendMail(message: MailMessage): Promise<{ id: string | nul
   const namedSender = /^([^<>]*)<([^<>]+)>$/.exec(sender);
   const from = namedSender ? namedSender[2].trim() : sender;
   const fromName = namedSender?.[1].trim().replace(/^"(.*)"$/, "$1") || undefined;
-  const { id } = await sendEmail({ ...message, from, fromName }, randomUUID());
+  const { id } = await sendEmail({ ...message, from, fromName }, idempotencyKey ?? randomUUID());
   return { id };
 }
 

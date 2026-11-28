@@ -103,6 +103,14 @@ describe("validateEnv", () => {
     expect(r.warnings.join(" ")).toContain("CLERK_WEBHOOK_SIGNING_SECRET");
   });
 
+  it.each(["The Project Network", "hello@", "A <b> <hello@joinpn.com>", "Name <hello>"])("rejects MAIL_FROM %j", (mailFrom) => {
+    expect(validateEnv({ ...good, MAIL_FROM: mailFrom }).errors.join(" ")).toContain("MAIL_FROM must be an address");
+  });
+
+  it.each(["hello@joinpn.com", "The Project Network <hello@joinpn.com>", '"The Project Network" <hello@joinpn.com>'])("accepts MAIL_FROM %j", (mailFrom) => {
+    expect(validateEnv({ ...good, MAIL_FROM: mailFrom }).errors).toEqual([]);
+  });
+
   it("treats vendor keys as warnings on a preview deployment", () => {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { OPENAI_API_KEY: _o, NIGHTMAIL_API_KEY: _n, MAIL_FROM: _m, ...rest } = good;

@@ -35,7 +35,7 @@ export function buildInviteEmail(args: { inviterName: string; code: string; expi
   return { subject, text, html };
 }
 
-export async function sendInviteEmail(args: { to: string; inviterName: string; code: string; expiresAt: Date }) {
+export async function sendInviteEmail(args: { inviteId: string; to: string; inviterName: string; code: string; expiresAt: Date }) {
   const { subject, text, html } = buildInviteEmail(args);
-  await sendMail({ to: args.to, subject, text, html });
+  await sendMail({ to: args.to, subject, text, html, idempotencyKey: `invite:${args.inviteId}` });
 }

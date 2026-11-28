@@ -11,7 +11,7 @@ export const metadata: Metadata = publicPageMetadata({
 });
 
 const PROCESSORS: { name: string; job: string }[] = [
-  { name: "Clerk", job: "sign-in: your email address and your sessions" },
+  { name: "Clerk", job: "sign-in: your email address and your sessions, and sending the sign-in links and codes" },
   { name: "Neon", job: "our database, which holds the account and content described above" },
   { name: "Netlify", job: "hosting, and storage for uploaded images" },
   {
@@ -20,7 +20,7 @@ const PROCESSORS: { name: string; job: string }[] = [
   },
   {
     name: "Nightmail (using Amazon SES)",
-    job: "sending our email, including invitations, digests, account deletion notices and bug reports sent to our support team",
+    job: "sending our email: invitations (to the address a member enters, whether or not that person has an account), account deletion notices, notification digests, and bug reports that members send to our support team, which include the member’s name, handle and member number. Nightmail screens each message for spam before it goes out and keeps a copy of it and its delivery status in its logs, which we do not purge when an account is deleted",
   },
   { name: "OpenAI", job: "automated moderation: images you upload are sent to its moderation service" },
   {

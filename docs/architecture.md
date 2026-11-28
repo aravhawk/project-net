@@ -153,6 +153,8 @@ Two Netlify scheduled functions call routes protected by `CRON_SECRET`:
 
 Netlify runs scheduled functions only for the published production deploy.
 
+**Email.** Everything goes through `sendMail()` (`lib/mail.ts`) and `lib/nightmail.ts`, which sends from `MAIL_FROM` only. A message that can be retried or re-run carries `idempotencyKey` (record id plus kind of mail: `invite:<id>`, `account-deletion:<user>:<deletion date>`, `digest:<user>:<hash of the notification ids>`), so the provider delivers a retry once; without one, a random key is used. Add a key to any new caller that a cron run or a retry can repeat.
+
 ## Security model
 
 - **Startup validation.** In production the server refuses to start with one message listing missing or unsafe configuration (`instrumentation.ts`, `lib/startup.ts`). It never runs during `next build`.

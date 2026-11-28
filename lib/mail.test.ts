@@ -51,7 +51,22 @@ describe("sendMail", () => {
       text: message.text,
       html: message.html,
       kind: "transactional",
+      tracking: false,
     });
+  });
+
+  it("sends a retry of the same message under the key the caller gave", async () => {
+    vi.stubEnv("NIGHTMAIL_API_KEY", "fake-nightmail-key");
+    const fetchSpy = vi.fn<(request: Request) => Promise<Response>>(async () =>
+      Response.json({ id: "msg_1", status: "queued", simulated: false }, { status: 202 }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    await sendMail({ ...message, idempotencyKey: "invite:abc" });
+    await sendMail({ ...message, idempotencyKey: "invite:abc" });
+    await sendMail({ ...message, idempotencyKey: "invite:def" });
+    const keys = fetchSpy.mock.calls.map(([request]) => request.headers.get("Idempotency-Key"));
+    expect(keys).toEqual(["invite:abc", "invite:abc", "invite:def"]);
+    await expect(fetchSpy.mock.calls[0][0].json()).resolves.not.toHaveProperty("idempotencyKey");
   });
 
   it("accepts a sender without a display name", async () => {

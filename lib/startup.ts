@@ -132,6 +132,9 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
   if (!set(env, "OPENAI_API_KEY")) vendor.push("OPENAI_API_KEY is not set: every uploaded image would be held for human review.");
   if (!set(env, "NIGHTMAIL_API_KEY")) vendor.push("NIGHTMAIL_API_KEY is not set: outbound email would only be printed to the log.");
   if (!set(env, "MAIL_FROM")) vendor.push('MAIL_FROM is not set (for example "The Project Network <hello@joinpn.com>", a sender on a verified Nightmail domain).');
+  else if (!/^(?:[^<>@]*<[^<>@\s]+@[^<>@\s]+>|[^<>@\s]+@[^<>@\s]+)$/.test(env.MAIL_FROM!.trim())) {
+    vendor.push('MAIL_FROM must be an address or "Name <address>" (for example "The Project Network <hello@joinpn.com>").');
+  }
   if (!set(env, "SUPPORT_EMAIL")) warnings.push("SUPPORT_EMAIL is not set: suspended members are not told where to appeal.");
 
   // ---- optional verification providers
