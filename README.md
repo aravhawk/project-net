@@ -93,4 +93,4 @@ docs/         Spec, architecture, design, deployment, operations, agents, screen
 
 ## License
 
-Private repository. All rights reserved.
+[MIT](LICENSE)
