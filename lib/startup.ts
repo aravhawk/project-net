@@ -20,7 +20,7 @@ const set = (env: Env, key: string) => Boolean(env[key]?.trim());
 
 /**
  * `mode` "production" requires every integration. "preview" (a Netlify deploy preview or branch deploy) still requires
- * the database, auth, secrets and cron, but treats the vendor integrations (OpenAI, Resend) as warnings so previews stay
+ * the database, auth, secrets and cron, but treats the vendor integrations (OpenAI, Nightmail) as warnings so previews stay
  * usable. Uploads need no configuration: Netlify Blobs is provided by the platform (lib/storage.ts).
  */
 export function validateEnv(env: Env, mode: "production" | "preview" = "production"): EnvReport {
@@ -130,8 +130,11 @@ export function validateEnv(env: Env, mode: "production" | "preview" = "producti
 
   // ---- vendors
   if (!set(env, "OPENAI_API_KEY")) vendor.push("OPENAI_API_KEY is not set: every uploaded image would be held for human review.");
-  if (!set(env, "RESEND_API_KEY")) vendor.push("RESEND_API_KEY is not set: invitations and digests would only be printed to the log.");
-  if (!set(env, "MAIL_FROM")) vendor.push('MAIL_FROM is not set (for example "The Project Network <hello@your-domain>", a sender verified in Resend).');
+  if (!set(env, "NIGHTMAIL_API_KEY")) vendor.push("NIGHTMAIL_API_KEY is not set: outbound email would only be printed to the log.");
+  if (!set(env, "MAIL_FROM")) vendor.push('MAIL_FROM is not set (for example "The Project Network <hello@joinpn.com>", a sender on a verified Nightmail domain).');
+  else if (!/^(?:[^<>@]*<[^<>@\s]+@[^<>@\s]+>|[^<>@\s]+@[^<>@\s]+)$/.test(env.MAIL_FROM!.trim())) {
+    vendor.push('MAIL_FROM must be an address or "Name <address>" (for example "The Project Network <hello@joinpn.com>").');
+  }
   if (!set(env, "SUPPORT_EMAIL")) warnings.push("SUPPORT_EMAIL is not set: suspended members are not told where to appeal.");
 
   // ---- optional verification providers

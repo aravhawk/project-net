@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, asc, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/lib/db";
@@ -8,7 +9,7 @@ import { loadMemberRefs } from "@/lib/members/refs";
 import { entryVisibleToRecipient, parentVisibleToRecipient } from "./queries";
 import { describeNotification, notificationHref, plainSentence } from "./text";
 
-export type Mailer = (m: { to: string; subject: string; text: string; html: string }) => Promise<unknown>;
+export type Mailer = (m: { to: string; subject: string; text: string; html: string; idempotencyKey?: string }) => Promise<unknown>;
 
 const WINDOW_DAYS = 14;
 const MAX_LISTED = 15;
@@ -192,7 +193,9 @@ async function sendPage(
       frequency: m.digest === "weekly" ? "weekly" : "daily",
     });
     try {
-      await send({ to: m.email, ...mail });
+      // The same member with the same notifications is the same digest, so a re-run after a failed marking sends it once.
+      const digestKey = createHash("sha256").update(mine.map((r) => r.n.id).sort().join(",")).digest("hex").slice(0, 32);
+      await send({ to: m.email, ...mail, idempotencyKey: `digest:${m.id}:${digestKey}` });
     } catch (err) {
       console.error("digest send failed", m.id, err);
       result.failed += 1;

@@ -19,7 +19,8 @@ export function buildDeletionEmail(deletesOn: Date) {
   };
 }
 
-export async function sendDeletionNotice(to: string, deletesOn: Date) {
-  const { subject, text, html } = buildDeletionEmail(deletesOn);
-  await sendMail({ to, subject, text, html });
+/** One notice per deletion request: asking again after cancelling gets a new deletion date, so a new key. */
+export async function sendDeletionNotice(args: { userId: string; to: string; deletesOn: Date }) {
+  const { subject, text, html } = buildDeletionEmail(args.deletesOn);
+  await sendMail({ to: args.to, subject, text, html, idempotencyKey: `account-deletion:${args.userId}:${args.deletesOn.getTime()}` });
 }

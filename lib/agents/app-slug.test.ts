@@ -3,10 +3,10 @@ import { isArtifactSlug, RESERVED_SLUGS, slugify, slugProblem } from "./app-slug
 import { launchKitSlug } from "./runner-launch";
 
 /**
- * The labels of the DNS records in the joinpn.com zone (Cloudflare) as of 2026-11-20, apex and underscore labels aside.
+ * The labels of the DNS records in the joinpn.com zone (Cloudflare), apex and underscore labels aside.
  * Add a label here, and to RESERVED_SLUGS, in the same change as any new record in the zone.
  */
-const JOINPN_ZONE_LABELS = ["send", "www", "media"];
+const JOINPN_ZONE_LABELS = ["send", "reply", "www", "media"];
 
 describe("slugify", () => {
   it.each([

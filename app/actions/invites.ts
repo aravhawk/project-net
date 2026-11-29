@@ -102,7 +102,7 @@ export async function issueInviteAction(_prev: FormState<IssueData>, form: FormD
       let emailed: IssueData["emailed"] = "none";
       if (invite.boundEmail) {
         try {
-          await sendInviteEmail({ to: invite.boundEmail, inviterName: viewer.legalName, code: invite.code, expiresAt: invite.expiresAt });
+          await sendInviteEmail({ inviteId: invite.id, to: invite.boundEmail, inviterName: viewer.legalName, code: invite.code, expiresAt: invite.expiresAt });
           emailed = "sent";
         } catch (err) {
           console.error("invite email failed", err);

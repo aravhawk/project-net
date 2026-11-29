@@ -38,8 +38,9 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "_deploy",
   "_source",
   "_artifact",
-  // Records in the joinpn.com zone today: mail (send is a CNAME to send.forge.rmta.net), media, the redirect from the apex.
+  // Records in the joinpn.com zone: mail (legacy send CNAME and Nightmail reply MX), media, the redirect from the apex.
   "send",
+  "reply",
   "www",
   "media",
   "mail",
@@ -52,7 +53,6 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "ses",
   "bounce",
   "mailfrom",
-  "reply",
   "noreply",
   "no-reply",
   "feedback",

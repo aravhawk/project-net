@@ -189,7 +189,7 @@ Landing/Login, Join (invite redemption), Onboarding (profile, interests, follow 
 | Markdown | `unified` (remark/rehype), `rehype-sanitize`, `shiki`, KaTeX | Safe rich content |
 | Object storage | **Netlify Blobs** (site-wide store, strong consistency, no public URLs; every byte streamed through our routes); local disk adapter in dev | Native to the host, nothing to configure |
 | Image pipeline | **sharp** inline in the upload route: re-encode, strip EXIF, resize variants, WebP, then moderation scan (§5.2) | Privacy + safety + perf |
-| Email | **Resend** through `sendMail()` in `lib/mail.ts` (Amazon SES is being adopted); hand built HTML templates | Transactional + digests |
+| Email | **Nightmail** (Amazon SES) through `sendMail()` in `lib/mail.ts`; hand built HTML templates | Transactional + digests |
 | Realtime | **Short polling (30s, `/api/notifications/unread`) for notification counts**, refetch on focus; SSE only for builder agent runs | Fits serverless function limits; upgrade to a realtime provider later |
 | Rate limiting | Postgres-backed fixed windows (`lib/rate-limit.ts`) | No extra infra initially |
 | Observability | Function logs on Netlify; the cron routes answer a JSON summary | |

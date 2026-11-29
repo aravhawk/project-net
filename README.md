@@ -34,7 +34,7 @@
 | Data | Postgres through Drizzle ORM: Neon in production, in-process PGlite locally and in tests |
 | Auth | Clerk (email links and Google, no passwords), restricted to invitations |
 | Media | Netlify Blobs, served through a Cloudflare-proxied hostname for CSAM scanning |
-| Email | Resend (Amazon SES is being adopted, see [operations](docs/operations.md)) |
+| Email | Nightmail (Amazon SES, see [operations](docs/operations.md)) |
 | Builder agents | E2B sandboxes running a Pi based runner, two Cloudflare Workers (LLM proxy, member apps) with R2, OpenCode Go models, a GitHub App for Launch Kit |
 | Moderation | OpenAI moderation for images, plus our own name and text screening |
 | Hosting | Netlify (functions, edge middleware, scheduled functions) |
@@ -85,7 +85,7 @@ docs/         Spec, architecture, design, deployment, operations, agents, screen
 | [Product and engineering spec](docs/SPEC.md) | What the network is and why, as built |
 | [Architecture](docs/architecture.md) | Stack facts, shared modules, security model, background jobs |
 | [Design language](docs/design.md) | Tokens, type, copy rules and accessibility |
-| [Deployment](docs/deployment.md) | Neon, Clerk, Resend, Netlify, Cloudflare, builder agents and the launch checklist |
+| [Deployment](docs/deployment.md) | Neon, Clerk, Nightmail, Netlify, Cloudflare, builder agents and the launch checklist |
 | [Operations](docs/operations.md) | Live infrastructure, where each secret lives, and the product rules agents must respect |
 | [Builder agents](docs/agents.md) and [protocol](docs/agents-protocol.md) | The product design, and the contract between the app, the Workers and the sandbox |
 | [Contributing](CONTRIBUTING.md) | Workflow, conventions and testing |

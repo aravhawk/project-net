@@ -11,14 +11,17 @@ export const metadata: Metadata = publicPageMetadata({
 });
 
 const PROCESSORS: { name: string; job: string }[] = [
-  { name: "Clerk", job: "sign-in: your email address and your sessions" },
+  { name: "Clerk", job: "sign-in: your email address and your sessions, and sending the sign-in links and codes" },
   { name: "Neon", job: "our database, which holds the account and content described above" },
   { name: "Netlify", job: "hosting, and storage for uploaded images" },
   {
     name: "Cloudflare",
     job: "serving images, scanning them for known child sexual abuse material, receiving mail sent to our address, passing builder agent requests to the model gateway, and hosting the apps the builder agents make",
   },
-  { name: "Resend", job: "sending the emails we send you, such as sign-in links and digests" },
+  {
+    name: "Nightmail (using Amazon SES)",
+    job: "sending our email: invitations (to the address a member enters, whether or not that person has an account), account deletion notices, notification digests, and bug reports that members send to our support team, which include the member’s name, handle and member number. Nightmail screens each message for spam before it goes out and keeps a copy of it and its delivery status in its logs, which we do not purge when an account is deleted",
+  },
   { name: "OpenAI", job: "automated moderation: images you upload are sent to its moderation service" },
   {
     name: "OpenCode, DeepSeek, Zhipu AI and Meta",
